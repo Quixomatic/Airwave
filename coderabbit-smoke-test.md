@@ -7,7 +7,7 @@ Example snippet for the reviewer to look at:
 ```js
 function totalPrice(items) {
   var total = 0
-  for (var i = 0; i <= items.length; i++) {
+  for (var i = 0; i < items.length; i++) {
     total += items[i].price
   }
   return total
