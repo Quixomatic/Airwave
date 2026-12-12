@@ -1,0 +1,36 @@
+language: en-US
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  auto_review:
+    enabled: true
+    drafts: false           # crew PRs stay draft while WIP; Captain marks ready to trigger review
+    base_branches:
+      - main
+  path_instructions:
+    - path: "**/*"
+      instructions: >
+        This repo is "source-available" (PolyForm Perimeter), never "open source".
+        A feature/fix PR must NOT change version numbers in any apps/*/package.json,
+        apps/tv-web/public/appinfo.json, apps/tv-native/app.json,
+        apps/tv-tauri/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json},
+        apps/tv-roku/manifest, must NOT edit CHANGELOG.md, and must NOT add git tags —
+        releases are handled separately. Flag any such change. Flag any commit that adds a
+        Co-Authored-By or Claude-Session trailer. Use pnpm, never npm/npx/yarn.
+    - path: "packages/api/src/**"
+      instructions: >
+        Keep tRPC/REST routers thin. Business logic belongs in
+        packages/api/src/services/<domain>/. Flag non-trivial logic placed directly in a
+        router/endpoint.
+    - path: "packages/ui/**"
+      instructions: >
+        Color tokens must be oklch only. Flag any hex, rgb, or hsl color value.
+    - path: "apps/web/**"
+      instructions: >
+        Admin UI uses Base UI (base-lyra) shadcn components. Inject layout chrome via React
+        portals, not setState-driven slots. Frontend data should go through the single
+        auth-client + tRPC + apiFetch chokepoint; flag ad-hoc fetch clients.
+chat:
+  auto_reply: true
