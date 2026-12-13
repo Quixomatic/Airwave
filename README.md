@@ -378,7 +378,7 @@ airwave/
 | `pnpm dev` | start all apps in dev |
 | `pnpm dev:core` | server + admin web + tv-web (day-to-day) |
 | `pnpm dev:panes` | the same three, each in a pane of its own that can be restarted alone (`mprocs.yaml`, Windows); site, tv-native, tv-tauri, workflow UI and db studio wait to be started |
-| `pnpm dev:panes:all` | everything `pnpm dev` starts, in panes (`mprocs.all.yaml`) |
+| `pnpm dev:panes:all` | everything `pnpm dev` starts, in panes (`mprocs.all.yaml`, Windows) |
 | `pnpm dev:server` / `pnpm dev:web` | start just one |
 | `pnpm build` | build all apps |
 | `pnpm check-types` | typecheck across the monorepo |
