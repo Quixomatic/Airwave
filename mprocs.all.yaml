@@ -1,21 +1,21 @@
-# Everything `pnpm dev` starts, in panes: `pnpm dev:panes:all`. Same processes as mprocs.yaml, which explains the keys and
-# why each one goes through cmd.exe; only the workflow UI and the database viewer wait until they are started.
+# Everything `pnpm dev` starts, in panes: `pnpm dev:panes:all`. Same processes as mprocs.yaml, which explains the keys,
+# why each one goes through turbo, and why through cmd.exe; only the workflow UI and the database viewer wait until they are started.
 procs:
   server:
-    cmd: ["cmd.exe", "/c", "pnpm -F server dev"]
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F server --ui=stream --log-prefix=none"]
   web:
-    cmd: ["cmd.exe", "/c", "pnpm -F web dev"]
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F web --ui=stream --log-prefix=none"]
   tv-web:
-    cmd: ["cmd.exe", "/c", "pnpm -F tv-web dev"]
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F tv-web --ui=stream --log-prefix=none"]
   site:
-    cmd: ["cmd.exe", "/c", "pnpm -F site dev"]
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F site --ui=stream --log-prefix=none"]
   tv-native:
-    cmd: ["cmd.exe", "/c", "pnpm -F tv-native dev"]
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F tv-native --ui=stream --log-prefix=none"]
   tv-tauri:
-    cmd: ["cmd.exe", "/c", "pnpm -F tv-tauri dev"]
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F tv-tauri --ui=stream --log-prefix=none"]
   workflow ui:
-    cmd: ["cmd.exe", "/c", "pnpm -F server workflow:ui"]
+    cmd: ["cmd.exe", "/c", "pnpm turbo run workflow:ui -F server --ui=stream --log-prefix=none"]
     autostart: false
   db studio:
-    cmd: ["cmd.exe", "/c", "pnpm -F @airwave/db db:studio"]
+    cmd: ["cmd.exe", "/c", "pnpm turbo run db:studio -F @airwave/db --ui=stream --log-prefix=none"]
     autostart: false
