@@ -4,7 +4,7 @@ import type { GuideRows } from "@/lib/guide-prefs";
 
 /**
  * Which renderer draws the guide's rows: the React Native rows ("classic", Classic in Settings) or the native view
- * ("native", Native in Settings, the default on Android TV). `resolveGuideRenderer` is the one place that decides; it picks
+ * ("native", Native in Settings, opt-in on Android TV). `resolveGuideRenderer` is the one place that decides; it picks
  * native only where the native rows are supported and wanted, and everything else gets the React Native rows.
  *
  * Kept free of react-native imports so `bun test` can load it: the platform and the module's presence come in as inputs

@@ -7,18 +7,18 @@ import { type GuideRows, setGuidePrefs, useGuidePrefs } from "@/lib/guide-prefs"
 
 /**
  * /settings/guide: how the channel guide looks and draws on this device. A per-device setting (see `lib/guide-prefs.ts`).
- * Guide rendering picks how the rows are drawn: Native (the default) draws them in one native view, on Android TV and only
- * in a build that has the native module, and the guide switches back to Classic by itself if that ever fails; Classic is the
- * original React Native rows.
+ * Guide rendering picks how the rows are drawn: Classic (the default) is the original React Native rows; Native (opt-in) draws
+ * them in one native view, on Android TV and only in a build that has the native module, and the guide switches back to
+ * Classic by itself if that ever fails.
  *
  * The D-pad stops on the notes as well as the options (see `SettingNote`), so the status line and the footer can be reached.
  */
 const ROW_OPTIONS: { value: GuideRows; label: string; sublabel: string }[] = [
-  { value: "native", label: "Native", sublabel: "The default." },
-  { value: "classic", label: "Classic", sublabel: "The original rows." },
+  { value: "classic", label: "Classic", sublabel: "The default." },
+  { value: "native", label: "Native", sublabel: "Experimental. Draws the rows natively for smoother scrolling." },
 ];
 
-const ROWS_HELP = "Native draws the guide directly on Android for smoother scrolling. Classic uses the original rows.";
+const ROWS_HELP = "Classic uses the original rows. Native draws the guide directly on Android for smoother scrolling; it is experimental and switches back to Classic by itself if it runs into a problem.";
 const FOOTER = "These settings only change this device. Your channels and schedule aren't affected.";
 
 export default function GuideSettings() {
