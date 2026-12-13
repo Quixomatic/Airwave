@@ -34,13 +34,19 @@ namespace Scrub
     end function
 
     ' The debounce timer fired. busy = a seekTo is already in flight (PlayerHost's m.transitioning, during which
-    ' seekTo silently drops calls). Returns { action: "none" | "retry" | "commit", target }. On "commit" the
-    ' pending target moves to settling; on "retry" the caller re-arms the timer.
+    ' seekTo silently drops calls). Returns { action: "none" | "retry" | "abort" | "commit", target }. On "commit"
+    ' (only when not busy, so seekTo accepts it) the pending target moves to settling; on "retry" the caller
+    ' re-arms the timer; "abort" = the in-flight load never finished, so the scrub is dropped (no pinned preview).
     function onTimer(s as object, busy as boolean, nowMs as double) as object
         if s.pending = invalid then return { action: "none", target: invalid }
-        if busy and s.retries < COMMIT_RETRY_MAX
-            s.retries = s.retries + 1
-            return { action: "retry", target: s.pending }
+        if busy
+            if s.retries < COMMIT_RETRY_MAX
+                s.retries = s.retries + 1
+                return { action: "retry", target: s.pending }
+            end if
+            t# = s.pending
+            cancel(s)
+            return { action: "abort", target: t# }
         end if
         t# = s.pending
         s.pending = invalid
@@ -63,7 +69,18 @@ namespace Scrub
         if s.settleTarget = invalid then return false
         d# = effective - s.settleTarget
         if d# < 0 then d# = -d#
-        if d# < SETTLE_NEAR_S or nowMs - s.settleAtMs >= SETTLE_MAX_MS
+        if d# < SETTLE_NEAR_S
+            s.settleTarget = invalid
+            return true
+        end if
+        return expire(s, nowMs)
+    end function
+
+    ' The safety half of settle alone, for ticks with no real position to compare (e.g. the commit landed off
+    ' air): drop the pinned preview once SETTLE_MAX_MS has passed. Returns true when it dropped it.
+    function expire(s as object, nowMs as double) as boolean
+        if s.settleTarget = invalid then return false
+        if nowMs - s.settleAtMs >= SETTLE_MAX_MS
             s.settleTarget = invalid
             return true
         end if

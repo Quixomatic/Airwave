@@ -70,8 +70,12 @@ sub main()
         n = n + 1
         r = Scrub.onTimer(s, true, 0#)
     end while
-    eq(t, "retry is capped", r.action, "commit")
+    eq(t, "retry is capped → abort, not a commit seekTo would drop", r.action, "abort")
     eq(t, "retry cap count", n, 20)
+    eq(t, "abort stops scrubbing", Scrub.isScrubbing(s), false)
+    eq(t, "abort pins no preview", Scrub.displayTarget(s) = invalid, true)
+    r = Scrub.onTimer(s, false, 0#)
+    eq(t, "aborted scrub never commits later", r.action, "none")
 
     ' settle: the preview stays pinned at the target until the real position lands
     s = Scrub.newState()
@@ -91,6 +95,19 @@ sub main()
     Scrub.onTimer(s, false, 10000#)
     eq(t, "before the safety window", Scrub.settle(s, now#, 13499#), false)
     eq(t, "safety window drops the pin", Scrub.settle(s, now#, 13500#), true)
+
+    ' with no real position (commit landed off air) the safety window still releases the pin
+    s = Scrub.newState()
+    Scrub.press(s, -1, now#, floor#, now#)
+    Scrub.onTimer(s, false, 10000#)
+    eq(t, "expire waits for the window", Scrub.expire(s, 13000#), false)
+    eqn(t, "expire keeps the pin meanwhile", Scrub.displayTarget(s), now# - 10#)
+    eq(t, "expire drops the pin", Scrub.expire(s, 13500#), true)
+    eq(t, "expired → no display target", Scrub.displayTarget(s) = invalid, true)
+    s = Scrub.newState()
+    Scrub.press(s, -1, now#, floor#, now#)
+    eq(t, "expire ignores a pending (uncommitted) scrub", Scrub.expire(s, 99999#), false)
+    eq(t, "pending survives expire", Scrub.isScrubbing(s), true)
 
     ' pressing again mid-settle steps from the pinned target (what the user sees), not the stale position
     s = Scrub.newState()

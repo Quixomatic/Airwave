@@ -630,7 +630,10 @@ sub onTick()
     wallDt# = (nowWall# - m.lastTickMs) / 1000.0
     m.lastTickMs = nowWall#
     cur = m.current
-    if cur = invalid then return
+    if cur = invalid
+        Scrub.expire(m.scrub, nowWall#)   ' a commit that landed off air still releases its pinned preview
+        return
+    end if
 
     ' While ◄/► presses are accumulating, hold the boundary auto-roll: a program/bumper ending under the
     ' preview mustn't yank the user (and start a load that would swallow the commit) — the commit moves them.
@@ -640,6 +643,12 @@ sub onTick()
         effective# = currentEffective()
         if effective# >= cur.endS - 0.25 and not scrubbing
             seekTo(cur.endS, false, 0)   ' ROLLOVER → next slot (may be a bumper → then next program)
+            return
+        end if
+        ' An EOF that onVideoState held back while scrubbing (then cancelled) would otherwise leave playback
+        ' stopped just shy of the 0.25s threshold — apply the same EOF backstop here once scrubbing ends.
+        if m.video.state = "finished" and effective# >= cur.endS - 2.0 and not scrubbing
+            seekTo(cur.endS, false, 0)
             return
         end if
     else
@@ -855,6 +864,8 @@ sub onScrubCommit()
     if r.action = "retry"
         ' a seek/rollover load is in flight (seekTo would drop this) — try again on the next beat
         m.scrubTimer.control = "start"
+    else if r.action = "abort"
+        Log.warn("[scrub] dropped: a load stayed in flight past the retry window")
     else if r.action = "commit"
         Log.info("[scrub] commit target=" + isoOf(r.target))
         seekTo(r.target, false, 0)
