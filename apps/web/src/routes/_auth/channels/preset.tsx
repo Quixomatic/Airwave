@@ -466,6 +466,8 @@ function ChannelRow({
                   items: entry.items ?? [],
                 }}
               />
+            ) : entry?.status === "error" ? (
+              <p className="text-destructive px-1 py-6 text-center text-sm">{entry.error ?? "Couldn't preview this channel."}</p>
             ) : (
               <PreviewSkeleton count={8} gridClassName={HOVER_GRID} />
             )}
@@ -482,7 +484,11 @@ function PreviewMetric({ ch, entry }: { ch: CatalogChannel; entry?: PreviewEntry
     return <Loader2 className="text-muted-foreground size-3.5 shrink-0 animate-spin" />;
   }
   if (entry.status === "error") {
-    return <span className="text-destructive shrink-0 text-[10px]">failed</span>;
+    return (
+      <span className="text-destructive shrink-0 text-[10px]" title={entry.error}>
+        failed
+      </span>
+    );
   }
   const count = entry.count ?? 0;
   const willSkip = !ch.exists && entry.minItems != null && count < entry.minItems;

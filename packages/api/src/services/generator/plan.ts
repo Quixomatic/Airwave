@@ -2,6 +2,7 @@ import type { PrismaClient } from "@airwave/db";
 
 import { channelAccentAt } from "../accents";
 import { normalizeCallsign, uniqueCallsign } from "./callsign";
+import { assertPresetLibraries } from "./preset-source";
 import { hashPresetChannel, type MediaType, PRESET_PACKAGES, type PresetChannel, type PresetPackage, RECOMMENDED_KEYS } from "./presets";
 
 /**
@@ -179,6 +180,15 @@ export async function planPresetBuild(
   }
 
   return { create, update, delete: del, unchanged };
+}
+
+/**
+ * Preflight a plan: creates/updates resolve media, so they need a movie/TV library; fail loudly instead of
+ * dispatching ops that would each resolve to zero items and be skipped. A deletes-only plan (plus unchanged
+ * channels) needs no library.
+ */
+export async function assertPlanLibraries(prisma: PrismaClient, sourceId: string, plan: PresetPlan): Promise<void> {
+  if (plan.create.length > 0 || plan.update.length > 0) await assertPresetLibraries(prisma, sourceId);
 }
 
 // --- catalog (staging grid, badges before any resolve) ---------------------
