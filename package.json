@@ -29,8 +29,8 @@
     "build:ipad": "pnpm -C apps/tv-native dlx eas-cli build --platform ios --profile production",
     "build:android": "pnpm -C apps/tv-native dlx eas-cli build --platform android --profile production-androidtv",
     "build:firetv": "pnpm -C apps/tv-native dlx eas-cli build --platform android --profile production-firetv",
-    "submit:ipad": "pnpm -C apps/tv-native dlx eas-cli submit --platform ios --profile production --latest",
-    "submit:android": "pnpm -C apps/tv-native dlx eas-cli submit --platform android --profile production-androidtv --latest"
+    "submit:ipad": "pnpm -C apps/tv-native dlx eas-cli submit --platform ios --profile production",
+    "submit:android": "pnpm -C apps/tv-native dlx eas-cli submit --platform android --profile production-androidtv"
   },
   "dependencies": {
     "@airwave/env": "workspace:*",
