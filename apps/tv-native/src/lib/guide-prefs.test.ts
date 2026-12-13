@@ -11,6 +11,7 @@ mock.module("@react-native-async-storage/async-storage", () => ({
       return disk.get(k) ?? null;
     },
     setItem: async (k: string, v: string) => void disk.set(k, v),
+    removeItem: async (k: string) => void disk.delete(k),
   },
 }));
 
@@ -22,6 +23,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(async () => {
   disk.clear();
   failReads = false;
+  prefs.resetNativeGuideCrash();
   await prefs.hydrateGuidePrefs(); // back to the defaults
 });
 
@@ -104,5 +106,66 @@ describe("the pref store", () => {
     expect(prefs.getGuidePrefs()).toEqual({ rows: "classic" });
     prefs.setGuidePrefs({ rows: undefined });
     expect(prefs.getGuidePrefs()).toEqual({ rows: "classic" });
+  });
+});
+
+describe("the crash sentinel", () => {
+  const IN_FLIGHT = "cg-guide-native-inflight";
+
+  test("a clean launch has no crash", async () => {
+    await prefs.hydrateGuidePrefs();
+    expect(prefs.nativeGuideCrashed()).toBe(false);
+  });
+
+  test("the flag is stored before the native rows draw, and removed on release", async () => {
+    const s = prefs.armNativeGuide();
+    await s.ready;
+    expect(disk.get(IN_FLIGHT)).toBe("1");
+    s.release();
+    await flush();
+    expect(disk.has(IN_FLIGHT)).toBe(false);
+  });
+
+  test("a flag left behind means the app died while the native rows were drawing, on this and every later launch", async () => {
+    await prefs.armNativeGuide().ready; // never released: the process died
+    await prefs.hydrateGuidePrefs();
+    expect(prefs.nativeGuideCrashed()).toBe(true);
+    await prefs.hydrateGuidePrefs();
+    expect(prefs.nativeGuideCrashed()).toBe(true);
+  });
+
+  test("the flag stays while any native rows are still in their first seconds", async () => {
+    const a = prefs.armNativeGuide();
+    const b = prefs.armNativeGuide();
+    await Promise.all([a.ready, b.ready]);
+    a.release();
+    a.release(); // a second release of the same rows changes nothing
+    await flush();
+    expect(disk.get(IN_FLIGHT)).toBe("1");
+    b.release();
+    await flush();
+    expect(disk.has(IN_FLIGHT)).toBe(false);
+  });
+
+  test("picking Native again forgets the crash and notifies", async () => {
+    await prefs.armNativeGuide().ready;
+    await prefs.hydrateGuidePrefs();
+    let calls = 0;
+    const off = prefs.subscribeGuidePrefs(() => calls++);
+    prefs.clearNativeGuideCrash();
+    await flush();
+    expect(prefs.nativeGuideCrashed()).toBe(false);
+    expect(disk.has(IN_FLIGHT)).toBe(false);
+    expect(calls).toBe(1);
+    prefs.clearNativeGuideCrash();
+    expect(calls).toBe(1);
+    off();
+  });
+
+  test("a storage failure reads as no crash", async () => {
+    disk.set(IN_FLIGHT, "1");
+    failReads = true;
+    await prefs.hydrateGuidePrefs();
+    expect(prefs.nativeGuideCrashed()).toBe(false);
   });
 });

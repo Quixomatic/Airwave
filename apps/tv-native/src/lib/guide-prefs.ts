@@ -20,6 +20,8 @@ export type GuidePrefs = {
 export const DEFAULT_GUIDE_PREFS: GuidePrefs = { rows: "classic" };
 
 const KEY = "cg-guide-prefs";
+/** Present while the native rows are in their first seconds on screen. Found at launch, it means the app died while they were drawing. */
+const IN_FLIGHT_KEY = "cg-guide-native-inflight";
 
 /** One validator per field: a stored value it doesn't accept falls back to the field's default. */
 const VALID: { [K in keyof GuidePrefs]: (v: unknown) => v is GuidePrefs[K] } = {
@@ -52,6 +54,11 @@ export async function hydrateGuidePrefs(): Promise<void> {
   } catch {
     _prefs = DEFAULT_GUIDE_PREFS;
   }
+  try {
+    _nativeCrashed = (await AsyncStorage.getItem(IN_FLIGHT_KEY)) != null;
+  } catch {
+    _nativeCrashed = false;
+  }
 }
 
 export function getGuidePrefs(): GuidePrefs {
@@ -78,4 +85,55 @@ export function subscribeGuidePrefs(cb: () => void): () => void {
 /** Reactive read for React components. The snapshot only changes identity when a pref does. */
 export function useGuidePrefs(): GuidePrefs {
   return useSyncExternalStore(subscribeGuidePrefs, getGuidePrefs);
+}
+
+// The crash sentinel. A thrown drawing error falls back to Classic by itself (see features/guide/guide-renderer.ts), but a hard native
+// crash takes the whole app down, and the guide is the home screen: without this, the next launch would draw Native again and crash again.
+// The native rows write IN_FLIGHT_KEY before they first draw and remove it once they have drawn without trouble for a while (or unmount).
+// Found at launch, the guide keeps the classic rows on every launch until the user picks Native again in Settings.
+let _nativeCrashed = false;
+let _armed = 0;
+
+/** The app died while the native rows were drawing, on an earlier launch, and Native has not been picked again since. */
+export function nativeGuideCrashed(): boolean {
+  return _nativeCrashed;
+}
+
+/** Reactive read of `nativeGuideCrashed`. */
+export function useNativeGuideCrashed(): boolean {
+  return useSyncExternalStore(subscribeGuidePrefs, nativeGuideCrashed);
+}
+
+/**
+ * The native rows are about to draw: writes the in-flight flag and resolves once it is stored, so a crash on the first frame is still
+ * caught. Returns `release`, which removes the flag once no native rows are still in their first seconds (call it once each: after the
+ * healthy period, or on unmount, whichever comes first). A storage failure is ignored: the rows still draw.
+ */
+export function armNativeGuide(): { ready: Promise<void>; release: () => void } {
+  _armed += 1;
+  let released = false;
+  const ready = AsyncStorage.setItem(IN_FLIGHT_KEY, "1").catch(() => {});
+  const release = () => {
+    if (released) return;
+    released = true;
+    _armed -= 1;
+    if (_armed > 0) return;
+    // After the write, so a slow write can't put the flag back once it is removed.
+    void ready.then(() => (_armed > 0 ? undefined : AsyncStorage.removeItem(IN_FLIGHT_KEY))).catch(() => {});
+  };
+  return { ready, release };
+}
+
+/** The user picked Native again: forget the crash, so the guide tries the native rows. */
+export function clearNativeGuideCrash(): void {
+  if (!_nativeCrashed) return;
+  _nativeCrashed = false;
+  void AsyncStorage.removeItem(IN_FLIGHT_KEY).catch(() => {});
+  for (const l of listeners) l();
+}
+
+/** For tests: forget the crash and any armed rows without touching storage. */
+export function resetNativeGuideCrash(): void {
+  _nativeCrashed = false;
+  _armed = 0;
 }

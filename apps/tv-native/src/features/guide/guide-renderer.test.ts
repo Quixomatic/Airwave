@@ -15,7 +15,7 @@ import {
 } from "./guide-renderer";
 
 // An Android TV build with the module, asked for the native rows, with nothing gone wrong: the one input that resolves to native.
-const NATIVE: RendererInput = { enabled: true, pref: "native", platform: "android", isTV: true, nativeAvailable: true, sessionError: null };
+const NATIVE: RendererInput = { enabled: true, pref: "native", platform: "android", isTV: true, nativeAvailable: true, crashedLastRun: false, sessionError: null };
 const decide = (over: Partial<RendererInput> = {}) => resolveGuideRenderer({ ...NATIVE, ...over });
 
 describe("resolveGuideRenderer", () => {
@@ -42,17 +42,22 @@ describe("resolveGuideRenderer", () => {
     expect(decide({ nativeAvailable: false })).toEqual({ renderer: "classic", reason: "unavailable" });
   });
 
+  test("a crash while the native rows were drawing on an earlier launch keeps the classic rows", () => {
+    expect(decide({ crashedLastRun: true })).toEqual({ renderer: "classic", reason: "crash" });
+  });
+
   test("a drawing error this session sends the guide back to the classic rows", () => {
     expect(decide({ sessionError: "boom" })).toEqual({ renderer: "classic", reason: "error" });
   });
 
   test("the first rule that fails names the reason", () => {
-    const all: Partial<RendererInput> = { enabled: false, pref: "classic", platform: "ios", isTV: false, nativeAvailable: false, sessionError: "x" };
+    const all: Partial<RendererInput> = { enabled: false, pref: "classic", platform: "ios", isTV: false, nativeAvailable: false, crashedLastRun: true, sessionError: "x" };
     expect(decide(all).reason).toBe("disabled");
     expect(decide({ ...all, enabled: true }).reason).toBe("pref");
     expect(decide({ ...all, enabled: true, pref: "native" }).reason).toBe("platform");
     expect(decide({ ...all, enabled: true, pref: "native", platform: "android", isTV: true }).reason).toBe("unavailable");
-    expect(decide({ ...all, enabled: true, pref: "native", platform: "android", isTV: true, nativeAvailable: true }).reason).toBe("error");
+    expect(decide({ ...all, enabled: true, pref: "native", platform: "android", isTV: true, nativeAvailable: true }).reason).toBe("crash");
+    expect(decide({ ...all, enabled: true, pref: "native", platform: "android", isTV: true, nativeAvailable: true, crashedLastRun: false }).reason).toBe("error");
   });
 
   test("the app ships with the kill switch on", () => {
@@ -66,6 +71,7 @@ describe("rendererNote", () => {
     expect(rendererNote(decide({ pref: "classic" }))).toBe("Using Classic.");
     expect(rendererNote(decide({ sessionError: "boom" }))).toBe("Using Classic: Native hit a problem this session and turned itself off.");
     expect(rendererNote(decide({ nativeAvailable: false }))).toBe("Using Classic: this app build doesn't include Native.");
+    expect(rendererNote(decide({ crashedLastRun: true }))).toBe("Using Classic: the app stopped while Native was drawing the guide. Select Native to try it again.");
     expect(rendererNote(decide({ platform: "ios" }))).toBe("Using Classic.");
     expect(rendererNote(decide({ enabled: false }))).toBe("Using Classic.");
   });
@@ -80,6 +86,7 @@ describe("the logcat line", () => {
     expect(rendererLogLine(decide({ pref: "classic" }))).toBe("renderer=classic reason=setting-classic");
     expect(rendererLogLine(decide({ platform: "ios" }))).toBe("renderer=classic reason=not-android-tv");
     expect(rendererLogLine(decide({ nativeAvailable: false }))).toBe("renderer=classic reason=no-native-module");
+    expect(rendererLogLine(decide({ crashedLastRun: true }))).toBe("renderer=classic reason=crash-last-launch");
     expect(rendererLogLine(decide({ sessionError: "boom" }), "boom")).toBe("renderer=classic reason=session-error detail=boom");
   });
 

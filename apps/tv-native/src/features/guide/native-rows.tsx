@@ -3,6 +3,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Pressable, StyleSheet, type GestureResponderEvent, type LayoutChangeEvent } from "react-native";
 
 import type { GuideGridChannel } from "@/lib/api";
+import { armNativeGuide } from "@/lib/guide-prefs";
 import { channelTint } from "@/lib/tint";
 
 import { isVisible, type Lane } from "./geometry";
@@ -75,6 +76,9 @@ function applyLineup(h: Handover, channels: readonly GuideGridChannel[], favorit
   );
 }
 
+/** How long the native rows draw before a crash is no longer blamed on them (see `armNativeGuide`). */
+const HEALTHY_MS = 10_000;
+
 export type NativeRowsProps = {
   /** The lineup in display order: the raw channel objects `useGuide` returned (see `LineupSync`), already filtered by the lens. */
   channels: readonly GuideGridChannel[];
@@ -123,6 +127,23 @@ export const NativeRows = memo(function NativeRows({
   onError,
 }: NativeRowsProps) {
   const tk = useGuideTokens();
+  // The crash sentinel: the view mounts only once the in-flight flag is stored, and the flag goes after HEALTHY_MS or on unmount.
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sentinel = armNativeGuide();
+    void sentinel.ready.then(() => {
+      if (!alive) return;
+      setArmed(true);
+      timer = setTimeout(sentinel.release, HEALTHY_MS);
+    });
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+      sentinel.release();
+    };
+  }, []);
   // This instance's own native lineup store and hand-over state: see the header.
   const [handover] = useState(newHandover);
   // Bumped when the instance commits (and again if it is remounted), to send the lineup: see `Handover`.
@@ -186,7 +207,7 @@ export const NativeRows = memo(function NativeRows({
     [channels, rowPx, railPx, vw, lane, onRailTap, onProgramTap],
   );
 
-  if (!NativeGuideView) return null;
+  if (!NativeGuideView || !armed) return null;
   return (
     // Not focusable and not an accessibility node of its own: the D-pad is the zone machine's, and the native view carries the guide's description.
     <Pressable style={styles.fill} onLayout={onLayout} onPress={onPress} focusable={false} accessible={false}>

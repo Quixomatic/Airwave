@@ -3,7 +3,7 @@ import { View } from "react-native";
 import { rendererNote } from "@/features/guide/guide-renderer";
 import { GUIDE_ROWS_SETTING, useGuideRenderer } from "@/features/guide/use-guide-renderer";
 import { PageHeader, Pill, SectionLabel, SettingNote, SettingRow, useSettingsPage } from "@/features/settings/settings-ui";
-import { type GuideRows, setGuidePrefs, useGuidePrefs } from "@/lib/guide-prefs";
+import { clearNativeGuideCrash, type GuideRows, setGuidePrefs, useGuidePrefs } from "@/lib/guide-prefs";
 
 /**
  * /settings/guide: how the channel guide looks and draws on this device. A per-device setting (see `lib/guide-prefs.ts`).
@@ -21,6 +21,12 @@ const ROW_OPTIONS: { value: GuideRows; label: string; sublabel: string }[] = [
 const ROWS_HELP = "Classic uses the original rows. Native draws the guide directly on Android for smoother scrolling; it is experimental and switches back to Classic by itself if it runs into a problem.";
 const FOOTER = "These settings only change this device. Your channels and schedule aren't affected.";
 
+/** Picking Native also forgets a crash on an earlier launch (see `armNativeGuide`), so the guide tries the native rows again. */
+function choose(rows: GuideRows): void {
+  setGuidePrefs({ rows });
+  if (rows === "native") clearNativeGuideCrash();
+}
+
 export default function GuideSettings() {
   const prefs = useGuidePrefs();
   const decision = useGuideRenderer();
@@ -29,7 +35,7 @@ export default function GuideSettings() {
   const notes = [...(options.length > 0 ? [{ text: ROWS_HELP, dim: false }, { text: rendererNote(decision), dim: false }] : []), { text: FOOTER, dim: true }];
   const { sel } = useSettingsPage(options.length + notes.length, (i) => {
     const o = options[i];
-    if (o) setGuidePrefs({ rows: o.value });
+    if (o) choose(o.value);
   });
 
   return (
@@ -46,7 +52,7 @@ export default function GuideSettings() {
               label={o.label}
               sublabel={o.sublabel}
               focused={sel === i}
-              onPress={() => setGuidePrefs({ rows: o.value })}
+              onPress={() => choose(o.value)}
               right={prefs.rows === o.value ? <Pill tone="accent">Selected</Pill> : undefined}
             />
           ))}

@@ -2,7 +2,7 @@ import { nativeGuide, nativeGuideAvailable } from "@airwave/native-guide";
 import { useEffect } from "react";
 import { Platform } from "react-native";
 
-import { useGuidePrefs } from "@/lib/guide-prefs";
+import { useGuidePrefs, useNativeGuideCrashed } from "@/lib/guide-prefs";
 
 import { logGuideRenderer, NATIVE_GUIDE_ENABLED, resolveGuideRenderer, type RendererDecision, useNativeGuideError } from "./guide-renderer";
 
@@ -27,12 +27,14 @@ function logLine(line: string): void {
 export function useGuideRenderer(): RendererDecision {
   const prefs = useGuidePrefs();
   const sessionError = useNativeGuideError();
+  const crashedLastRun = useNativeGuideCrashed();
   const decision = resolveGuideRenderer({
     enabled: NATIVE_GUIDE_ENABLED,
     pref: prefs.rows,
     platform: Platform.OS,
     isTV: Platform.isTV,
     nativeAvailable: nativeGuideAvailable(),
+    crashedLastRun,
     sessionError,
   });
   useEffect(() => {

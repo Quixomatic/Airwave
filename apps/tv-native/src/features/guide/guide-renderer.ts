@@ -26,6 +26,8 @@ export type RendererReason =
   | "platform"
   /** This app build has no native guide module (an over-the-air JS update on an older APK). */
   | "unavailable"
+  /** The app died while the native rows were drawing on an earlier launch (see `armNativeGuide`), and Native has not been picked again. */
+  | "crash"
   /** The native view reported a drawing error this session. */
   | "error";
 
@@ -37,6 +39,8 @@ export type RendererInput = {
   /** Platform.isTV */
   isTV: boolean;
   nativeAvailable: boolean;
+  /** The app died while the native rows were drawing on an earlier launch. */
+  crashedLastRun: boolean;
   /** A drawing error the native view reported this session (null: none). */
   sessionError: string | null;
 };
@@ -50,6 +54,7 @@ export function resolveGuideRenderer(i: RendererInput): RendererDecision {
   if (i.pref === "classic") return classic("pref");
   if (i.platform !== "android" || !i.isTV) return classic("platform");
   if (!i.nativeAvailable) return classic("unavailable");
+  if (i.crashedLastRun) return classic("crash");
   if (i.sessionError) return classic("error");
   return { renderer: "native", reason: "native" };
 }
@@ -61,6 +66,8 @@ export function rendererNote(d: RendererDecision): string {
       return "Using Native.";
     case "error":
       return "Using Classic: Native hit a problem this session and turned itself off.";
+    case "crash":
+      return "Using Classic: the app stopped while Native was drawing the guide. Select Native to try it again.";
     case "unavailable":
       return "Using Classic: this app build doesn't include Native.";
     case "pref":
@@ -77,6 +84,7 @@ const REASON_LOG: Record<RendererReason, string> = {
   pref: "setting-classic",
   platform: "not-android-tv",
   unavailable: "no-native-module",
+  crash: "crash-last-launch",
   error: "session-error",
 };
 
