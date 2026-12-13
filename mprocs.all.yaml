@@ -1,0 +1,21 @@
+# Everything `pnpm dev` starts, in panes: `pnpm dev:panes:all`. Same processes as mprocs.yaml, which explains the keys and
+# why each one goes through cmd.exe; only the workflow UI and the database viewer wait until they are started.
+procs:
+  server:
+    cmd: ["cmd.exe", "/c", "pnpm -F server dev"]
+  web:
+    cmd: ["cmd.exe", "/c", "pnpm -F web dev"]
+  tv-web:
+    cmd: ["cmd.exe", "/c", "pnpm -F tv-web dev"]
+  site:
+    cmd: ["cmd.exe", "/c", "pnpm -F site dev"]
+  tv-native:
+    cmd: ["cmd.exe", "/c", "pnpm -F tv-native dev"]
+  tv-tauri:
+    cmd: ["cmd.exe", "/c", "pnpm -F tv-tauri dev"]
+  workflow ui:
+    cmd: ["cmd.exe", "/c", "pnpm -F server workflow:ui"]
+    autostart: false
+  db studio:
+    cmd: ["cmd.exe", "/c", "pnpm -F @airwave/db db:studio"]
+    autostart: false

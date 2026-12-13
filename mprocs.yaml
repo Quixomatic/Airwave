@@ -1,0 +1,27 @@
+# Every dev process in a pane of its own: `pnpm dev:panes`. The keys are at the bottom of the window.
+# Those with `autostart: false` wait until they are started (select, then `s`). `r` restarts one, `x` stops it, `q` ends all.
+# The three that start are the same as `pnpm dev:core`. Don't run it next to `pnpm dev` or `pnpm dev:core`: both want the same ports.
+#
+# For Windows: `cmd` with cmd.exe, because mprocs 0.9.6 never gets `shell: …` started there and tries again without end.
+procs:
+  server:
+    cmd: ["cmd.exe", "/c", "pnpm -F server dev"]
+  web:
+    cmd: ["cmd.exe", "/c", "pnpm -F web dev"]
+  tv-web:
+    cmd: ["cmd.exe", "/c", "pnpm -F tv-web dev"]
+  site:
+    cmd: ["cmd.exe", "/c", "pnpm -F site dev"]
+    autostart: false
+  tv-native:
+    cmd: ["cmd.exe", "/c", "pnpm -F tv-native dev"]
+    autostart: false
+  tv-tauri:
+    cmd: ["cmd.exe", "/c", "pnpm -F tv-tauri dev"]
+    autostart: false
+  workflow ui:
+    cmd: ["cmd.exe", "/c", "pnpm -F server workflow:ui"]
+    autostart: false
+  db studio:
+    cmd: ["cmd.exe", "/c", "pnpm -F @airwave/db db:studio"]
+    autostart: false
