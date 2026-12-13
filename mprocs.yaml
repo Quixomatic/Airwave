@@ -1,0 +1,30 @@
+# Every dev process in a pane of its own: `pnpm dev:panes`. The keys are at the bottom of the window.
+# Those with `autostart: false` wait until they are started (select, then `s`). `r` restarts one, `x` stops it, `q` ends all.
+# The three that start are the same as `pnpm dev:core`. Don't run it next to `pnpm dev` or `pnpm dev:core`: both want the same ports.
+#
+# Each pane runs its task through turbo, like `pnpm dev`, so it gets turbo's strict env filtering: a DATABASE_URL or
+# SKIP_ENV_VALIDATION left in the terminal never reaches the app, which reads its own .env as it does under `pnpm dev`.
+#
+# For Windows: `cmd` with cmd.exe, because mprocs 0.9.6 never gets `shell: …` started there and tries again without end.
+procs:
+  server:
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F server --ui=stream --log-prefix=none"]
+  web:
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F web --ui=stream --log-prefix=none"]
+  tv-web:
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F tv-web --ui=stream --log-prefix=none"]
+  site:
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F site --ui=stream --log-prefix=none"]
+    autostart: false
+  tv-native:
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F tv-native --ui=stream --log-prefix=none"]
+    autostart: false
+  tv-tauri:
+    cmd: ["cmd.exe", "/c", "pnpm turbo run dev -F tv-tauri --ui=stream --log-prefix=none"]
+    autostart: false
+  workflow ui:
+    cmd: ["cmd.exe", "/c", "pnpm turbo run workflow:ui -F server --ui=stream --log-prefix=none"]
+    autostart: false
+  db studio:
+    cmd: ["cmd.exe", "/c", "pnpm turbo run db:studio -F @airwave/db --ui=stream --log-prefix=none"]
+    autostart: false
