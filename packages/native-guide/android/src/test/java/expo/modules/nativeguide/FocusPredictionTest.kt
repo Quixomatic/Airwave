@@ -80,4 +80,13 @@ class FocusPredictionTest {
     assertTrue(!grid(1, "b0").sameAs(grid(1, "b1")))
     assertTrue(!grid(1, "b0").sameAs(null))
   }
+
+  @Test fun aFocusOnARowTheLineupNoLongerHasPredictsNothingAndLooksNothingUp() {
+    // A refresh dropped the last channel while the focus stayed on it: row 4 of a 4-row lineup.
+    val strict = { r: Int -> require(r in 0 until 4) { "row $r looked up" }; programs[r].orEmpty() }
+    val strictLive = { r: Int -> require(r in 0 until 4) { "row $r looked up" }; live[r] }
+    assertNull(FocusPrediction.next(grid(4, "e0"), grid(4, "e1"), 4, strict, strictLive))
+    assertNull(FocusPrediction.next(grid(3, null), grid(4, "e0"), 4, strict, strictLive))
+    assertNull(FocusPrediction.next(grid(0, "a1"), grid(-1, "x"), 4, strict, strictLive))
+  }
 }

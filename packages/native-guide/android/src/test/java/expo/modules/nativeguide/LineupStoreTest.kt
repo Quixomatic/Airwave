@@ -159,8 +159,8 @@ class LineupStoreTest {
     assertTrue(v1 < v2 && v2 < v3)
     assertEquals(listOf("c2"), ids(v3))
     assertEquals("the previous version stays readable for a frame still drawing it", listOf("c1", "c2"), ids(v2))
-    assertEquals("an older or unknown version reads as the current one", listOf("c2"), ids(v1))
-    assertEquals(listOf("c2"), ids(9999))
+    assertEquals("a version no longer held draws nothing rather than another lineup", emptyList<String>(), ids(v1))
+    assertEquals(emptyList<String>(), ids(9999))
   }
 
   @Test fun theSameChannelObjectIsSharedAcrossRows() {

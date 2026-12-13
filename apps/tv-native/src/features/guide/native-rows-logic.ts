@@ -320,7 +320,17 @@ export type RowHit = { row: number; part: "rail" } | { row: number; part: "progr
 export function hitRow(
   x: number,
   y: number,
-  o: { scrollY: number; rowPx: number; railPx: number; top: number; inset: number; lane: Lane; programsAt: (row: number) => readonly Pick<GuideGridProgram, "startsAt" | "durationSeconds">[] | undefined },
+  o: {
+    scrollY: number;
+    rowPx: number;
+    railPx: number;
+    top: number;
+    inset: number;
+    lane: Lane;
+    programsAt: (row: number) => readonly Pick<GuideGridProgram, "id" | "startsAt" | "durationSeconds">[] | undefined;
+    /** The id of the program selected in that row, if any: it is drawn over its neighbors, so it takes a tap first. */
+    selectedAt?: (row: number) => string | undefined;
+  },
 ): RowHit | null {
   if (!(o.rowPx > 0) || x < 0 || y < 0) return null;
   const down = y + o.scrollY;
@@ -332,9 +342,17 @@ export function hitRow(
   // The cell is placed `inset` below the lane's top, which is `top` below the row's: it spans `top + inset` to `rowPx - inset + top`.
   if (within < o.top + o.inset || within > o.rowPx - o.inset + o.top) return null;
   const lx = x - o.railPx;
-  for (let index = 0; index < programs.length; index++) {
+  const hits = (index: number) => {
     const box = cellBox(programs[index]!, o.lane);
-    if (box && lx >= box.left && lx < box.left + box.width) return { row, part: "program", index };
+    return !!box && lx >= box.left && lx < box.left + box.width;
+  };
+  // Cells can overlap (a short program is widened to the minimum cell width): the one drawn on top takes the tap. That is the selected cell, then
+  // the later cell over the earlier one.
+  const selectedId = o.selectedAt?.(row);
+  const selected = selectedId === undefined ? -1 : programs.findIndex((p) => p.id === selectedId);
+  if (selected >= 0 && hits(selected)) return { row, part: "program", index: selected };
+  for (let index = programs.length - 1; index >= 0; index--) {
+    if (index !== selected && hits(index)) return { row, part: "program", index };
   }
   return null;
 }

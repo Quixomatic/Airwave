@@ -596,6 +596,17 @@ describe("hitRow", () => {
     expect(hit(100 + 20, 60 + 7)).toEqual({ row: 1, part: "program", index: 0 });
   });
 
+  test("where cells overlap, the one drawn on top takes the tap: the selected cell, else the later one", () => {
+    // One-minute programs a minute apart: 3 dp apart but widened to the 12 dp minimum (2% of 600) less the 4 dp gap, so they overlap.
+    const short = [prog("s0", 0, 1), prog("s1", 1, 1), prog("s2", 2, 1)];
+    const at = (x: number, selected?: string) =>
+      hitRow(x, 30, { scrollY: 0, rowPx: 60, railPx: 100, top: 1, inset: 6, lane, programsAt: (r) => (r === 0 ? short : undefined), selectedAt: () => selected });
+    expect(at(100 + 4)).toEqual({ row: 0, part: "program", index: 1 }); // s0 spans 0..8, s1 3..11: s1 is drawn over s0
+    expect(at(100 + 7)).toEqual({ row: 0, part: "program", index: 2 }); // s2 spans 6..14 and is drawn last
+    expect(at(100 + 4, "s0")).toEqual({ row: 0, part: "program", index: 0 }); // the selected cell is drawn over both
+    expect(at(100 + 1, "s2")).toEqual({ row: 0, part: "program", index: 0 }); // a selection elsewhere changes nothing here
+  });
+
   test("the scroll offset moves the rows under the tap", () => {
     expect(hit(100 + 20, 30, 60)).toEqual({ row: 1, part: "program", index: 0 });
     expect(hit(50, 30, 90)).toEqual({ row: 2, part: "rail" }); // 30 + 90 = 120: row 2

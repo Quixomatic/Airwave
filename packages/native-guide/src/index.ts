@@ -78,6 +78,8 @@ export type NativeGuideViewProps = ViewProps & {
   scrollY: number;
   /** The view hit a drawing error (it stops drawing rows; the guide switches to the React Native rows for the session). */
   onRenderError?: (e: NativeGuideErrorEvent) => void;
+  /** The view drew rows for the first time (once per view). */
+  onFirstDraw?: () => void;
 };
 
 function loadView(): ComponentType<NativeGuideViewProps> | null {

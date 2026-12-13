@@ -289,7 +289,16 @@ internal class AuroraPainter(private val kit: PainterKit) : GuidePainter {
       canvas.restore()
     }
 
+    // The texts stay inside the cell's padding box, as the React Native cell's `overflow: hidden` keeps them: an ellipsis wider than a narrow
+    // cell's text space would otherwise cross its border.
+    canvas.save()
+    clip.rewind()
+    rect.set(c.padLeft, c.padTop, c.padRight, c.padBottom)
+    val textRadius = max(0f, radius - bw)
+    clip.addRoundRect(rect, textRadius, textRadius, Path.Direction.CW)
+    canvas.clipPath(clip)
     drawTexts(canvas, p, c)
+    canvas.restore()
   }
 
   /** The title and the sub-line, each one line with an END ellipsis. */

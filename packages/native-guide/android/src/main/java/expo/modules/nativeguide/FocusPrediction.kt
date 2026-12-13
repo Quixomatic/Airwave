@@ -20,6 +20,8 @@ internal object FocusPrediction {
    */
   fun next(prev: Focus?, cur: Focus, rowCount: Int, programsOf: (Int) -> List<String>, liveOf: (Int) -> String?): Focus? {
     if (prev == null || prev.zone != cur.zone) return null
+    // A refresh can leave the focus on a row the lineup no longer has: nothing to predict from there.
+    if (cur.row !in 0 until rowCount) return null
     if (cur.row != prev.row) {
       val row = cur.row + (if (cur.row > prev.row) 1 else -1)
       if (row !in 0 until rowCount) return null

@@ -86,31 +86,41 @@ describe("resolveIconId", () => {
   });
 });
 
+/** Classic's production lookup (layout.ts `channelIcon`, pinned to this expression by icon-id.test.ts), which this file can't import (react-native). */
+const classicIcon = (id: string): unknown => (id.startsWith("lucide:") ? (LucideIcons[id.slice(7)] ?? LucideIcons.Radio) : LucideIcons.Radio);
+
 describe("the classic and the native rows read the same icons", () => {
-  // `lucideIconFrom` is the icon-id rule: for every real lucide icon it finds the same component layout.ts `channelIcon` does. The native rows
-  // read ids with `resolveIconId` (Radio where it finds nothing readable). An icon one draws and the other does not is a channel that shows two
-  // different icons.
+  // For every real icon the native rows draw the icon Classic's own lookup finds. Exports that are not icons are where the two may differ (Classic
+  // was never safe on those ids and is left as it was): the native rows draw Radio for them, tested on its own below.
   const NOT_ICONS = ["Icon", "createLucideIcon", "icons", "IconContext", "LucideProvider", "useLucideContext", "LucideIcon", "IconBase", "SSRBase", "NotAnIcon", "constructor", "toString", "__proto__", "hasOwnProperty", "default"];
 
-  test("lucide:Icon, lucide:createLucideIcon and lucide:icons are no icon in either: the classic lookup finds nothing and the native one is Radio", () => {
+  test("the native rows draw Radio for an export that is not an icon", () => {
     for (const name of NOT_ICONS) {
       expect(lucideIconFrom<unknown>(LucideIcons, `lucide:${name}`), name).toBeUndefined();
       expect(resolveIconId(`lucide:${name}`), name).toBe(GLYPH_FALLBACK);
     }
   });
 
-  test("every export of the library is an icon to both or to neither", () => {
-    for (const name of [...Object.keys(LucideIcons), ...NOT_ICONS]) {
+  test("every icon of the library is the icon Classic's lookup finds, natively too", () => {
+    const icons = Object.keys(LucideIcons).filter((name) => lucideIconFrom<unknown>(LucideIcons, `lucide:${name}`) !== undefined);
+    expect(icons.length).toBeGreaterThan(1000);
+    for (const name of icons) {
       const id = `lucide:${name}`;
-      const classic = lucideIconFrom<unknown>(LucideIcons, id) !== undefined;
-      const native = resolveIconId(id) === id; // Radio is the fallback and is itself an icon: both then say yes
-      expect(classic, name).toBe(native);
+      expect(resolveIconId(id), name).toBe(id);
+      expect(classicIcon(id), name).toBe(LucideIcons[name]);
+    }
+  });
+
+  test("an unknown name or another icon set is Radio to both", () => {
+    for (const id of ["lucide:NotThere", "phosphor:Radio", "lucide:"]) {
+      expect(classicIcon(id), id).toBe(LucideIcons.Radio);
+      expect(resolveIconId(id), id).toBe(GLYPH_FALLBACK);
     }
   });
 
   test("an icon and its aliases are icons to both", () => {
     for (const id of ["lucide:Radio", "lucide:Tv", "lucide:TvIcon", "lucide:LucideTv", "lucide:Folder"]) {
-      expect(lucideIconFrom<unknown>(LucideIcons, id), id).toBeDefined();
+      expect(classicIcon(id), id).toBe(LucideIcons[id.slice(7)]);
       expect(resolveIconId(id), id).toBe(id);
     }
   });

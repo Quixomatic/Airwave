@@ -31,7 +31,7 @@ class NativeGuideModule : Module() {
     Function("setGlyphs") { json: String -> LucideGlyphs.register(json) }
 
     View(NativeGuideView::class) {
-      Events("onRenderError")
+      Events("onRenderError", "onFirstDraw")
       Prop("lineupId") { view: NativeGuideView, v: String -> view.setLineupId(v) }
       Prop("lineupVersion") { view: NativeGuideView, v: Int -> view.setLineupVersion(v) }
       Prop("geo") { view: NativeGuideView, s: String -> view.setGeo(s) }

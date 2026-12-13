@@ -3,11 +3,12 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 
 // AsyncStorage is native: stand in for it with a map, so the store's hydrate / persist round trip runs for real.
 const disk = new Map<string, string>();
-let failReads = false;
+/** true: every read fails; a key: only reads of that key fail. */
+let failReads: boolean | string = false;
 mock.module("@react-native-async-storage/async-storage", () => ({
   default: {
     getItem: async (k: string) => {
-      if (failReads) throw new Error("storage unavailable");
+      if (failReads === true || failReads === k) throw new Error("storage unavailable");
       return disk.get(k) ?? null;
     },
     setItem: async (k: string, v: string) => void disk.set(k, v),
@@ -162,10 +163,12 @@ describe("the crash sentinel", () => {
     off();
   });
 
-  test("a storage failure reads as no crash", async () => {
+  test("a marker that cannot be read counts as a crash, even when the Native pref reads fine", async () => {
+    disk.set(KEY, '{"rows":"native"}');
     disk.set(IN_FLIGHT, "1");
-    failReads = true;
+    failReads = IN_FLIGHT;
     await prefs.hydrateGuidePrefs();
-    expect(prefs.nativeGuideCrashed()).toBe(false);
+    expect(prefs.getGuidePrefs().rows).toBe("native");
+    expect(prefs.nativeGuideCrashed()).toBe(true);
   });
 });

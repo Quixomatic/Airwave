@@ -66,12 +66,12 @@ class LineupStore {
     const val DEFAULT_ACCENT = 0xFF7C8AA3.toInt()
   }
 
-  /** Rows for a version (the current or the previous one), else the current rows. */
+  /** Rows for a version (the current or the previous one), else none: rows from another version would not match the focus and scroll the view was given with it. */
   @Synchronized
   fun rows(forVersion: Int): Array<GuideRow> = when (forVersion) {
     current.first -> current.second
     previous.first -> previous.second
-    else -> current.second
+    else -> emptyArray()
   }
 
   /**

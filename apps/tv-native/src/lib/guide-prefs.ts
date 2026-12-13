@@ -57,7 +57,8 @@ export async function hydrateGuidePrefs(): Promise<void> {
   try {
     _nativeCrashed = (await AsyncStorage.getItem(IN_FLIGHT_KEY)) != null;
   } catch {
-    _nativeCrashed = false;
+    // Unreadable is not the same as clear: a crash may be recorded there, so keep the classic rows until Native is picked again.
+    _nativeCrashed = true;
   }
 }
 

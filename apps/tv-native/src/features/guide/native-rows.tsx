@@ -106,7 +106,37 @@ export type NativeRowsProps = {
   onError: (message: string) => void;
 };
 
-export const NativeRows = memo(function NativeRows({
+/**
+ * The crash sentinel around the native rows: nothing native is touched (no glyphs, no lineup, no view) until the in-flight flag is stored, and the
+ * flag goes once the view has drawn rows for HEALTHY_MS, or on unmount. See `armNativeGuide`.
+ */
+export const NativeRows = memo(function NativeRows(props: NativeRowsProps) {
+  const [armed, setArmed] = useState(false);
+  const sentinel = useRef<{ release: () => void } | null>(null);
+  const healthy = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const s = armNativeGuide();
+    sentinel.current = s;
+    void s.ready.then(() => {
+      if (alive) setArmed(true);
+    });
+    return () => {
+      alive = false;
+      if (healthy.current) clearTimeout(healthy.current);
+      s.release();
+    };
+  }, []);
+  const onFirstDraw = useCallback(() => {
+    const s = sentinel.current;
+    if (!s || healthy.current) return;
+    healthy.current = setTimeout(s.release, HEALTHY_MS);
+  }, []);
+  if (!NativeGuideView || !armed) return null;
+  return <ArmedRows {...props} onFirstDraw={onFirstDraw} />;
+});
+
+function ArmedRows({
   channels,
   favoriteIds,
   fc,
@@ -125,25 +155,9 @@ export const NativeRows = memo(function NativeRows({
   onRailTap,
   onProgramTap,
   onError,
-}: NativeRowsProps) {
+  onFirstDraw,
+}: NativeRowsProps & { onFirstDraw: () => void }) {
   const tk = useGuideTokens();
-  // The crash sentinel: the view mounts only once the in-flight flag is stored, and the flag goes after HEALTHY_MS or on unmount.
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const sentinel = armNativeGuide();
-    void sentinel.ready.then(() => {
-      if (!alive) return;
-      setArmed(true);
-      timer = setTimeout(sentinel.release, HEALTHY_MS);
-    });
-    return () => {
-      alive = false;
-      if (timer) clearTimeout(timer);
-      sentinel.release();
-    };
-  }, []);
   // This instance's own native lineup store and hand-over state: see the header.
   const [handover] = useState(newHandover);
   // Bumped when the instance commits (and again if it is remounted), to send the lineup: see `Handover`.
@@ -199,15 +213,16 @@ export const NativeRows = memo(function NativeRows({
         inset: vw(6),
         lane,
         programsAt: (row) => channels[row]?.programs.filter((p) => isVisible(p, lane)),
+        selectedAt: (row) => (row === fc && zone === "grid" && !miniFocused ? focusProgramId : undefined),
       });
       if (!hit) return;
       if (hit.part === "rail") onRailTap(hit.row);
       else onProgramTap(hit.row, hit.index);
     },
-    [channels, rowPx, railPx, vw, lane, onRailTap, onProgramTap],
+    [channels, rowPx, railPx, vw, lane, fc, zone, miniFocused, focusProgramId, onRailTap, onProgramTap],
   );
 
-  if (!NativeGuideView || !armed) return null;
+  if (!NativeGuideView) return null;
   return (
     // Not focusable and not an accessibility node of its own: the D-pad is the zone machine's, and the native view carries the guide's description.
     <Pressable style={styles.fill} onLayout={onLayout} onPress={onPress} focusable={false} accessible={false}>
@@ -224,9 +239,10 @@ export const NativeRows = memo(function NativeRows({
         miniFocused={miniFocused}
         scrollY={scrollY}
         onRenderError={handleError}
+        onFirstDraw={onFirstDraw}
       />
     </Pressable>
   );
-});
+}
 
 const styles = StyleSheet.create({ fill: { flex: 1, overflow: "hidden" } });

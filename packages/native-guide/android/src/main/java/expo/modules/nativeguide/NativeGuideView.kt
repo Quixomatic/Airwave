@@ -30,6 +30,10 @@ import kotlin.math.min
  */
 class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val onRenderError by EventDispatcher()
+  private val onFirstDraw by EventDispatcher()
+
+  /** Whether this view has drawn rows yet (reported once, as `onFirstDraw`: JS starts the crash sentinel's healthy period from it). */
+  private var drewRows = false
 
   // Props.
   /** Which lineup store the rows draw from (`LineupStores`), and the version of it: one store per set of rows. */
@@ -191,6 +195,9 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
     } finally {
       Trace.endSection()
     }
+    if (drewRows || broken || LineupStores.rows(lineupId, lineupVersion).isEmpty()) return
+    drewRows = true
+    onFirstDraw(mapOf<String, Any>())
   }
 
   private fun drawRows(canvas: Canvas) {
