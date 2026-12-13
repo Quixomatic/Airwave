@@ -2,6 +2,26 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.19] - 2026-12-13
+
+Release tooling: root commands for the tv-native production builds, and Vercel only builds the site for production.
+
+### Added
+- **Root EAS build and submit scripts** for tv-native, pinned to `eas-cli@28.3.1` via `pnpm dlx`:
+  `pnpm build:tvos` (`production-tvos`), `build:ipad` (`production`), `build:android` (`production-androidtv`),
+  `build:firetv` (`production-firetv`), `submit:ipad` and `submit:android`. Submit takes an explicit `--id <build>`,
+  never `--latest`: tvOS and iPad share the `com.airwave.tv` bundle id, so `--latest` could send a tvOS build to the
+  iPad listing. Run iOS-family builds one at a time for the same reason. tvOS is still published by uploading the
+  EAS `.ipa` with Transporter. Documented in the README.
+
+### Internal
+- **Vercel skips preview builds.** `apps/site/vercel.json`'s `ignoreCommand` now skips any non-production deployment;
+  production keeps the existing check that only builds when the site's inputs changed.
+- **macOS release jobs moved off the retired `macos-14` runner** to `macos-15` (desktop arm64, tv-tauri arm64 and the
+  cross-compiled x64). The minimum macOS stays 10.13 (now pinned in `tauri.macos.conf.json`). The desktop and tv-tauri
+  release workflows gained `release_tag` / `release_os` dispatch inputs to backfill assets onto an existing release
+  (they refuse a version/tag mismatch or a missing release); this is how v0.16.18's macOS and client files were added.
+
 ## [0.16.18] - 2026-12-13
 
 Dev tooling: run the dev stack in mprocs panes instead of turbo's TUI.
