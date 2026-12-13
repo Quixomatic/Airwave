@@ -682,11 +682,11 @@ function sanitizeFilter(
 
   const meta = fieldMeta(node.field ?? "");
   if (!meta) {
-    warn(`unknown field "${node.field}" — condition dropped`);
+    warn(`unknown field ${logSafeName(node.field)} — condition dropped`);
     return undefined;
   }
   if (node.op && !OPS_FOR_KIND[meta.kind].includes(node.op as never)) {
-    warn(`operator "${node.op}" is not valid for ${meta.field} (${meta.kind}) — condition dropped`);
+    warn(`operator ${logSafeName(node.op)} is not valid for ${meta.field} (${meta.kind}) — condition dropped`);
     return undefined;
   }
   if (meta.appliesTo && !mediaTypes.every((t) => meta.appliesTo!.includes(t as never))) {

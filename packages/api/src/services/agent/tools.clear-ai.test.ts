@@ -7,9 +7,10 @@ const { clearAiGenerated } = await import("./tools");
 type Pkg = { id: string; name: string; aiGenerated: boolean };
 type Ch = { id: string; aiGenerated: boolean; packageId: string | null };
 
-/** Just enough of Prisma for clearAiGenerated, over in-memory rows. */
-function fakePrisma(packages: Pkg[], channels: Ch[]) {
+/** Just enough of Prisma for clearAiGenerated, over in-memory rows. Records every query's arguments. */
+function fakePrisma(packages: Pkg[], channels: Ch[], calls: Record<string, unknown[]>) {
   const pkgOf = (c: Ch) => packages.find((p) => p.id === c.packageId);
+  const record = (name: string, args: unknown) => (calls[name] ??= []).push(args);
   return {
     channel: {
       deleteMany: async ({ where }: { where: { aiGenerated: boolean } }) => {
@@ -29,22 +30,25 @@ function fakePrisma(packages: Pkg[], channels: Ch[]) {
       },
     },
     channelPackage: {
-      findMany: async () =>
-        packages
+      findMany: async (args: unknown) => {
+        record("channelPackage.findMany", args);
+        return packages
           .filter((p) => p.aiGenerated && channels.some((c) => c.packageId === p.id && !c.aiGenerated))
           .map((p) => ({
             id: p.id,
             name: p.name,
             channels: channels.filter((c) => c.packageId === p.id && !c.aiGenerated).map((c) => ({ id: c.id })),
-          })),
+          }));
+      },
       update: async ({ where, data }: { where: { id: string }; data: { aiGenerated: boolean } }) => {
         const p = packages.find((x) => x.id === where.id)!;
         p.aiGenerated = data.aiGenerated;
         return p;
       },
-      deleteMany: async () => {
+      deleteMany: async (args: { where: { aiGenerated: boolean } }) => {
+        record("channelPackage.deleteMany", args);
         const before = packages.length;
-        packages.splice(0, packages.length, ...packages.filter((p) => !p.aiGenerated));
+        packages.splice(0, packages.length, ...packages.filter((p) => p.aiGenerated !== args.where.aiGenerated));
         return { count: before - packages.length };
       },
     },
@@ -65,7 +69,14 @@ describe("clearAiGenerated keeps manual channels' package membership (#81)", () 
       { id: "ai-2", aiGenerated: true, packageId: "pure" },
       { id: "hand-2", aiGenerated: false, packageId: "manual" },
     ];
-    const result = await clearAiGenerated(fakePrisma(packages, channels) as never, "both");
+    const calls: Record<string, unknown[]> = {};
+    const result = await clearAiGenerated(fakePrisma(packages, channels, calls) as never, "both");
+
+    // The cleanup boundary: only AI packages, and only those holding a non-AI channel are adopted.
+    expect(calls["channelPackage.findMany"]).toEqual([
+      expect.objectContaining({ where: { aiGenerated: true, channels: { some: { aiGenerated: false } } } }),
+    ]);
+    expect(calls["channelPackage.deleteMany"]).toEqual([{ where: { aiGenerated: true } }]);
 
     expect(result).toEqual({
       channelsDeleted: 2,

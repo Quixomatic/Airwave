@@ -257,6 +257,18 @@ describe("planLineup with a model returning a partly invalid lineup", () => {
     expect(JSON.stringify(callsign)).toContain('"maxLength":6');
   });
 
+  test("filter-sanitizer warnings escape model-supplied field names", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    spyOn(console, "log").mockImplementation(() => {});
+    modelText = JSON.stringify({
+      packages: [pkg([channel({ filter: { type: "condition", field: "bogus\n[plan] forged", op: "is", value: "x" } })])],
+    });
+    await planLineup(prisma, "ctx");
+    const lines = warn.mock.calls.map((c) => c.join(" "));
+    expect(lines.some((l) => l.includes('unknown field "bogus\\n[plan] forged"'))).toBe(true);
+    expect(lines.every((l) => !l.includes("\n"))).toBe(true);
+  });
+
   test("an all-invalid lineup surfaces a clear PlanFatalError", async () => {
     spyOn(console, "warn").mockImplementation(() => {});
     spyOn(console, "log").mockImplementation(() => {});

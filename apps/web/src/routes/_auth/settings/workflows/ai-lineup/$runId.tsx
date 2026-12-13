@@ -759,25 +759,41 @@ type PlanValidationItem = {
   issues: string[];
 };
 
-function planValidation(output: unknown): { channelsIn: number; channelsKept: number; items: PlanValidationItem[] } | null {
-  const v = (output as { validation?: { channelsIn?: number; channelsKept?: number; items?: PlanValidationItem[] } } | null)
-    ?.validation;
+type PlanValidation = {
+  channelsIn: number;
+  channelsKept: number;
+  repairedChannels: number;
+  droppedChannels: number;
+  droppedPackages: number;
+  items: PlanValidationItem[];
+};
+
+/** The validation summary on a plan draft (plan trace output) or a run report — both carry `validation`. */
+function planValidation(output: unknown): PlanValidation | null {
+  const v = (output as { validation?: Partial<PlanValidation> } | null)?.validation;
   if (!v || !Array.isArray(v.items) || !v.items.length) return null;
-  return { channelsIn: v.channelsIn ?? 0, channelsKept: v.channelsKept ?? 0, items: v.items };
+  return {
+    channelsIn: v.channelsIn ?? 0,
+    channelsKept: v.channelsKept ?? 0,
+    repairedChannels: v.repairedChannels ?? 0,
+    droppedChannels: v.droppedChannels ?? 0,
+    droppedPackages: v.droppedPackages ?? 0,
+    items: v.items,
+  };
 }
 
 /** What the planner's validation repaired or dropped (#81), with every failing field path. */
 function PlanValidationList({ output }: { output: unknown }) {
   const v = planValidation(output);
   if (!v) return null;
-  const dropped = v.items.filter((i) => i.action === "dropped").length;
-  const repaired = v.items.length - dropped;
+  const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
   return (
     <div className="space-y-2 rounded-md border p-3">
       <p className="text-sm font-medium">
-        Validation kept {v.channelsKept} of {v.channelsIn} channels
-        {repaired > 0 && <span className="text-amber-600"> · {repaired} repaired</span>}
-        {dropped > 0 && <span className="text-red-600"> · {dropped} dropped</span>}
+        Validation kept {v.channelsKept} of {plural(v.channelsIn, "channel")}
+        {v.repairedChannels > 0 && <span className="text-amber-600"> · {v.repairedChannels} repaired</span>}
+        {v.droppedChannels > 0 && <span className="text-red-600"> · {plural(v.droppedChannels, "channel")} dropped</span>}
+        {v.droppedPackages > 0 && <span className="text-red-600"> · {plural(v.droppedPackages, "package")} dropped</span>}
       </p>
       <div className="max-h-72 space-y-2 overflow-y-auto">
         {v.items.map((item, i) => (
@@ -1506,6 +1522,16 @@ function RunDetail() {
                 <Skeleton key={i} className="h-28 w-full" />
               ))}
             </div>
+          </FramePanel>
+        </Frame>
+      ) : planValidation(run.data?.output) ? (
+        // An apply run has no plan step of its own; its report carries the reviewed dry run's validation.
+        <Frame id="plan-section" className="scroll-mt-20">
+          <FrameHeader>
+            <FrameTitle className="text-sm">Plan validation</FrameTitle>
+          </FrameHeader>
+          <FramePanel>
+            <PlanValidationList output={run.data?.output} />
           </FramePanel>
         </Frame>
       ) : null}

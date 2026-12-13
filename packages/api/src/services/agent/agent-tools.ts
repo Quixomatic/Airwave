@@ -254,7 +254,8 @@ export function buildAgentTools(prisma: PrismaClient, userId: string) {
 
     // ---- Cleanup ----
     clear_ai_generated: tool({
-      description: "Delete everything the assistant/workflow created (aiGenerated). Requires approval.",
+      description:
+        "Delete everything the assistant/workflow created (aiGenerated). An AI package that holds hand-made channels is kept and becomes a manual package (listed in packagesKept). Requires approval.",
       inputSchema: z.object({ scope: z.enum(["channels", "packages", "both"]) }),
       needsApproval: true,
       execute: ({ scope }) => clearAiGenerated(prisma, scope),
