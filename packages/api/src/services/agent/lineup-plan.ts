@@ -20,10 +20,11 @@
  * would race. Assigning at plan time also makes a resumed run idempotent.
  */
 import type { PrismaClient } from "@airwave/db";
-import { generateObject } from "ai";
+import { generateObject, jsonSchema, zodSchema } from "ai";
 import { z } from "zod";
 
 import { ACCENT_KEYS, channelAccentAt } from "../accents";
+import { normalizeCallsign } from "../generator/callsign";
 import { fieldMeta, OPS_FOR_KIND } from "../plex/filter-fields";
 import { getConnectionForRole, getModel } from "./config";
 import { recordTrace, startTrace, updateTrace, type TraceContext } from "./lineup-trace";
@@ -150,6 +151,271 @@ const planSchema = z.object({
 });
 
 /**
+ * What the model call itself validates: only the lineup's outer shape (#81).
+ *
+ * Validating the full {@link planSchema} inside `generateObject` made ONE bad field anywhere — say an
+ * eight-letter callsign, since structured outputs don't enforce `maxLength` — reject a 60k-char plan
+ * outright, as `AI_NoObjectGeneratedError`. So the model still SEES the full strict schema (the JSON
+ * Schema below is derived from `planSchema`, byte-identical to what passing it directly sent), but the
+ * call only checks the envelope; every package and channel is then validated on its own by
+ * {@link validatePlanItems}, which repairs what it can and drops only what it can't.
+ */
+const planEnvelopeSchema = z.object({ packages: z.array(z.unknown()) });
+type PlanEnvelope = z.infer<typeof planEnvelopeSchema>;
+
+const planModelSchema = jsonSchema<PlanEnvelope>(() => zodSchema(planSchema).jsonSchema, {
+  validate: (value) => {
+    const parsed = planEnvelopeSchema.safeParse(value);
+    return parsed.success ? { success: true, value: parsed.data } : { success: false, error: parsed.error };
+  },
+});
+
+/** A package's own fields, strict, with its channels left for per-channel validation. */
+const packageHeaderSchema = plannedPackageSchema.omit({ channels: true }).extend({ channels: z.array(z.unknown()) });
+
+type ValidPlanPackage = z.infer<typeof planSchema>["packages"][number];
+
+/** `["packages", 2, "channels", 5, "callsign"]` → `packages[2].channels[5].callsign`. */
+function formatIssuePath(path: readonly PropertyKey[]): string {
+  return path
+    .map((key, i) => (typeof key === "number" ? `[${key}]` : `${i ? "." : ""}${String(key)}`))
+    .join("");
+}
+
+type IssueLike = { path: readonly PropertyKey[]; message: string; code?: string; errors?: readonly (readonly IssueLike[])[] };
+
+/**
+ * Expand a union failure into the issues of its closest branch (the one with the fewest issues), so a
+ * filter group missing one condition's `value` reports `filter.children[0].value` rather than a bare
+ * "Invalid input" on `filter`. Branch issue paths are relative to the union, so they're re-rooted here.
+ */
+function flattenIssues(issues: readonly IssueLike[], basePath: readonly PropertyKey[]): { path: PropertyKey[]; message: string }[] {
+  return issues.flatMap((issue) => {
+    const path = [...basePath, ...issue.path];
+    const branches = issue.code === "invalid_union" ? (issue.errors ?? []).filter((b) => b.length) : [];
+    if (!branches.length) return [{ path, message: issue.message }];
+    const closest = branches.reduce((best, branch) => (branch.length < best.length ? branch : best));
+    return flattenIssues(closest, path);
+  });
+}
+
+/** One `path: message` line per Zod issue, each with its FULL path from the lineup root. Never truncated. */
+export function formatZodIssues(issues: readonly IssueLike[], basePath: readonly PropertyKey[] = []): string[] {
+  return flattenIssues(issues, basePath).map((issue) => `${formatIssuePath(issue.path) || "(root)"}: ${issue.message}`);
+}
+
+/** The Zod issues buried in an AI SDK error's cause chain (`NoObjectGenerated` → `TypeValidation` → `ZodError`). */
+function findZodIssues(err: unknown): IssueLike[] | undefined {
+  let current = err as { issues?: unknown; cause?: unknown } | undefined;
+  for (let depth = 0; current && depth < 5; depth++) {
+    if (Array.isArray(current.issues)) return current.issues as IssueLike[];
+    current = current.cause as typeof current;
+  }
+  return undefined;
+}
+
+/** Longest model-generated name a log line or report carries. */
+const MAX_LOGGED_NAME = 120;
+
+/**
+ * A model-generated name made safe to put in a log line: JSON-quoted (so a newline or control character is
+ * escaped and can't forge a fake log line) and capped in length.
+ */
+export function logSafeName(name: unknown): string {
+  if (typeof name !== "string") return "(unnamed)";
+  const capped = name.length > MAX_LOGGED_NAME ? `${name.slice(0, MAX_LOGGED_NAME)}…` : name;
+  return JSON.stringify(capped);
+}
+
+function itemLabel(raw: unknown): string {
+  return logSafeName((raw as { name?: unknown } | null)?.name);
+}
+
+/** A plain-text name for the run report: control characters (incl. newlines) collapsed to spaces, capped. */
+function reportName(raw: unknown): string | null {
+  const name = (raw as { name?: unknown } | null)?.name;
+  if (typeof name !== "string") return null;
+  const flat = name.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+  return flat.length > MAX_LOGGED_NAME ? `${flat.slice(0, MAX_LOGGED_NAME)}…` : flat;
+}
+
+/**
+ * Repair the fields that are trivially fixable without changing what a channel means. Today that is the
+ * callsign: everything downstream normalizes it to the 6-char A-Z0-9 format anyway (`normalizeCallsign` in
+ * the channel create path), so an over-long or malformed one is normalized here, and one that can't be
+ * salvaged becomes null ("none"). The 6-char limit itself is NOT loosened — it's the contract consumers
+ * rely on. Returns null when there's nothing this can repair.
+ */
+function repairChannel(raw: unknown, issues: readonly { path: readonly PropertyKey[] }[]) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (!issues.some((issue) => issue.path[0] === "callsign")) return null;
+  const original = (raw as { callsign?: unknown }).callsign;
+  const callsign = typeof original === "string" ? normalizeCallsign(original) || null : null;
+  return { value: { ...(raw as Record<string, unknown>), callsign }, note: callsignNote(callsign) };
+}
+
+/** The repair note carries only the bounded (<=6 char) result, never the model's original value. */
+function callsignNote(callsign: string | null): string {
+  return callsign ? `callsign normalized to "${callsign}"` : "callsign cleared";
+}
+
+export type PlanValidationResult = {
+  packages: ValidPlanPackage[];
+  /** Channels the model emitted, valid or not. */
+  channelsIn: number;
+  repairedChannels: number;
+  droppedChannels: number;
+  droppedPackages: number;
+  /** Every repaired or dropped item, for the run report the admin sees. */
+  items: PlanValidationItem[];
+};
+
+/** One repaired or dropped item, as shown in the run report. */
+export type PlanValidationItem = {
+  action: "repaired" | "dropped";
+  kind: "channel" | "package";
+  /** e.g. `packages[2].channels[5]` — the item's position in the model's output. */
+  path: string;
+  name: string | null;
+  /** What was done, for a repair (e.g. `callsign normalized to "KAIJUT"`) or a package-level drop. */
+  note?: string;
+  /** Each Zod issue as `full.path: message`. */
+  issues: string[];
+};
+
+/** What the planner's validation did, carried on the draft into the plan trace and the run report. */
+export type PlanValidationSummary = {
+  channelsIn: number;
+  channelsKept: number;
+  repairedChannels: number;
+  droppedChannels: number;
+  droppedPackages: number;
+  items: PlanValidationItem[];
+};
+
+
+/**
+ * Validate the planner's raw lineup one package and one channel at a time (#81), so a single invalid item
+ * costs only itself instead of the whole lineup. Each channel is checked against the strict
+ * {@link plannedChannelSchema}; a failure is repaired where that's trivial (see {@link repairChannel}) and
+ * otherwise dropped. A package whose own fields are invalid is dropped with its channels, as is a package
+ * left with no valid channels. Every repair and drop is logged with the item's index and name and each Zod
+ * issue's full path and message, one issue per line.
+ */
+export function validatePlanItems(raw: PlanEnvelope, log: (line: string) => void = console.warn): PlanValidationResult {
+  const packages: ValidPlanPackage[] = [];
+  let channelsIn = 0;
+  let repairedChannels = 0;
+  let droppedChannels = 0;
+  let droppedPackages = 0;
+  const items: PlanValidationItem[] = [];
+
+  const logIssues = (lines: string[]) => {
+    for (const line of lines) log(`[plan]   ${line}`);
+  };
+
+  raw.packages.forEach((rawPkg, i) => {
+    const pkgPath = ["packages", i] as const;
+    const pkgLabel = `${formatIssuePath(pkgPath)} ${itemLabel(rawPkg)}`;
+    const header = packageHeaderSchema.safeParse(rawPkg);
+    if (!header.success) {
+      const rawChannels = (rawPkg as { channels?: unknown } | null)?.channels;
+      const lost = Array.isArray(rawChannels) ? rawChannels.length : 0;
+      channelsIn += lost;
+      droppedChannels += lost;
+      droppedPackages++;
+      const issues = formatZodIssues(header.error.issues, pkgPath);
+      log(`[plan] dropped package ${pkgLabel} with its ${lost} channel(s):`);
+      logIssues(issues);
+      items.push({
+        action: "dropped",
+        kind: "package",
+        path: formatIssuePath(pkgPath),
+        name: reportName(rawPkg),
+        note: `package fields invalid; its ${lost} channel(s) dropped with it`,
+        issues,
+      });
+      return;
+    }
+
+    const channels: ValidPlanPackage["channels"] = [];
+    header.data.channels.forEach((rawChannel, j) => {
+      channelsIn++;
+      const channelPath = [...pkgPath, "channels", j] as const;
+      const where = `${formatIssuePath(channelPath)} ${itemLabel(rawChannel)}`;
+      const first = plannedChannelSchema.safeParse(rawChannel);
+      if (first.success) {
+        // Within the length limit but still malformed (lowercase, punctuation, nothing usable): normalize it
+        // to the same format an over-long one is repaired to, rather than passing it through.
+        const original = first.data.callsign;
+        const callsign = original === null ? null : normalizeCallsign(original) || null;
+        if (callsign !== original) {
+          repairedChannels++;
+          log(`[plan] repaired channel ${where} (${callsignNote(callsign)})`);
+          items.push({
+            action: "repaired",
+            kind: "channel",
+            path: formatIssuePath(channelPath),
+            name: reportName(rawChannel),
+            note: callsignNote(callsign),
+            issues: [`${formatIssuePath([...channelPath, "callsign"])}: not in the A-Z0-9 callsign format`],
+          });
+        }
+        channels.push({ ...first.data, callsign });
+        return;
+      }
+      const repair = repairChannel(rawChannel, first.error.issues);
+      const second = repair ? plannedChannelSchema.safeParse(repair.value) : undefined;
+      if (repair && second?.success) {
+        repairedChannels++;
+        const issues = formatZodIssues(first.error.issues, channelPath);
+        log(`[plan] repaired channel ${where} (${repair.note}):`);
+        logIssues(issues);
+        items.push({
+          action: "repaired",
+          kind: "channel",
+          path: formatIssuePath(channelPath),
+          name: reportName(rawChannel),
+          note: repair.note,
+          issues,
+        });
+        channels.push(second.data);
+        return;
+      }
+      droppedChannels++;
+      const issues = formatZodIssues(first.error.issues, channelPath);
+      log(`[plan] dropped channel ${where}:`);
+      logIssues(issues);
+      items.push({ action: "dropped", kind: "channel", path: formatIssuePath(channelPath), name: reportName(rawChannel), issues });
+    });
+
+    if (!channels.length) {
+      droppedPackages++;
+      log(`[plan] dropped package ${pkgLabel}: none of its channels passed validation`);
+      items.push({
+        action: "dropped",
+        kind: "package",
+        path: formatIssuePath(pkgPath),
+        name: reportName(rawPkg),
+        note: "none of its channels passed validation",
+        issues: [],
+      });
+      return;
+    }
+    packages.push({ ...header.data, channels });
+  });
+
+  if (repairedChannels || droppedChannels || droppedPackages) {
+    const kept = packages.reduce((n, pkg) => n + pkg.channels.length, 0);
+    log(
+      `[plan] validation kept ${kept}/${channelsIn} channel(s) in ${packages.length} package(s): ` +
+        `repaired ${repairedChannels}, dropped ${droppedChannels} channel(s) and ${droppedPackages} package(s)`,
+    );
+  }
+  return { packages, channelsIn, repairedChannels, droppedChannels, droppedPackages, items };
+}
+
+/**
  * A channel as the model emits it — no number yet.
  *
  * Numbering used to happen here, at plan time. It can't any more: a number now depends on
@@ -174,7 +440,11 @@ export type PlannedPackage = Omit<z.infer<typeof plannedPackageSchema>, "channel
 };
 
 /** What the planner returns: the full lineup, not yet numbered. */
-export type LineupPlanDraft = { packages: PlannedPackageDraft[] };
+export type LineupPlanDraft = {
+  packages: PlannedPackageDraft[];
+  /** What validation repaired or dropped (#81). Absent on drafts from runs that predate it. */
+  validation?: PlanValidationSummary;
+};
 /** The same lineup after {@link assignChannelNumbers} has resolved every number. */
 export type LineupPlan = { packages: PlannedPackage[] };
 
@@ -412,11 +682,11 @@ function sanitizeFilter(
 
   const meta = fieldMeta(node.field ?? "");
   if (!meta) {
-    warn(`unknown field "${node.field}" — condition dropped`);
+    warn(`unknown field ${logSafeName(node.field)} — condition dropped`);
     return undefined;
   }
   if (node.op && !OPS_FOR_KIND[meta.kind].includes(node.op as never)) {
-    warn(`operator "${node.op}" is not valid for ${meta.field} (${meta.kind}) — condition dropped`);
+    warn(`operator ${logSafeName(node.op)} is not valid for ${meta.field} (${meta.kind}) — condition dropped`);
     return undefined;
   }
   if (meta.appliesTo && !mediaTypes.every((t) => meta.appliesTo!.includes(t as never))) {
@@ -435,7 +705,7 @@ function sanitizePlan(packages: z.infer<typeof planSchema>["packages"]) {
     for (const channel of pkg.channels) {
       const cleaned = sanitizeFilter(channel.filter as LooseNode, channel.mediaTypes, (msg) => {
         dropped++;
-        console.warn(`[plan] ${channel.name}: ${msg}`);
+        console.warn(`[plan] ${logSafeName(channel.name)}: ${msg}`);
       });
       channel.filter = cleaned as typeof channel.filter;
     }
@@ -488,7 +758,7 @@ export async function planLineup(
   const exactCount = opts.targetChannels;
 
   const startedAt = new Date();
-  let object: z.infer<typeof planSchema>;
+  let validated: PlanValidationResult;
   let usage: Awaited<ReturnType<typeof generateObject>>["usage"] | undefined;
 
   // Open a LIVE trace row up front so the observability page shows "planLineup running" during the (long,
@@ -507,9 +777,10 @@ export async function planLineup(
     : null;
 
   try {
+    let object: PlanEnvelope;
     ({ object, usage } = await generateObject({
       model: getModel(connection),
-      schema: planSchema,
+      schema: planModelSchema,
       /**
        * Configurable via AppSettings.plannerMaxOutputTokens (default 32000). A full lineup is a LOT of JSON —
        * the last successful plan emitted 10,393 output tokens for 26 channels, and widening the field catalog
@@ -534,6 +805,8 @@ export async function planLineup(
       ].join("\n"),
       providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } },
     }));
+
+    validated = validatePlanItems(object);
   } catch (err) {
     /**
      * Make a plan failure LEGIBLE. `AI_NoObjectGeneratedError` carries the raw `text` the
@@ -552,7 +825,9 @@ export async function planLineup(
           `(finishReason "length" => hit maxOutputTokens; otherwise the shape is wrong)`,
       );
       if (text) console.error(`[plan] raw tail: …${text.slice(-400)}`);
-      if (e.cause) console.error(`[plan] cause:`, String(e.cause).slice(0, 800));
+      const issues = findZodIssues(e.cause);
+      if (issues) for (const line of formatZodIssues(issues)) console.error(`[plan] schema issue: ${line}`);
+      else if (e.cause) console.error(`[plan] cause:`, String(e.cause).slice(0, 800));
     }
     if (opts.trace) {
       const failure = {
@@ -585,7 +860,28 @@ export async function planLineup(
 
   // Filters are sanitized here so a bad condition never reaches the build fan-out.
   // Numbering happens later, in its own step — see `assignChannelNumbers`.
-  const draft = { packages: sanitizePlan(object.packages) };
+  const { packages, items, ...counts } = validated;
+  const validation: PlanValidationSummary = {
+    ...counts,
+    channelsKept: packages.reduce((n, pkg) => n + pkg.channels.length, 0),
+    items,
+  };
+  const draft: LineupPlanDraft = { packages: sanitizePlan(packages), validation };
+
+  // Nothing survived validation: there's nothing to build or preview, so fail clearly. The plan (with every
+  // dropped item) is still traced, so the run page shows which fields failed.
+  if (!validation.channelsKept) {
+    const message = validation.channelsIn
+      ? `Planner returned no usable channels: all ${validation.channelsIn} failed validation (see the plan's validation list).`
+      : "Planner returned an empty lineup (no packages or channels).";
+    console.error(`[plan] ${message}`);
+    if (opts.trace) {
+      const failure = { status: "failed" as const, error: message, output: draft, usage: { model: connection.model } };
+      if (traceId) await updateTrace(prisma, traceId, { ...failure, finished: true });
+      else await recordTrace(prisma, { ...opts.trace, stepName: "planLineup", phase: "plan", ...failure, startedAt });
+    }
+    throw new PlanFatalError(message, undefined);
+  }
 
   // The PLAN is the run's most valuable artifact and, until now, the least inspectable: only
   // channels that actually got BUILT left a row anywhere, so a capped run threw away the other

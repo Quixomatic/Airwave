@@ -307,13 +307,16 @@ export const JOB_DEFINITIONS: JobDefinition[] = [
     id: "ai-lineup-clear",
     name: "Clear AI Lineup",
     description:
-      "Deletes every AI-generated channel and package (the 1000+ block). Manual; leaves preset-generated and hand-made channels completely untouched.",
+      "Deletes every AI-generated channel and package (the 1000+ block). Manual; leaves preset-generated and hand-made channels completely untouched. An AI package that holds hand-made channels is kept as a manual package.",
     interval: "fixed",
     defaultCron: "0 0 0 1 1 *", // manual-only; never auto-fires
     manual: true,
     run: async () => {
-      const { channelsDeleted, packagesDeleted } = await clearAiGenerated(prisma, "both");
-      console.log(`[jobs] ai-lineup-clear removed ${channelsDeleted} channel(s), ${packagesDeleted} package(s)`);
+      const { channelsDeleted, packagesDeleted, packagesKept } = await clearAiGenerated(prisma, "both");
+      console.log(
+        `[jobs] ai-lineup-clear removed ${channelsDeleted} channel(s), ${packagesDeleted} package(s)` +
+          (packagesKept.length ? `; kept ${packagesKept.length} package(s) holding hand-made channels` : ""),
+      );
     },
   },
   {

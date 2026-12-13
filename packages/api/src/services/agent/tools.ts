@@ -939,14 +939,34 @@ export async function deletePackage(prisma: PrismaClient, id: string) {
 
 /* ---------------- Cleanup ------------------------------------------------- */
 
-/** One-shot undo of AI-made rows — deletes channels and/or packages flagged `aiGenerated`. */
+/**
+ * One-shot undo of AI-made rows — deletes channels and/or packages flagged `aiGenerated`.
+ *
+ * An AI package that a person has filed their OWN (non-AI) channels into is kept, not deleted: deleting it
+ * would silently ungroup those channels and drop the package's access grants. It's adopted instead
+ * (`aiGenerated = false`) — it now holds the owner's channels, so it's treated like their other packages:
+ * future AI wipes leave it alone and the planner may offer it for reuse. Each adoption is logged.
+ */
 export async function clearAiGenerated(prisma: PrismaClient, scope: "channels" | "packages" | "both") {
   let channels = 0;
   let packages = 0;
+  const packagesKept: { id: string; name: string; manualChannels: number }[] = [];
   if (scope === "channels" || scope === "both") channels = (await prisma.channel.deleteMany({ where: { aiGenerated: true } })).count;
   if (scope === "packages" || scope === "both") {
+    const withManual = await prisma.channelPackage.findMany({
+      where: { aiGenerated: true, channels: { some: { aiGenerated: false } } },
+      select: { id: true, name: true, channels: { where: { aiGenerated: false }, select: { id: true } } },
+    });
+    for (const pkg of withManual) {
+      await prisma.channelPackage.update({ where: { id: pkg.id }, data: { aiGenerated: false } });
+      packagesKept.push({ id: pkg.id, name: pkg.name, manualChannels: pkg.channels.length });
+      console.warn(
+        `[clear-ai] kept package ${JSON.stringify(pkg.name)} (${pkg.id}): it holds ${pkg.channels.length} non-AI ` +
+          `channel(s), so it was adopted as a manual package instead of deleted`,
+      );
+    }
     await prisma.channel.updateMany({ where: { package: { aiGenerated: true } }, data: { packageId: null } });
     packages = (await prisma.channelPackage.deleteMany({ where: { aiGenerated: true } })).count;
   }
-  return { channelsDeleted: channels, packagesDeleted: packages };
+  return { channelsDeleted: channels, packagesDeleted: packages, packagesKept };
 }

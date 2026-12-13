@@ -41,6 +41,7 @@ import type {
   ExistingPackage,
   LineupPlan,
   LineupPlanDraft,
+  PlanValidationSummary,
   PlannedChannel,
 } from "@airwave/api/services/agent/lineup-plan";
 import {
@@ -285,6 +286,11 @@ export type LineupReport = {
   channelsCreated: number;
   skipped: ChannelBuildResult[];
   failed: ChannelBuildResult[];
+  /**
+   * What the planner's validation repaired or dropped before anything was built (#81) — each item with its
+   * position in the model output and every failing field path. For an apply run, the reviewed dry run's.
+   */
+  validation?: PlanValidationSummary;
   /** What the run cost. Surfaced so spend is visible without waiting for the bill. */
   usage: {
     inputTokens: number;
@@ -392,7 +398,7 @@ export async function aiLineupWorkflow(args: LineupRunArgs): Promise<LineupRepor
   // Record the channels a rebuild left untouched, so they show as "skipped over" rather than vanishing.
   if (skippedOverChannels.length) built.push(...(await recordSkippedOver(skippedOverChannels)));
 
-  return await reportLineup(args.sourceId, plan, built, dryRun);
+  return await reportLineup(args.sourceId, plan, built, dryRun, draft.validation);
 }
 
 /**
@@ -907,6 +913,7 @@ async function reportLineup(
   plan: LineupPlan,
   built: ChannelBuildResult[],
   dryRun: boolean,
+  validation?: PlanValidationSummary,
 ): Promise<LineupReport> {
   "use step";
   const startedAt = new Date();
@@ -935,6 +942,7 @@ async function reportLineup(
     channelsCreated: built.filter((b) => b.status === "created").length,
     skipped: built.filter((b) => b.status === "skipped"),
     failed: built.filter((b) => b.status === "failed"),
+    validation,
     usage,
   };
   console.log(
@@ -950,6 +958,8 @@ async function reportLineup(
     skipped: report.skipped.length,
     failed: report.failed.length,
     dryRun,
+    validationRepaired: validation?.repairedChannels ?? 0,
+    validationDropped: validation?.droppedChannels ?? 0,
   });
   return report;
 }
