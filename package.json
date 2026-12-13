@@ -24,7 +24,13 @@
     "db:generate": "turbo run db:generate -F @airwave/db",
     "db:migrate": "turbo run db:migrate -F @airwave/db",
     "workflow:build": "turbo run workflow:build -F server",
-    "workflow:ui": "turbo run workflow:ui -F server"
+    "workflow:ui": "turbo run workflow:ui -F server",
+    "build:tvos": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 build --platform ios --profile production-tvos",
+    "build:ipad": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 build --platform ios --profile production",
+    "build:android": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 build --platform android --profile production-androidtv",
+    "build:firetv": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 build --platform android --profile production-firetv",
+    "submit:ipad": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 submit --platform ios --profile production",
+    "submit:android": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 submit --platform android --profile production-androidtv"
   },
   "dependencies": {
     "@airwave/env": "workspace:*",

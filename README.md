@@ -383,6 +383,11 @@ airwave/
 | `pnpm build` | build all apps |
 | `pnpm check-types` | typecheck across the monorepo |
 | `pnpm db:migrate` / `db:studio` / `db:generate` | Prisma migrate / studio / client |
+| `pnpm build:tvos` | EAS production build of tv-native for Apple TV (`production-tvos`, `EXPO_TV=1`); the `.ipa` is uploaded with Transporter |
+| `pnpm build:ipad` | EAS production build of tv-native for iPad (`production`) |
+| `pnpm build:android` | EAS production build of tv-native for Android TV (`production-androidtv`, app bundle) |
+| `pnpm build:firetv` | EAS production build of tv-native for Fire TV (`production-firetv`, APK) |
+| `pnpm submit:ipad` / `submit:android` | `eas submit` an iPad build to App Store Connect / an Android TV build to Google Play (internal track, draft); pass `--id <build-id>` or pick from the list (tvOS and iPad share a bundle id, so `--latest` could pick the wrong one) |
 
 The web apps share shadcn/ui primitives via `@airwave/ui`: edit tokens in `packages/ui/src/styles/globals.css`,
 primitives in `packages/ui/src/components/*`. Import them with `import { Button } from "@airwave/ui/components/button"`.
