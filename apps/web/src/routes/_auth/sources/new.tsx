@@ -10,7 +10,7 @@ import { Input } from "@airwave/ui/components/input";
 import { Label } from "@airwave/ui/components/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@airwave/ui/components/select";
 import { Switch } from "@airwave/ui/components/switch";
-import { lanHostWarning } from "@airwave/api/services/plex/lan-host";
+import { isHttpsDowngrade, lanHostWarning } from "@airwave/api/services/plex/lan-host";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Loader2, TriangleAlert, Tv } from "lucide-react";
@@ -51,7 +51,6 @@ function NewSource() {
   const hostWarning = lanHostWarning(host);
   const prefilled = useRef(false);
   const wrongServer = !!editingSource && servers.length > 0 && machineId !== editingSource.machineIdentifier;
-  const editingHttps = editingSource?.baseUrl?.toLowerCase().startsWith("https:") ?? false;
 
   useEffect(() => {
     if (!editingSource || servers.length === 0 || prefilled.current) return;
@@ -133,7 +132,10 @@ function NewSource() {
       toast.error("Choose a server first.");
       return;
     }
-    const allowInsecure = editingHttps && !ssl;
+    const baseUrl = `${ssl ? "https" : "http"}://${host}:${port}`;
+    // Compare against what's stored NOW (a failed save may have changed it), not the cached copy.
+    const stored = sourceId ? (await editing.refetch()).data : undefined;
+    const allowInsecure = isHttpsDowngrade(stored?.baseUrl, baseUrl);
     if (
       allowInsecure &&
       !(await confirm({
@@ -154,13 +156,14 @@ function NewSource() {
         token: auth.token,
         name: server.name,
         machineIdentifier: server.clientIdentifier,
-        baseUrl: `${ssl ? "https" : "http"}://${host}:${port}`,
+        baseUrl,
         webAppUrl: webAppUrl.trim() || undefined,
       });
       toast.success("Plex server connected.");
       navigate({ to: "/sources/$sourceId", params: { sourceId: result.id } });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save connection");
+      if (sourceId) void editing.refetch();
     } finally {
       setSaving(false);
     }

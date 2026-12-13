@@ -35,7 +35,14 @@ Only an admin can run any of this — every procedure on the `plex` router is an
 Selecting a server always **resets SSL to off** and fills in the *local* address, because Airwave
 normally runs **alongside** Plex on the LAN and reaches it over plain HTTP at
 `http://<host>:32400`. Flip SSL on only if you're pointing `baseUrl` at an HTTPS endpoint — a
-`plex.direct` hostname or a reverse proxy.
+`plex.direct` hostname or a reverse proxy. Plex's certificate only covers its `*.plex.direct` names, so
+HTTPS to a raw LAN IP fails the certificate check, and `*.plex.direct` names can fail to resolve on
+routers with DNS-rebind protection (common on ISP routers). On a LAN, plain HTTP to the LAN IP is the
+reliable choice.
+
+Before anything is saved, Airwave checks that the address answers as the selected Plex server
+(`GET <baseUrl>/identity`, no token sent). An unreachable address, a certificate mismatch, or a
+different server is refused with an explanation, and the stored connection is left unchanged.
 
 Off-network HTTPS URLs are a separate concern: the server always fetches over `baseUrl`, and clients
 that are away from home use the stored remote/relay URLs instead. See

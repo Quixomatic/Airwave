@@ -6,7 +6,7 @@ import { ApiError } from "../services/errors";
 import { runJob } from "../services/jobs/scheduler";
 import * as plex from "../services/plex/client";
 import { importPlexUsers } from "../services/plex/import-users";
-import { saveConnection } from "../services/plex/save-connection";
+import { describeConnectError, saveConnection } from "../services/plex/save-connection";
 import { syncLibraries } from "../services/plex/sync-libraries";
 
 export const plexRouter = router({
@@ -53,7 +53,12 @@ export const plexRouter = router({
         }
         throw err;
       });
-      await syncLibraries(ctx.prisma, source);
+      await syncLibraries(ctx.prisma, source).catch((err: unknown) => {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: `Saved the connection, but syncing its libraries failed. ${describeConnectError(err, source.baseUrl ?? input.baseUrl)}`,
+        });
+      });
       // Auto-start a full metadata sync in the background so a freshly connected source flows
       // never → syncing → synced on its own (the source page + onboarding checklist show the spinner
       // live). Fire-and-forget: runJob no-ops if the sync is already running, and it syncs every

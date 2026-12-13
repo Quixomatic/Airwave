@@ -33,6 +33,11 @@ export function lanHostWarning(rawHost: string): string | null {
   return null;
 }
 
+/** Whether saving `nextBaseUrl` over `storedBaseUrl` would replace HTTPS with plain HTTP. */
+export function isHttpsDowngrade(storedBaseUrl: string | null | undefined, nextBaseUrl: string): boolean {
+  return (storedBaseUrl?.trim().toLowerCase().startsWith("https:") ?? false) && nextBaseUrl.trim().toLowerCase().startsWith("http:");
+}
+
 /** Lowercased host without brackets; IPv6 literals are canonicalized (`0:0:0:0:0:0:0:1` → `::1`). */
 function canonicalHost(rawHost: string): string {
   const host = rawHost.trim().toLowerCase().replace(/^\[|\]$/g, "");

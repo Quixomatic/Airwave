@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
-import { lanHostWarning } from "./lan-host";
+import { isHttpsDowngrade, lanHostWarning } from "./lan-host";
+
+describe("isHttpsDowngrade", () => {
+  test("only HTTPS → HTTP counts", () => {
+    expect(isHttpsDowngrade("https://a:32400", "http://b:32400")).toBe(true);
+    expect(isHttpsDowngrade("HTTPS://a:32400", " HTTP://b:32400")).toBe(true);
+    expect(isHttpsDowngrade("https://a:32400", "https://b:32400")).toBe(false);
+    expect(isHttpsDowngrade("http://a:32400", "http://b:32400")).toBe(false);
+    expect(isHttpsDowngrade(null, "http://b:32400")).toBe(false);
+  });
+});
 
 describe("lanHostWarning", () => {
   test("LAN IPs and real hostnames pass", () => {

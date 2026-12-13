@@ -2,6 +2,7 @@ import type { PrismaClient } from "@airwave/db";
 
 import { badRequest, notFound } from "../errors";
 import { resolveConnectionUrls } from "./client";
+import { isHttpsDowngrade } from "./lan-host";
 import { encryptToken } from "./token";
 
 export type SaveConnectionInput = {
@@ -46,8 +47,7 @@ export function reconnectProblem(
   if (input.sourceId && existing.machineIdentifier !== input.machineIdentifier) {
     return "The selected Plex server isn't this source's server. Pick the same server to change its connection.";
   }
-  const wasHttps = existing.baseUrl?.toLowerCase().startsWith("https:") ?? false;
-  if (wasHttps && input.baseUrl.toLowerCase().startsWith("http:") && !input.allowInsecure) {
+  if (isHttpsDowngrade(existing.baseUrl, input.baseUrl) && !input.allowInsecure) {
     return "This source currently connects over HTTPS. Turn SSL back on, or confirm switching to plain HTTP.";
   }
   return null;
@@ -64,8 +64,56 @@ export function reconnectUpdate(data: SourceData, enteredWebAppUrl: string | und
   return enteredWebAppUrl ? { ...connection, webAppUrl } : connection;
 }
 
+/** A plain-language reason a Plex address couldn't be reached, from Bun's fetch error codes. */
+export function describeConnectError(err: unknown, baseUrl: string): string {
+  const e = err as { name?: string; code?: string; message?: string } | null;
+  const detail = `${e?.name ?? ""} ${e?.code ?? ""} ${e?.message ?? ""}`;
+  if (/ALTNAME|CERT_|SELF_SIGNED|UNABLE_TO_VERIFY|DEPTH_ZERO|TLS|SSL/i.test(detail)) {
+    return `Couldn't connect to ${baseUrl} over HTTPS: its certificate doesn't match this address. Plex's certificate only covers its *.plex.direct addresses, so use the plex.direct address or turn SSL off.`;
+  }
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo|DNS/i.test(detail)) {
+    return `Couldn't resolve the host in ${baseUrl}. Check the hostname. (*.plex.direct names can fail on routers with DNS-rebind protection — use the LAN IP instead.)`;
+  }
+  if (/ECONNREFUSED|ConnectionRefused|Unable to connect/i.test(detail)) {
+    return `Nothing answered at ${baseUrl}. Check the host and port, and that Plex is running and its port is published.`;
+  }
+  if (/Timeout|timed out|AbortError/i.test(detail)) {
+    return `${baseUrl} didn't respond in time. Check that the Airwave server can reach this address.`;
+  }
+  return `Couldn't connect to Plex at ${baseUrl}${e?.message ? `: ${e.message}` : "."}`;
+}
+
+/**
+ * Check, BEFORE anything is saved or the Plex token is sent, that `baseUrl` answers as the selected
+ * Plex server. `/identity` is unauthenticated, so an unreachable, mistyped, or certificate-mismatched
+ * address — or a different server — is refused with a clear message instead of being stored.
+ */
+export async function verifyPlexEndpoint(
+  baseUrl: string,
+  machineIdentifier: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetchImpl(`${baseUrl}/identity`, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (err) {
+    throw badRequest(describeConnectError(err, baseUrl));
+  }
+  if (!res.ok) throw badRequest(`Plex at ${baseUrl} answered with HTTP ${res.status}. Check the host and port.`);
+  const body = (await res.json().catch(() => null)) as { MediaContainer?: { machineIdentifier?: string } } | null;
+  const found = body?.MediaContainer?.machineIdentifier;
+  if (!found) throw badRequest(`${baseUrl} didn't answer like a Plex server. Check the host and port.`);
+  if (found !== machineIdentifier) {
+    throw badRequest(`${baseUrl} is a different Plex server than the one selected. Check the host and port.`);
+  }
+}
+
 /** Create the MediaSource for a Plex server, or update it in place when it's already connected. */
 export async function saveConnection(prisma: PrismaClient, input: SaveConnectionInput, ownerUserId: string) {
+  await verifyPlexEndpoint(input.baseUrl, input.machineIdentifier);
   // Capture the server's current off-network connection URIs (remote/relay) so a TV app
   // away from home can fall back to them. Best-effort — the hourly plex-connection-refresh
   // job keeps them current (and handles dynamic-WAN-IP drift), so a hiccup here is fine.

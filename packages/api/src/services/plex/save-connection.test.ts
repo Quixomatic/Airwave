@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { reconnectProblem, reconnectUpdate } from "./save-connection";
+import { describeConnectError, reconnectProblem, reconnectUpdate, verifyPlexEndpoint } from "./save-connection";
 
 const data = {
   type: "PLEX" as const,
@@ -54,5 +54,58 @@ describe("reconnectProblem", () => {
     expect(reconnectProblem(https, { sourceId: "s1", machineIdentifier: "abc", baseUrl: "http://192.168.1.50:32400", allowInsecure: true })).toBeNull();
     expect(reconnectProblem(https, { sourceId: "s1", machineIdentifier: "abc", baseUrl: "https://192-168-1-50.x.plex.direct:32400" })).toBeNull();
     expect(reconnectProblem(http, { sourceId: "s1", machineIdentifier: "abc", baseUrl: "http://192.168.1.50:32400" })).toBeNull();
+  });
+});
+
+// Error shapes captured from Bun's fetch against a real Plex on a LAN.
+const bunError = (code: string, message: string, name = "TypeError") => Object.assign(new Error(message), { name, code });
+
+describe("describeConnectError", () => {
+  const url = "https://192.168.1.168:32400";
+  test("TLS altname → use plex.direct or turn SSL off", () => {
+    const msg = describeConnectError(bunError("ERR_TLS_CERT_ALTNAME_INVALID", "ERR_TLS_CERT_ALTNAME_INVALID fetching ..."), url);
+    expect(msg).toContain("plex.direct");
+    expect(msg).toContain("turn SSL off");
+  });
+  test("DNS failure", () => {
+    expect(describeConnectError(bunError("ENOTFOUND", "getaddrinfo ENOTFOUND x.plex.direct"), url)).toContain("Couldn't resolve");
+  });
+  test("refused", () => {
+    expect(describeConnectError(bunError("ECONNREFUSED", "ECONNREFUSED: Unable to connect."), url)).toContain("Nothing answered");
+  });
+  test("timeout", () => {
+    expect(describeConnectError(bunError("23", "The operation timed out.", "TimeoutError"), url)).toContain("didn't respond in time");
+  });
+  test("anything else keeps the message", () => {
+    expect(describeConnectError(new Error("boom"), url)).toContain("boom");
+  });
+});
+
+describe("verifyPlexEndpoint", () => {
+  const ok = (machineIdentifier: string) =>
+    (async () => new Response(JSON.stringify({ MediaContainer: { machineIdentifier } }))) as unknown as typeof fetch;
+
+  test("passes when the address is the selected server", async () => {
+    await verifyPlexEndpoint("http://192.168.1.168:32400", "abc", ok("abc"));
+  });
+
+  test("refuses a different server", async () => {
+    await expect(verifyPlexEndpoint("http://192.168.1.168:32400", "abc", ok("other"))).rejects.toThrow("different Plex server");
+  });
+
+  test("turns a TLS failure into a clear 400 before anything is saved", async () => {
+    const failing = (async () => {
+      throw bunError("ERR_TLS_CERT_ALTNAME_INVALID", "ERR_TLS_CERT_ALTNAME_INVALID fetching ...");
+    }) as unknown as typeof fetch;
+    const err = await verifyPlexEndpoint("https://192.168.1.168:32400", "abc", failing).catch((e) => e);
+    expect(err.status).toBe(400);
+    expect(err.message).toContain("plex.direct");
+  });
+
+  test("refuses a non-Plex or erroring answer", async () => {
+    const notPlex = (async () => new Response("<html>")) as unknown as typeof fetch;
+    await expect(verifyPlexEndpoint("http://x:32400", "abc", notPlex)).rejects.toThrow("didn't answer like a Plex server");
+    const err500 = (async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
+    await expect(verifyPlexEndpoint("http://x:32400", "abc", err500)).rejects.toThrow("HTTP 500");
   });
 });
