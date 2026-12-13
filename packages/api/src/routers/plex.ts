@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { adminProcedure, router } from "../index";
+import { ApiError } from "../services/errors";
 import { runJob } from "../services/jobs/scheduler";
 import * as plex from "../services/plex/client";
 import { importPlexUsers } from "../services/plex/import-users";
@@ -41,10 +42,17 @@ export const plexRouter = router({
         machineIdentifier: z.string(),
         baseUrl: z.string().url(),
         webAppUrl: z.string().url().optional(),
+        sourceId: z.string().optional(),
+        allowInsecure: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const source = await saveConnection(ctx.prisma, input, ctx.session.user.id);
+      const source = await saveConnection(ctx.prisma, input, ctx.session.user.id).catch((err: unknown) => {
+        if (err instanceof ApiError) {
+          throw new TRPCError({ code: err.status === 404 ? "NOT_FOUND" : "BAD_REQUEST", message: err.message });
+        }
+        throw err;
+      });
       await syncLibraries(ctx.prisma, source);
       // Auto-start a full metadata sync in the background so a freshly connected source flows
       // never → syncing → synced on its own (the source page + onboarding checklist show the spinner

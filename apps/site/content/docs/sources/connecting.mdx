@@ -54,9 +54,13 @@ pre-fills. Container names (`plex`, `ix-plex-plex-1`) and `host.docker.internal`
 problem. The form flags these with a warning. Use the **host machine's LAN IP** and Plex's
 **published** port instead — e.g. `http://192.168.1.50:32400` — or run Plex with host networking.
 
-To fix an existing source, open it and choose **Change connection**. That re-runs this flow;
-saving the same server **updates the existing source in place** (its label, channels, and schedules
-are kept). Then relaunch the TV apps (or open **Settings → Server** on the TV) so they re-probe.
+To fix an existing source, open it and choose **Change connection**. That re-runs this flow, bound
+to that source: it starts from the source's current address (SSL included), only saves to the same
+Plex server, and **updates the source in place** — its label, owner, enabled/default flags, channels,
+and schedules are kept. Switching an HTTPS source to plain HTTP asks you to confirm first. Then
+relaunch the TV apps (or open **Settings → Server** on the TV) so they re-probe. TVs probe the
+**default** source's connections (see [Connections](/docs/sources/connections)), so with more than one
+source, make sure the one you fixed is the default.
 
 ## What saveConnection writes
 

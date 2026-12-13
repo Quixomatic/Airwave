@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@airwave/db";
 
+import { badRequest, notFound } from "../errors";
 import { resolveConnectionUrls } from "./client";
 import { encryptToken } from "./token";
 
@@ -10,6 +11,10 @@ export type SaveConnectionInput = {
   machineIdentifier: string;
   baseUrl: string;
   webAppUrl?: string;
+  /** Set by Change connection: the source being edited. The save must target this source's server. */
+  sourceId?: string;
+  /** Explicit consent to replace an existing HTTPS `baseUrl` with plain HTTP. */
+  allowInsecure?: boolean;
 };
 
 type SourceData = {
@@ -27,17 +32,50 @@ type SourceData = {
   isDefault: boolean;
 };
 
+type ExistingSource = { id: string; machineIdentifier: string | null; baseUrl: string | null };
+
 /**
- * What a re-save of an already-connected server (Change connection) writes: the new connection, but
- * never the label (a rename stays), and the Web App URL override only when a new one was entered.
+ * Why a re-save of an existing source must be refused, or null if it's fine: Change connection must
+ * stay on the source it was opened from, and must never silently downgrade HTTPS to HTTP (the Plex
+ * token travels on the very next library request).
+ */
+export function reconnectProblem(
+  existing: ExistingSource,
+  input: Pick<SaveConnectionInput, "machineIdentifier" | "baseUrl" | "sourceId" | "allowInsecure">,
+): string | null {
+  if (input.sourceId && existing.machineIdentifier !== input.machineIdentifier) {
+    return "The selected Plex server isn't this source's server. Pick the same server to change its connection.";
+  }
+  const wasHttps = existing.baseUrl?.toLowerCase().startsWith("https:") ?? false;
+  if (wasHttps && input.baseUrl.toLowerCase().startsWith("http:") && !input.allowInsecure) {
+    return "This source currently connects over HTTPS. Turn SSL back on, or confirm switching to plain HTTP.";
+  }
+  return null;
+}
+
+/**
+ * What a re-save of an already-connected server (Change connection) writes: the new connection only.
+ * The label, owner, enabled/default flags stay as they are, and the Web App URL override changes only
+ * when a new one was entered.
  */
 export function reconnectUpdate(data: SourceData, enteredWebAppUrl: string | undefined) {
-  const { name: _name, webAppUrl, ...connection } = data;
+  const { name: _name, webAppUrl, ownerUserId: _owner, enabled: _enabled, isDefault: _isDefault, ...connection } =
+    data;
   return enteredWebAppUrl ? { ...connection, webAppUrl } : connection;
 }
 
 /** Create the MediaSource for a Plex server, or update it in place when it's already connected. */
 export async function saveConnection(prisma: PrismaClient, input: SaveConnectionInput, ownerUserId: string) {
+  const select = { id: true, machineIdentifier: true, baseUrl: true } as const;
+  const existing = input.sourceId
+    ? await prisma.mediaSource.findUnique({ where: { id: input.sourceId }, select })
+    : await prisma.mediaSource.findFirst({ where: { machineIdentifier: input.machineIdentifier }, select });
+  if (input.sourceId && !existing) throw notFound("Source not found.");
+  if (existing) {
+    const problem = reconnectProblem(existing, input);
+    if (problem) throw badRequest(problem);
+  }
+
   // Capture the server's current off-network connection URIs (remote/relay) so a TV app
   // away from home can fall back to them. Best-effort — the hourly plex-connection-refresh
   // job keeps them current (and handles dynamic-WAN-IP drift), so a hiccup here is fine.
@@ -58,9 +96,6 @@ export async function saveConnection(prisma: PrismaClient, input: SaveConnection
     enabled: true,
     isDefault: true,
   };
-  const existing = await prisma.mediaSource.findFirst({
-    where: { machineIdentifier: input.machineIdentifier },
-  });
   return existing
     ? prisma.mediaSource.update({ where: { id: existing.id }, data: reconnectUpdate(data, input.webAppUrl) })
     : prisma.mediaSource.create({ data });

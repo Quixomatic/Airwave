@@ -11,17 +11,19 @@ import { Label } from "@airwave/ui/components/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@airwave/ui/components/select";
 import { Switch } from "@airwave/ui/components/switch";
 import { lanHostWarning } from "@airwave/api/services/plex/lan-host";
+import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Loader2, TriangleAlert, Tv } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { trpcClient } from "@/utils/trpc";
+import { useConfirm } from "@/components/confirm-dialog";
+import { trpc, trpcClient } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/sources/new")({
   staticData: { breadcrumb: "New source" },
-  validateSearch: (search: Record<string, unknown>): { machineId?: string } => ({
-    machineId: typeof search.machineId === "string" ? search.machineId : undefined,
+  validateSearch: (search: Record<string, unknown>): { sourceId?: string } => ({
+    sourceId: typeof search.sourceId === "string" ? search.sourceId : undefined,
   }),
   component: NewSource,
 });
@@ -31,7 +33,12 @@ type PlexAuth = { clientId: string; token: string; email: string };
 
 function NewSource() {
   const navigate = useNavigate();
-  const { machineId: changingMachineId } = Route.useSearch();
+  // Change connection: the source being edited. The form then stays on that source's server and
+  // starts from its current address (scheme included, so HTTPS isn't silently dropped).
+  const { sourceId } = Route.useSearch();
+  const editing = useQuery({ ...trpc.sources.get.queryOptions({ id: sourceId ?? "" }), enabled: !!sourceId });
+  const editingSource = editing.data;
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [connecting, setConnecting] = useState(false);
   const [auth, setAuth] = useState<PlexAuth | null>(null);
   const [servers, setServers] = useState<PlexServer[]>([]);
@@ -42,6 +49,25 @@ function NewSource() {
   const [webAppUrl, setWebAppUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const hostWarning = lanHostWarning(host);
+  const prefilled = useRef(false);
+  const wrongServer = !!editingSource && servers.length > 0 && machineId !== editingSource.machineIdentifier;
+  const editingHttps = editingSource?.baseUrl?.toLowerCase().startsWith("https:") ?? false;
+
+  useEffect(() => {
+    if (!editingSource || servers.length === 0 || prefilled.current) return;
+    prefilled.current = true;
+    const server = servers.find((s) => s.clientIdentifier === editingSource.machineIdentifier);
+    if (!server) return;
+    setMachineId(server.clientIdentifier);
+    try {
+      const url = new URL(editingSource.baseUrl ?? "");
+      setHost(url.hostname.replace(/^\[|\]$/g, ""));
+      setPort(url.port || (url.protocol === "https:" ? "443" : "80"));
+      setSsl(url.protocol === "https:");
+    } catch {
+      selectServer(server);
+    }
+  }, [editingSource, servers]);
 
   const selectServer = (server: PlexServer) => {
     setMachineId(server.clientIdentifier);
@@ -59,8 +85,7 @@ function NewSource() {
   const loadServers = async (clientId: string, token: string) => {
     const list = await trpcClient.plex.listServers.query({ clientId, token });
     setServers(list);
-    const initial = list.find((s) => s.clientIdentifier === changingMachineId) ?? list[0];
-    if (initial) selectServer(initial);
+    if (list[0]) selectServer(list[0]);
   };
 
   const signInWithPlex = async () => {
@@ -108,9 +133,23 @@ function NewSource() {
       toast.error("Choose a server first.");
       return;
     }
+    const allowInsecure = editingHttps && !ssl;
+    if (
+      allowInsecure &&
+      !(await confirm({
+        title: "Switch this source to plain HTTP?",
+        description:
+          "It currently connects to Plex over HTTPS. Without SSL, the Plex token is sent unencrypted on your network.",
+        confirmLabel: "Use HTTP",
+        destructive: true,
+      }))
+    )
+      return;
     setSaving(true);
     try {
       const result = await trpcClient.plex.saveConnection.mutate({
+        sourceId,
+        allowInsecure: allowInsecure || undefined,
         clientId: auth.clientId,
         token: auth.token,
         name: server.name,
@@ -129,10 +168,12 @@ function NewSource() {
 
   return (
     <div>
+      {confirmDialog}
       <Frame>
         <FrameHeader>
           <FrameTitle className="flex items-center gap-2">
-            <Tv className="text-primary h-5 w-5" /> Add a Plex server
+            <Tv className="text-primary h-5 w-5" />{" "}
+            {editingSource ? `Change connection — ${editingSource.name}` : "Add a Plex server"}
           </FrameTitle>
           <FrameDescription>
             Sign in with Plex, pick your server, and confirm the connection details. Re-adding a server
@@ -180,6 +221,15 @@ function NewSource() {
                     ))}
                   </SelectPopup>
                 </Select>
+                {wrongServer && (
+                  <p className="flex items-start gap-1.5 text-xs text-amber-600">
+                    <TriangleAlert className="mt-px size-3.5 shrink-0" />
+                    This isn't the server for {editingSource?.name}. Pick that server to change its connection
+                    {servers.some((x) => x.clientIdentifier === editingSource?.machineIdentifier)
+                      ? "."
+                      : " — this Plex account can't see it, so sign in with the account that owns it."}
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-[1fr_auto] gap-3">
@@ -225,7 +275,7 @@ function NewSource() {
               </div>
 
               <div className="flex gap-2">
-                <Button onClick={save} disabled={saving || !host}>
+                <Button onClick={save} disabled={saving || !host || wrongServer}>
                   {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                   Save connection
                 </Button>
