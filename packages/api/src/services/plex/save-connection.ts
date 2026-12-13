@@ -66,16 +66,6 @@ export function reconnectUpdate(data: SourceData, enteredWebAppUrl: string | und
 
 /** Create the MediaSource for a Plex server, or update it in place when it's already connected. */
 export async function saveConnection(prisma: PrismaClient, input: SaveConnectionInput, ownerUserId: string) {
-  const select = { id: true, machineIdentifier: true, baseUrl: true } as const;
-  const existing = input.sourceId
-    ? await prisma.mediaSource.findUnique({ where: { id: input.sourceId }, select })
-    : await prisma.mediaSource.findFirst({ where: { machineIdentifier: input.machineIdentifier }, select });
-  if (input.sourceId && !existing) throw notFound("Source not found.");
-  if (existing) {
-    const problem = reconnectProblem(existing, input);
-    if (problem) throw badRequest(problem);
-  }
-
   // Capture the server's current off-network connection URIs (remote/relay) so a TV app
   // away from home can fall back to them. Best-effort — the hourly plex-connection-refresh
   // job keeps them current (and handles dynamic-WAN-IP drift), so a hiccup here is fine.
@@ -96,7 +86,22 @@ export async function saveConnection(prisma: PrismaClient, input: SaveConnection
     enabled: true,
     isDefault: true,
   };
-  return existing
-    ? prisma.mediaSource.update({ where: { id: existing.id }, data: reconnectUpdate(data, input.webAppUrl) })
-    : prisma.mediaSource.create({ data });
+
+  const select = { id: true, machineIdentifier: true, baseUrl: true } as const;
+  const existing = input.sourceId
+    ? await prisma.mediaSource.findUnique({ where: { id: input.sourceId }, select })
+    : await prisma.mediaSource.findFirst({ where: { machineIdentifier: input.machineIdentifier }, select });
+  if (input.sourceId && !existing) throw notFound("Source not found.");
+  if (!existing) return prisma.mediaSource.create({ data });
+
+  const problem = reconnectProblem(existing, input);
+  if (problem) throw badRequest(problem);
+  // Write only if the connection we checked is still the stored one, so a concurrent save can't turn a
+  // checked HTTP → HTTP change into an unconsented HTTPS → HTTP downgrade.
+  const { count } = await prisma.mediaSource.updateMany({
+    where: { id: existing.id, baseUrl: existing.baseUrl },
+    data: reconnectUpdate(data, input.webAppUrl),
+  });
+  if (count === 0) throw badRequest("This source's connection changed while saving. Reload and try again.");
+  return prisma.mediaSource.findUniqueOrThrow({ where: { id: existing.id } });
 }

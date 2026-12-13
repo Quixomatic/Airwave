@@ -61,7 +61,7 @@ function NewSource() {
     setMachineId(server.clientIdentifier);
     try {
       const url = new URL(editingSource.baseUrl ?? "");
-      setHost(url.hostname.replace(/^\[|\]$/g, ""));
+      setHost(url.hostname);
       setPort(url.port || (url.protocol === "https:" ? "443" : "80"));
       setSsl(url.protocol === "https:");
     } catch {
