@@ -20,6 +20,15 @@ class MpvDeviceTest {
   }
 
   @Test
+  fun matchesTheConfirmedSocByBoardPlatform() {
+    assertTrue(needsEmbedForSdr("other", "C05", "mt5889"))
+    assertTrue(needsEmbedForSdr(null, null, "MT5889"))
+    assertFalse(needsEmbedForSdr("other", "C05", "mt5891"))
+    assertFalse(needsEmbedForSdr("other", "C05", null))
+    assertFalse(needsEmbedForSdr("other", "C05", ""))
+  }
+
+  @Test
   fun isCaseInsensitiveAndIgnoresSurroundingWhitespace() {
     assertTrue(needsEmbedForSdr("MT5889", ""))
     assertTrue(needsEmbedForSdr("Mt5889", ""))

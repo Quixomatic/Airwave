@@ -71,7 +71,8 @@ class MpvCore(private val appContext: Context) {
   //
   // This says what the DEVICE does with SDR; it is not "the VO in use right now" (an HDR program is on embed
   // everywhere). The view asks `isEmbed` for that, and uses this only for the "cover" rule (see `embedLetterboxRatio`).
-  internal val sdrIsEmbed = needsEmbedForSdr(Build.HARDWARE, Build.BOARD)
+  private val boardPlatform = systemProperty("ro.board.platform")
+  internal val sdrIsEmbed = needsEmbedForSdr(Build.HARDWARE, Build.BOARD, boardPlatform)
   private val sdrVo = when {
     isNvidiaShield() -> "gpu"
     sdrIsEmbed -> "mediacodec_embed"
@@ -103,7 +104,7 @@ class MpvCore(private val appContext: Context) {
 
   init {
     // One line per player, so a bug report shows what this device matched and which SDR VO it got.
-    android.util.Log.i("MpvCore", "device hardware='${Build.HARDWARE}' board='${Build.BOARD}' sdrIsEmbed=$sdrIsEmbed sdrVo=$sdrVo")
+    android.util.Log.i("MpvCore", "device hardware='${Build.HARDWARE}' board='${Build.BOARD}' platform='$boardPlatform' sdrIsEmbed=$sdrIsEmbed sdrVo=$sdrVo")
   }
 
   // The panel's HDR capability (from the client's display probe / TvDevice.hdr). PLUMBED but NOT yet
@@ -469,6 +470,20 @@ class MpvCore(private val appContext: Context) {
   private fun isNvidiaShield(): Boolean =
     Build.MANUFACTURER.equals("NVIDIA", ignoreCase = true) &&
       Build.MODEL.contains("SHIELD", ignoreCase = true)
+
+  /**
+   * A system property via the hidden `android.os.SystemProperties.get`, or null when it is unset or unreadable.
+   * Used for `ro.board.platform`, which has no public `Build` field before API 31 (`Build.SOC_MODEL`) and is where
+   * MediaTek TV builds keep the SoC name when `Build.BOARD` is a vendor codename (e.g. TCL's "C05").
+   */
+  private fun systemProperty(key: String): String? {
+    val value = try {
+      Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, key) as? String
+    } catch (e: Exception) {
+      null
+    }
+    return value?.takeIf { it.isNotBlank() }
+  }
 
   private inline fun launchOnPlayer(crossinline block: suspend (MpvPlayer) -> Unit) {
     scope.launch { player?.let { block(it) } }
