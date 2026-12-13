@@ -201,6 +201,7 @@ export function Diagnostic({ onExit }: { onExit: () => void }) {
   useKeyLayer({
     id: "diagnostic",
     priority: LAYER.BASE,
+    swipe: false,
     onKey(e) {
       if (e.key === "back") {
         finish();

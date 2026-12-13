@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import * as RN from "react-native";
 import { ScrollView, Text, View } from "react-native";
 
 import { scaled } from "@/features/guide/layout";
-import { LAYER, useKeyLayer } from "@/lib/input";
+import { holdPanGesture, LAYER, useKeyLayer } from "@/lib/input";
 import {
   edgeClickDoubles,
   getTrace,
@@ -21,7 +20,8 @@ import { C } from "@/lib/theme";
  * Remote input trace (Settings -> Device -> Remote input trace, Apple TV only). A guided set of gestures that measures the touch
  * surface of whichever remote is in hand, so touchpad swipes can be tuned from real numbers. Each step records the raw remote events
  * while it is open and shows what it measured. Play/Pause moves to the next step, Back leaves; every other button is part of the
- * recording and does nothing else. Steps marked "pan" turn on react-native-tvos's pan recognizer only while they are open.
+ * recording and does nothing else. Steps marked "pan" hold react-native-tvos's pan recognizer on while they are open; the others
+ * record today's stock swipe events (the pan recognizer replaces them while it is on). Swipe navigation is off on this page.
  */
 type Step = { title: string; how: string; pan: boolean; measure: (trace: TraceEvent[]) => string[] };
 
@@ -135,8 +135,6 @@ const STEPS: Step[] = [
   },
 ];
 
-const TV_CTL = (RN as unknown as { TVEventControl?: { enableTVPanGesture?: () => void; disableTVPanGesture?: () => void } }).TVEventControl;
-
 export function RemoteTrace({ onExit }: { onExit: () => void }) {
   const [step, setStep] = useState(0);
   const [results, setResults] = useState<string[][]>([]);
@@ -147,9 +145,9 @@ export function RemoteTrace({ onExit }: { onExit: () => void }) {
   useEffect(() => {
     if (!cur) return;
     startTrace();
-    if (cur.pan) TV_CTL?.enableTVPanGesture?.();
+    const release = cur.pan ? holdPanGesture() : undefined;
     return () => {
-      if (cur.pan) TV_CTL?.disableTVPanGesture?.();
+      release?.();
       stopTrace();
     };
   }, [cur]);
@@ -163,6 +161,7 @@ export function RemoteTrace({ onExit }: { onExit: () => void }) {
   useKeyLayer({
     id: "remote-trace",
     priority: LAYER.MODAL + 2, // above the player's Play/Pause layer (MODAL + 1), which this page uses to advance
+    swipe: false, // the touch surface is being measured here, not navigating
     onKey(e) {
       if (e.key === "back") {
         onExit();

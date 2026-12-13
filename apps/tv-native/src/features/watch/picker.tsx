@@ -5,7 +5,7 @@ import { BlurView } from "expo-blur";
 
 import { TvPressable as Pressable } from "@/components/tv-pressable";
 import { cs, hexA, scaled } from "@/features/guide/layout";
-import { LAYER, useKeyLayer } from "@/lib/input";
+import { LAYER, SWIPE, useKeyLayer } from "@/lib/input";
 
 /**
  * The audio / subtitle / quality picker — lifted OUT of FeaturePanel to the FullChrome root so it can be a
@@ -106,6 +106,7 @@ export function PickerOverlay({
     id: "picker",
     priority: LAYER.MODAL,
     active: openKind != null,
+    swipe: SWIPE.list,
     onKey(e) {
       if (e.key === "back") {
         close();

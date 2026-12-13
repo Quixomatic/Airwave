@@ -7,7 +7,7 @@ import { TvPressable as Pressable } from "@/components/tv-pressable";
 
 import { channelIcon, cs, liveProgramIndex, scaled } from "@/features/guide/layout";
 import { imageUrl, type GuideGridChannel } from "@/lib/api";
-import { LAYER, onInputActivity, useKeyLayer } from "@/lib/input";
+import { LAYER, onInputActivity, SWIPE, useKeyLayer } from "@/lib/input";
 import { channelVivid } from "@/lib/tint";
 
 /**
@@ -71,6 +71,7 @@ export function ChannelSurf({ channels, currentChannelId, onTune, onClose }: { c
   useKeyLayer({
     id: "channel-surf",
     priority: LAYER.MODAL,
+    swipe: SWIPE.surf,
     onKey(e) {
       switch (e.key) {
         case "left":

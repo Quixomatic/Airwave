@@ -7,7 +7,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { TvPressable as Pressable } from "@/components/tv-pressable";
 import type { GuideChannel } from "@/lib/api";
 import { cs, hexA, scaled } from "@/features/guide/layout";
-import { LAYER, onInputActivity, useKeyLayer } from "@/lib/input";
+import { isSwipeContinuation, LAYER, onInputActivity, SWIPE, useKeyLayer } from "@/lib/input";
 
 import { usePicker } from "./picker";
 import { createScrubController } from "./scrub-controller";
@@ -166,6 +166,8 @@ export function FeaturePanel({
   useKeyLayer({
     id: "feature-panel",
     priority: LAYER.CHROME,
+    // Swipe ◄/► on the scrubber scrubs in small paced steps; the buttons row is a short list; moving between rows takes a fresh swipe.
+    swipe: infoMode ? SWIPE.single : focus.row === 0 ? SWIPE.scrub : SWIPE.list,
     onKey(e) {
       // Press-and-hold on ◄/► (only meaningful on the scrubber row): run the repeat interval here, in this
       // zone. `holdEnd` (release) or any other key stops it. The dispatcher just hands us these keys.
@@ -204,7 +206,7 @@ export function FeaturePanel({
             controls.togglePause();
             return true;
           case "down":
-            setFocus({ row: 1, col: 0 });
+            if (!isSwipeContinuation(e)) setFocus({ row: 1, col: 0 });
             return true;
         }
         return true;
@@ -217,7 +219,7 @@ export function FeaturePanel({
           setFocus((f) => ({ row: 1, col: Math.min(CTL_COUNT - 1, f.col + 1) }));
           return true;
         case "up":
-          setFocus({ row: 0, col: 0 });
+          if (!isSwipeContinuation(e)) setFocus({ row: 0, col: 0 });
           return true;
         case "ok":
           activateControl(focus.col);
