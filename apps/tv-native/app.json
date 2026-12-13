@@ -61,6 +61,7 @@
           },
           "android": {
             "minSdkVersion": 26,
+            "enableMinifyInReleaseBuilds": true,
             "usesCleartextTraffic": true
           }
         }
