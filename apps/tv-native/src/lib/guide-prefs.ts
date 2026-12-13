@@ -60,6 +60,8 @@ export async function hydrateGuidePrefs(): Promise<void> {
     // Unreadable is not the same as clear: a crash may be recorded there, so keep the classic rows until Native is picked again.
     _nativeCrashed = true;
   }
+  // The guide may already be on screen (launch opens navigation once every startup task has settled, even a failed one).
+  for (const l of listeners) l();
 }
 
 export function getGuidePrefs(): GuidePrefs {
@@ -92,7 +94,8 @@ export function useGuidePrefs(): GuidePrefs {
 // crash takes the whole app down, and the guide is the home screen: without this, the next launch would draw Native again and crash again.
 // The native rows write IN_FLIGHT_KEY before they first draw and remove it once they have drawn without trouble for a while (or unmount).
 // Found at launch, the guide keeps the classic rows on every launch until the user picks Native again in Settings.
-let _nativeCrashed = false;
+// Set until the marker has been read (`hydrateGuidePrefs`): before that a crash can't be ruled out, so the guide keeps the classic rows.
+let _nativeCrashed = true;
 let _armed = 0;
 
 /** The app died while the native rows were drawing, on an earlier launch, and Native has not been picked again since. */
@@ -108,12 +111,16 @@ export function useNativeGuideCrashed(): boolean {
 /**
  * The native rows are about to draw: writes the in-flight flag and resolves once it is stored, so a crash on the first frame is still
  * caught. Returns `release`, which removes the flag once no native rows are still in their first seconds (call it once each: after the
- * healthy period, or on unmount, whichever comes first). A storage failure is ignored: the rows still draw.
+ * healthy period, or on unmount, whichever comes first). `ready` is false when the flag could not be stored: the native rows must not draw then,
+ * since a crash would go unrecorded.
  */
-export function armNativeGuide(): { ready: Promise<void>; release: () => void } {
+export function armNativeGuide(): { ready: Promise<boolean>; release: () => void } {
   _armed += 1;
   let released = false;
-  const ready = AsyncStorage.setItem(IN_FLIGHT_KEY, "1").catch(() => {});
+  const ready = AsyncStorage.setItem(IN_FLIGHT_KEY, "1").then(
+    () => true,
+    () => false,
+  );
   const release = () => {
     if (released) return;
     released = true;
@@ -133,8 +140,8 @@ export function clearNativeGuideCrash(): void {
   for (const l of listeners) l();
 }
 
-/** For tests: forget the crash and any armed rows without touching storage. */
+/** For tests: back to the launch state (marker not read yet, nothing armed) without touching storage. */
 export function resetNativeGuideCrash(): void {
-  _nativeCrashed = false;
+  _nativeCrashed = true;
   _armed = 0;
 }

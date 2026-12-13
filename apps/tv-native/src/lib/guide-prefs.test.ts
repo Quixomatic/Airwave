@@ -5,13 +5,17 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 const disk = new Map<string, string>();
 /** true: every read fails; a key: only reads of that key fail. */
 let failReads: boolean | string = false;
+let failWrites = false;
 mock.module("@react-native-async-storage/async-storage", () => ({
   default: {
     getItem: async (k: string) => {
       if (failReads === true || failReads === k) throw new Error("storage unavailable");
       return disk.get(k) ?? null;
     },
-    setItem: async (k: string, v: string) => void disk.set(k, v),
+    setItem: async (k: string, v: string) => {
+      if (failWrites) throw new Error("storage full");
+      disk.set(k, v);
+    },
     removeItem: async (k: string) => void disk.delete(k),
   },
 }));
@@ -24,6 +28,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(async () => {
   disk.clear();
   failReads = false;
+  failWrites = false;
   prefs.resetNativeGuideCrash();
   await prefs.hydrateGuidePrefs(); // back to the defaults
 });
@@ -113,14 +118,27 @@ describe("the pref store", () => {
 describe("the crash sentinel", () => {
   const IN_FLIGHT = "cg-guide-native-inflight";
 
-  test("a clean launch has no crash", async () => {
+  test("a clean launch has no crash, and until the marker is read a crash is assumed", async () => {
+    prefs.resetNativeGuideCrash();
+    expect(prefs.nativeGuideCrashed()).toBe(true);
+    let calls = 0;
+    const off = prefs.subscribeGuidePrefs(() => calls++);
     await prefs.hydrateGuidePrefs();
     expect(prefs.nativeGuideCrashed()).toBe(false);
+    expect(calls).toBe(1); // a guide already on screen hears the answer
+    off();
+  });
+
+  test("a flag that cannot be stored reports it, so the native rows do not draw", async () => {
+    failWrites = true;
+    const s = prefs.armNativeGuide();
+    expect(await s.ready).toBe(false);
+    s.release();
   });
 
   test("the flag is stored before the native rows draw, and removed on release", async () => {
     const s = prefs.armNativeGuide();
-    await s.ready;
+    expect(await s.ready).toBe(true);
     expect(disk.get(IN_FLIGHT)).toBe("1");
     s.release();
     await flush();

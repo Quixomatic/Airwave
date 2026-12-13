@@ -108,7 +108,8 @@ export type NativeRowsProps = {
 
 /**
  * The crash sentinel around the native rows: nothing native is touched (no glyphs, no lineup, no view) until the in-flight flag is stored, and the
- * flag goes once the view has drawn rows for HEALTHY_MS, or on unmount. See `armNativeGuide`.
+ * flag goes once the view has drawn rows for HEALTHY_MS, or on unmount. A flag that can't be stored sends the guide to the classic rows. See
+ * `armNativeGuide`.
  */
 export const NativeRows = memo(function NativeRows(props: NativeRowsProps) {
   const [armed, setArmed] = useState(false);
@@ -118,8 +119,10 @@ export const NativeRows = memo(function NativeRows(props: NativeRowsProps) {
     let alive = true;
     const s = armNativeGuide();
     sentinel.current = s;
-    void s.ready.then(() => {
-      if (alive) setArmed(true);
+    void s.ready.then((stored) => {
+      if (!alive) return;
+      if (stored) setArmed(true);
+      else props.onError("the native guide's crash marker could not be stored");
     });
     return () => {
       alive = false;
