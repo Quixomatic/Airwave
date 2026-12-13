@@ -5,8 +5,8 @@ import { adminProcedure, router } from "../index";
 import { runJob } from "../services/jobs/scheduler";
 import * as plex from "../services/plex/client";
 import { importPlexUsers } from "../services/plex/import-users";
+import { saveConnection } from "../services/plex/save-connection";
 import { syncLibraries } from "../services/plex/sync-libraries";
-import { encryptToken } from "../services/plex/token";
 
 export const plexRouter = router({
   /** Begin "Sign in with Plex": create a pin + the hosted auth URL. */
@@ -44,38 +44,7 @@ export const plexRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      // Capture the server's current off-network connection URIs (remote/relay) so a TV app
-      // away from home can fall back to them. Best-effort — the hourly plex-connection-refresh
-      // job keeps them current (and handles dynamic-WAN-IP drift), so a hiccup here is fine.
-      const conns = await plex
-        .resolveConnectionUrls(input.clientId, input.token, input.machineIdentifier)
-        .catch(() => null);
-      const data = {
-        type: "PLEX" as const,
-        name: input.name,
-        baseUrl: input.baseUrl,
-        remoteUrl: conns?.remoteUrl ?? null,
-        relayUrl: conns?.relayUrl ?? null,
-        machineIdentifier: input.machineIdentifier,
-        token: encryptToken(input.token), // encrypted at rest — decrypt via services/plex/token
-        clientIdentifier: input.clientId,
-        webAppUrl: input.webAppUrl ?? null,
-        ownerUserId: ctx.session.user.id,
-        enabled: true,
-        isDefault: true,
-      };
-      const existing = await ctx.prisma.mediaSource.findFirst({
-        where: { machineIdentifier: input.machineIdentifier },
-      });
-      // Re-saving a connected server (Change connection) updates it in place: keep its label, and keep
-      // its Web App URL override unless a new one was entered.
-      const { name: _name, webAppUrl, ...connection } = data;
-      const source = existing
-        ? await ctx.prisma.mediaSource.update({
-            where: { id: existing.id },
-            data: input.webAppUrl ? { ...connection, webAppUrl } : connection,
-          })
-        : await ctx.prisma.mediaSource.create({ data });
+      const source = await saveConnection(ctx.prisma, input, ctx.session.user.id);
       await syncLibraries(ctx.prisma, source);
       // Auto-start a full metadata sync in the background so a freshly connected source flows
       // never → syncing → synced on its own (the source page + onboarding checklist show the spinner
