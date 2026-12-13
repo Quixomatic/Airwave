@@ -68,7 +68,7 @@ export const plexRouter = router({
         where: { machineIdentifier: input.machineIdentifier },
       });
       const source = existing
-        ? await ctx.prisma.mediaSource.update({ where: { id: existing.id }, data })
+        ? await ctx.prisma.mediaSource.update({ where: { id: existing.id }, data: { ...data, name: existing.name } })
         : await ctx.prisma.mediaSource.create({ data });
       await syncLibraries(ctx.prisma, source);
       // Auto-start a full metadata sync in the background so a freshly connected source flows

@@ -10,8 +10,9 @@ import { Input } from "@airwave/ui/components/input";
 import { Label } from "@airwave/ui/components/label";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@airwave/ui/components/select";
 import { Switch } from "@airwave/ui/components/switch";
+import { lanHostWarning } from "@airwave/api/services/plex/lan-host";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Loader2, Tv } from "lucide-react";
+import { Loader2, TriangleAlert, Tv } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -36,6 +37,7 @@ function NewSource() {
   const [ssl, setSsl] = useState(false);
   const [webAppUrl, setWebAppUrl] = useState("");
   const [saving, setSaving] = useState(false);
+  const hostWarning = lanHostWarning(host);
 
   const selectServer = (server: PlexServer) => {
     setMachineId(server.clientIdentifier);
@@ -128,7 +130,8 @@ function NewSource() {
             <Tv className="text-primary h-5 w-5" /> Add a Plex server
           </FrameTitle>
           <FrameDescription>
-            Sign in with Plex, pick your server, and confirm the connection details.
+            Sign in with Plex, pick your server, and confirm the connection details. Re-adding a server
+            you've already connected updates its connection in place — channels and settings are kept.
           </FrameDescription>
         </FrameHeader>
         <FramePanel className="space-y-6">
@@ -189,6 +192,17 @@ function NewSource() {
                   />
                 </div>
               </div>
+              <p className="text-muted-foreground -mt-3 text-xs">
+                TVs stream straight from this address on your LAN, so it must be reachable from them — not
+                just from the Airwave server. If Plex runs in Docker, use the host machine's LAN IP and
+                Plex's published port.
+              </p>
+              {hostWarning && (
+                <p className="-mt-2 flex items-start gap-1.5 text-xs text-amber-600">
+                  <TriangleAlert className="mt-px size-3.5 shrink-0" />
+                  {hostWarning}
+                </p>
+              )}
 
               <label className="flex items-center gap-2 text-sm">
                 <Switch checked={ssl} onCheckedChange={(v) => setSsl(v === true)} />

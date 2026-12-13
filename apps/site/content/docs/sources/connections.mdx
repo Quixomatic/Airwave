@@ -42,7 +42,10 @@ The server hands a client the three URLs and lets it decide which to stream from
   `{ local, remote, relay }` for the default enabled Plex source (ordered `isDefault` first, then
   oldest). **No token is included** — the token is added only at playback-resolve time, so this is
   never a credential leak.
-- The TV app **probes local → remote → relay** at launch and picks the first reachable one.
+- The TV app **probes local → remote → relay** at launch and picks the first reachable one. The
+  probe is reachability only — the server never classifies clients by IP — so if `baseUrl` isn't
+  reachable from the TV (a Docker-internal address, for example), a TV on your LAN picks **remote**.
+  See [Plex in Docker](/docs/sources/connecting#plex-in-docker).
 - It then passes its pick as `GET /api/v1/channels/:id/media?…&network=remote|relay`. The playback
   broker (`resolveMedia`, `packages/api/src/services/playback/broker.ts`) stamps that connection's
   base onto the returned stream URL via `clientBaseUrl`, while the server's own metadata fetch still
