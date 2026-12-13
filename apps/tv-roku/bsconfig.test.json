@@ -1,0 +1,20 @@
+{
+  "rootDir": "./",
+  "files": [
+    {
+      "src": "source/lib/scrub.bs",
+      "dest": "source/scrub.bs"
+    },
+    {
+      "src": "tests/**/*.bs",
+      "dest": "source"
+    }
+  ],
+  "stagingDir": "./out/test",
+  "retainStagingDir": true,
+  "createPackage": false,
+  "sourceMap": false,
+  "plugins": [
+    "@rokucommunity/bslint"
+  ]
+}

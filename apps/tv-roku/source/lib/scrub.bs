@@ -1,0 +1,83 @@
+' Debounced-scrub state machine — the pure core of ◄/► scrubbing (no nodes, no timers, no clock reads), so it
+' runs off-device under @rokucommunity/brs (tests/scrub.spec.bs). PlayerHost owns the Timer node and the clock and
+' feeds them in. Same spec as tv-web/tv-tauri/tv-native `scrub-controller.ts`: each press moves a PREVIEW target
+' (flat 10s, clamped to the DVR floor and the live edge); ONE real seek fires after the last press. After that
+' commit the preview stays pinned at the target ("settle") until the real position lands, so the thumb never
+' snaps back to the old spot while the new position loads (on Roku that's every path: /media round trip, a
+' stale Video.position after an in-place seek, a fresh load anchoring before position moves).
+namespace Scrub
+    const STEP_S = 10                ' acceleration off (matches the other clients)
+    const SETTLE_NEAR_S = 2          ' the real position is "landed" within this of the committed target
+    const SETTLE_MAX_MS = 3500       ' drop the pinned preview anyway after this (load error, off-air, …)
+    const COMMIT_RETRY_MAX = 20      ' × the 0.5s timer: how long a commit waits out an in-flight seekTo
+
+    function newState() as object
+        return { pending: invalid, settleTarget: invalid, settleAtMs: 0#, retries: 0 }
+    end function
+
+    ' One ◄ (dir=-1) or ► (dir=1) step. The base is the pending preview, else the pinned settle target (the
+    ' position the user sees), else the committed position. Returns the new clamped preview target.
+    function press(s as object, dir as integer, current as double, floorS as double, liveS as double) as double
+        base# = current
+        if s.pending <> invalid
+            base# = s.pending
+        else if s.settleTarget <> invalid
+            base# = s.settleTarget
+        end if
+        t# = base# + dir * STEP_S
+        if t# > liveS then t# = liveS
+        if t# < floorS then t# = floorS
+        s.pending = t#
+        s.settleTarget = invalid
+        s.retries = 0
+        return t#
+    end function
+
+    ' The debounce timer fired. busy = a seekTo is already in flight (PlayerHost's m.transitioning, during which
+    ' seekTo silently drops calls). Returns { action: "none" | "retry" | "commit", target }. On "commit" the
+    ' pending target moves to settling; on "retry" the caller re-arms the timer.
+    function onTimer(s as object, busy as boolean, nowMs as double) as object
+        if s.pending = invalid then return { action: "none", target: invalid }
+        if busy and s.retries < COMMIT_RETRY_MAX
+            s.retries = s.retries + 1
+            return { action: "retry", target: s.pending }
+        end if
+        t# = s.pending
+        s.pending = invalid
+        s.retries = 0
+        s.settleTarget = t#
+        s.settleAtMs = nowMs
+        return { action: "commit", target: t# }
+    end function
+
+    ' Drop everything (explicit jump / close / retune): no commit, no pinned preview.
+    sub cancel(s as object)
+        s.pending = invalid
+        s.settleTarget = invalid
+        s.retries = 0
+    end sub
+
+    ' Called each tick with the real effective time: ends the settle once it lands near the target or times out.
+    ' Returns true when the settle ended on this call.
+    function settle(s as object, effective as double, nowMs as double) as boolean
+        if s.settleTarget = invalid then return false
+        d# = effective - s.settleTarget
+        if d# < 0 then d# = -d#
+        if d# < SETTLE_NEAR_S or nowMs - s.settleAtMs >= SETTLE_MAX_MS
+            s.settleTarget = invalid
+            return true
+        end if
+        return false
+    end function
+
+    ' True while presses are accumulating (before the commit) — PlayerHost holds the boundary auto-roll.
+    function isScrubbing(s as object) as boolean
+        return s.pending <> invalid
+    end function
+
+    ' The time the scrubber should show instead of the real position (pending or settling), or invalid.
+    function displayTarget(s as object) as dynamic
+        if s.pending <> invalid then return s.pending
+        return s.settleTarget
+    end function
+end namespace

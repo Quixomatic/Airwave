@@ -1,0 +1,136 @@
+' Off-device unit tests for source/lib/scrub.bs. Run with `pnpm -F tv-roku test` (scripts/test.ts transpiles
+' with bsc and runs the result under @rokucommunity/brs). Prints one line per failure and a summary line.
+sub main()
+    t = { passed: 0, failed: 0 }
+    ' Epoch-scale seconds (as PlayerHost uses) — catches single-precision quantization.
+    now# = 1797000000.5#
+    floor# = now# - 3600#
+
+    s = Scrub.newState()
+    eq(t, "fresh state is idle", Scrub.isScrubbing(s), false)
+    eq(t, "fresh state has no display target", Scrub.displayTarget(s) = invalid, true)
+
+    ' first press steps from the committed position
+    p# = Scrub.press(s, -1, now# - 100#, floor#, now#)
+    eqn(t, "first back step from current", p#, now# - 110#)
+    eq(t, "pressing starts a scrub", Scrub.isScrubbing(s), true)
+    eqn(t, "display target = pending", Scrub.displayTarget(s), now# - 110#)
+
+    ' later presses accumulate from the PENDING target, not the (unchanged) current position
+    Scrub.press(s, -1, now# - 100#, floor#, now#)
+    p# = Scrub.press(s, -1, now# - 100#, floor#, now#)
+    eqn(t, "presses accumulate from pending", p#, now# - 130#)
+    p# = Scrub.press(s, 1, now# - 100#, floor#, now#)
+    eqn(t, "direction reverses from pending", p#, now# - 120#)
+
+    ' a one-minute hold = six steps → exactly one commit at -60s
+    s = Scrub.newState()
+    for i = 1 to 6
+        Scrub.press(s, -1, now# - 5#, floor#, now#)
+    end for
+    r = Scrub.onTimer(s, false, 1000#)
+    eq(t, "hold commits once", r.action, "commit")
+    eqn(t, "hold commit target", r.target, now# - 65#)
+    r = Scrub.onTimer(s, false, 1500#)
+    eq(t, "no second commit", r.action, "none")
+
+    ' clamp to the live edge and the DVR floor
+    s = Scrub.newState()
+    p# = Scrub.press(s, 1, now# - 4#, floor#, now#)
+    eqn(t, "clamped to live", p#, now#)
+    p# = Scrub.press(s, 1, now# - 4#, floor#, now#)
+    eqn(t, "stays at live", p#, now#)
+    s = Scrub.newState()
+    p# = Scrub.press(s, -1, floor# + 3#, floor#, now#)
+    eqn(t, "clamped to floor", p#, floor#)
+    p# = Scrub.press(s, 1, floor# + 3#, floor#, now#)
+    eqn(t, "steps forward off the floor", p#, floor# + 10#)
+
+    ' a timer with nothing pending does nothing
+    s = Scrub.newState()
+    r = Scrub.onTimer(s, false, 0#)
+    eq(t, "idle timer is a no-op", r.action, "none")
+
+    ' a commit while a seek is in flight waits (seekTo would drop it), then commits
+    s = Scrub.newState()
+    Scrub.press(s, -1, now#, floor#, now#)
+    r = Scrub.onTimer(s, true, 0#)
+    eq(t, "busy → retry", r.action, "retry")
+    eq(t, "retry keeps scrubbing", Scrub.isScrubbing(s), true)
+    r = Scrub.onTimer(s, false, 500#)
+    eq(t, "not busy → commit", r.action, "commit")
+    eqn(t, "commit after retry target", r.target, now# - 10#)
+
+    ' a stuck seek can't hold the commit forever
+    s = Scrub.newState()
+    Scrub.press(s, -1, now#, floor#, now#)
+    n = 0
+    r = Scrub.onTimer(s, true, 0#)
+    while r.action = "retry" and n < 100
+        n = n + 1
+        r = Scrub.onTimer(s, true, 0#)
+    end while
+    eq(t, "retry is capped", r.action, "commit")
+    eq(t, "retry cap count", n, 20)
+
+    ' settle: the preview stays pinned at the target until the real position lands
+    s = Scrub.newState()
+    Scrub.press(s, -1, now# - 100#, floor#, now#)
+    Scrub.onTimer(s, false, 10000#)
+    eq(t, "committed → not scrubbing", Scrub.isScrubbing(s), false)
+    eqn(t, "committed → pinned at target", Scrub.displayTarget(s), now# - 110#)
+    eq(t, "stale position doesn't settle", Scrub.settle(s, now# - 100#, 10500#), false)
+    eqn(t, "still pinned", Scrub.displayTarget(s), now# - 110#)
+    eq(t, "landed position settles", Scrub.settle(s, now# - 108.5#, 11000#), true)
+    eq(t, "settled → no display target", Scrub.displayTarget(s) = invalid, true)
+    eq(t, "settle only ends once", Scrub.settle(s, now# - 108.5#, 11500#), false)
+
+    ' settle gives up after the safety window (load error / never lands)
+    s = Scrub.newState()
+    Scrub.press(s, -1, now#, floor#, now#)
+    Scrub.onTimer(s, false, 10000#)
+    eq(t, "before the safety window", Scrub.settle(s, now#, 13499#), false)
+    eq(t, "safety window drops the pin", Scrub.settle(s, now#, 13500#), true)
+
+    ' pressing again mid-settle steps from the pinned target (what the user sees), not the stale position
+    s = Scrub.newState()
+    Scrub.press(s, -1, now# - 100#, floor#, now#)
+    Scrub.onTimer(s, false, 0#)
+    p# = Scrub.press(s, -1, now# - 100#, floor#, now#)
+    eqn(t, "mid-settle press bases on pinned target", p#, now# - 120#)
+    eq(t, "mid-settle press ends the settle", Scrub.settle(s, now# - 120#, 100#), false)
+
+    ' cancel drops a pending scrub (no commit) and a pinned preview
+    s = Scrub.newState()
+    Scrub.press(s, -1, now#, floor#, now#)
+    Scrub.cancel(s)
+    eq(t, "cancel stops scrubbing", Scrub.isScrubbing(s), false)
+    r = Scrub.onTimer(s, false, 0#)
+    eq(t, "cancelled scrub never commits", r.action, "none")
+    Scrub.press(s, -1, now#, floor#, now#)
+    Scrub.onTimer(s, false, 0#)
+    Scrub.cancel(s)
+    eq(t, "cancel drops the pinned preview", Scrub.displayTarget(s) = invalid, true)
+
+    print "SCRUB TESTS: " + t.passed.toStr() + " passed, " + t.failed.toStr() + " failed"
+end sub
+
+sub eq(t as object, name as string, actual as dynamic, expected as dynamic)
+    if actual = expected
+        t.passed = t.passed + 1
+    else
+        t.failed = t.failed + 1
+        print "FAIL " + name + ": got " + FormatJson(actual) + ", want " + FormatJson(expected)
+    end if
+end sub
+
+sub eqn(t as object, name as string, actual as dynamic, expected as double)
+    if actual <> invalid and Abs(actual - expected) < 0.001
+        t.passed = t.passed + 1
+    else
+        t.failed = t.failed + 1
+        a = "invalid"
+        if actual <> invalid then a = Str(actual)
+        print "FAIL " + name + ": got " + a + ", want " + Str(expected)
+    end if
+end sub

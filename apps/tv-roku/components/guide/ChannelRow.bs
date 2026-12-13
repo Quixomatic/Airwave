@@ -48,7 +48,6 @@ sub init()
     m.iconRing.translation = m.circleXY
 
     gl = Int(circle * 0.56)
-    glXY = [m.circleXY[0] + Int((circle - gl) / 2), m.circleXY[1] + Int((circle - gl) / 2)]
     m.glyphSize = gl
     ' Channel/package icon — a Label rendering the lucide/phosphor glyph (icon font), centered in the circle.
     m.iconGlyph = m.top.createChild("Label")

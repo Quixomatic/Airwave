@@ -387,8 +387,6 @@ function onKeyEvent(key as string, press as boolean) as boolean
         end if
         return true
     end if
-    n = m.channels.count()
-
     ' Rail zone — favorite the channel; up/down still change channel; left → sidebar; right/back → grid.
     if m.zone = "rail"
         if key = Keys.LEFT

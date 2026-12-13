@@ -5,6 +5,9 @@
   "description": "Airwave Roku client (BrighterScript + SceneGraph). A direct port of tv-web/tv-native to Roku — strict visual + functional parity, its own separately-maintained codebase.",
   "scripts": {
     "build": "bsc",
+    "check": "node scripts/check.mjs",
+    "test": "node scripts/test.mjs",
+    "check-fast": "node scripts/check.mjs && node scripts/test.mjs",
     "presideload": "bsc",
     "sideload": "roku-deploy",
     "genkey": "bun run scripts/roku-genkey.ts",
@@ -21,6 +24,7 @@
     "@phosphor-icons/core": "^2.1.1",
     "@phosphor-icons/web": "^2.1.2",
     "@resvg/resvg-js": "^2.6.2",
+    "@rokucommunity/brs": "^0.47.6",
     "@rokucommunity/bslint": "^0.8.44",
     "brighterscript": "^0.73.0",
     "brighterscript-formatter": "^1.8.1",
