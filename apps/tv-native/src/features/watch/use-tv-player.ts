@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 
 import { api, type BumperMusic, type GuideMeta, type MediaInfo, type Track, type TimelineSlot } from "@/lib/api";
-import { getServerUrl } from "@/lib/auth";
+import { getServerUrl, getToken } from "@/lib/auth";
 import { APP_VERSION } from "@/lib/app-info";
 import { deviceId } from "@/lib/device";
 
-import { buildDiagnostics, EventLog, PROBLEM_OUTCOMES } from "./playback-diagnostics";
+import { buildDiagnostics, EventLog, PROBLEM_OUTCOMES, sessionKey } from "./playback-diagnostics";
 
 /**
  * The tv-native channel player — the effectiveTime clock + DVR ported from tv-web's `use-tv-player`,
@@ -169,7 +169,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const beatRef = useRef<() => void>(() => {});
   // Recent player events + a snapshot builder, attached as `diagnostics` to PROBLEM play-log rows only.
   const eventsRef = useRef(new EventLog());
-  const note = (e: string) => eventsRef.current.note(e);
+  // Bound to the current server + credential: a sign-out, account switch or server change discards it.
+  const note = (e: string) => eventsRef.current.note(e, sessionKey(getServerUrl(), getToken()));
   const programDurRef = useRef(0); // the loaded PROGRAM file's reported duration (mpv), for the report
   const diagnosticsRef = useRef<() => Record<string, unknown>>(() => ({}));
   const loggedRef = useRef(false); // already logged this load (onLoad/onError)? the watchdog skips if so
@@ -701,7 +702,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
       baselineReady: cur?.kind === "PROGRAM" ? cur.baselineReady : null,
       msSinceProgress: lastProgressAtRef.current > 0 ? Date.now() - lastProgressAtRef.current : null,
       mode: cur?.mode ?? null,
-      events: eventsRef.current.snapshot(),
+      events: eventsRef.current.snapshot(sessionKey(getServerUrl(), getToken())),
     });
   };
 
@@ -753,6 +754,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     resumeWatchRef.current = false; // disarm the resume-stall watchdog across channel change / Close
     bumperMusicActiveRef.current = false; // no bumper bed carries across a channel change / Close
     if (!channelId) {
+      eventsRef.current.clear(); // Close: a later session never inherits this one's player events
       // Close: pause + release. The view is conditionally rendered on `source`, so nulling it unmounts
       // the MpvPlayerView (deinit → mpv_terminate_destroy); pause() first halts audio so nothing leaks.
       void viewRef.current?.pause();

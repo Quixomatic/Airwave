@@ -14,12 +14,29 @@ export type PlayerEvent = { at: number; e: string; n: number };
 
 /** A small ring buffer of timestamped player events (load, first frame, buffering, EOF, errors, rollovers).
  *  A repeat of the latest event is counted instead of appended, so a per-tick retry (e.g. a rollover that
- *  keeps being attempted while a program change is stuck) can't push everything else out. */
+ *  keeps being attempted while a program change is stuck) can't push everything else out.
+ *
+ *  The buffer is bound to the session it was recorded under (server + credentials): noting or reading under a
+ *  different session discards it, so a problem snapshot never carries events from a previous sign-in or server. */
 export class EventLog {
   private items: PlayerEvent[] = [];
+  private session: string | null = null;
   constructor(private readonly limit = EVENT_LIMIT) {}
 
-  note(e: string, at = Date.now()): void {
+  clear(): void {
+    this.items = [];
+    this.session = null;
+  }
+
+  private bind(session: string): void {
+    if (session !== this.session) {
+      this.items = [];
+      this.session = session;
+    }
+  }
+
+  note(e: string, session: string, at = Date.now()): void {
+    this.bind(session);
     const last = this.items[this.items.length - 1];
     if (last && last.e === e) {
       last.n += 1;
@@ -29,11 +46,16 @@ export class EventLog {
     if (this.items.length > this.limit) this.items.splice(0, this.items.length - this.limit);
   }
 
-  /** Oldest first, each as seconds before `now` (negative = in the past, first occurrence), rounded to 0.1s. */
-  snapshot(now = Date.now()): { t: number; e: string }[] {
+  /** Oldest first, each as seconds before `now` (negative = in the past, first occurrence), rounded to 0.1s.
+   *  Empty when `session` isn't the one the events were recorded under. */
+  snapshot(session: string, now = Date.now()): { t: number; e: string }[] {
+    this.bind(session);
     return this.items.map(({ at, e, n }) => ({ t: Math.round((at - now) / 100) / 10, e: n > 1 ? `${e} ×${n}` : e }));
   }
 }
+
+/** Identifies the session events belong to: the server plus the credential in use. Kept in memory only. */
+export const sessionKey = (serverUrl: string, token: string | null): string => `${serverUrl}\n${token ?? ""}`;
 
 export type DiagnosticsSnapshot = {
   appVersion: string;

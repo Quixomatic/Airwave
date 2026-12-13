@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { buildDiagnostics, type DiagnosticsSnapshot, EventLog } from "./playback-diagnostics";
+import { buildDiagnostics, type DiagnosticsSnapshot, EventLog, sessionKey } from "./playback-diagnostics";
+
+const S = sessionKey("http://192.168.1.50:36021", "token-a");
 
 describe("EventLog", () => {
   test("keeps only the newest events, timed relative to now", () => {
     const log = new EventLog(3);
-    for (let i = 0; i < 5; i++) log.note(`e${i}`, 1_000 + i * 1_000);
-    expect(log.snapshot(6_000)).toEqual([
+    for (let i = 0; i < 5; i++) log.note(`e${i}`, S, 1_000 + i * 1_000);
+    expect(log.snapshot(S, 6_000)).toEqual([
       { t: -3, e: "e2" },
       { t: -2, e: "e3" },
       { t: -1, e: "e4" },
@@ -15,14 +17,34 @@ describe("EventLog", () => {
 
   test("collapses consecutive repeats into a count", () => {
     const log = new EventLog();
-    log.note("program end → roll over", 1_000);
-    log.note("program end → roll over", 1_500);
-    log.note("program end → roll over", 2_000);
-    log.note("first frame", 3_000);
-    expect(log.snapshot(4_000)).toEqual([
+    log.note("program end → roll over", S, 1_000);
+    log.note("program end → roll over", S, 1_500);
+    log.note("program end → roll over", S, 2_000);
+    log.note("first frame", S, 3_000);
+    expect(log.snapshot(S, 4_000)).toEqual([
       { t: -3, e: "program end → roll over ×3" },
       { t: -1, e: "first frame" },
     ]);
+  });
+
+  test("events from a previous sign-in or server are never returned", () => {
+    const log = new EventLog();
+    log.note("load direct @0s local", S, 1_000);
+    expect(log.snapshot(sessionKey("http://192.168.1.50:36021", "token-b"), 2_000)).toEqual([]);
+    log.note("first frame", S, 3_000);
+    expect(log.snapshot(sessionKey("https://other.example", "token-a"), 4_000)).toEqual([]);
+    log.note("first frame", S, 5_000);
+    expect(log.snapshot(sessionKey("http://192.168.1.50:36021", null), 6_000)).toEqual([]);
+  });
+
+  test("a new session's events start fresh, and clear() empties the buffer", () => {
+    const log = new EventLog();
+    const other = sessionKey("http://192.168.1.50:36021", "token-b");
+    log.note("old", S, 1_000);
+    log.note("new", other, 2_000);
+    expect(log.snapshot(other, 3_000)).toEqual([{ t: -1, e: "new" }]);
+    log.clear();
+    expect(log.snapshot(other, 4_000)).toEqual([]);
   });
 });
 
