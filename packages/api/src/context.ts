@@ -4,9 +4,11 @@ import type { Context as HonoContext } from "hono";
 
 export type CreateContextOptions = {
   context: HonoContext;
+  /** The running server's version (apps/server's package.json), for responses that report it. */
+  serverVersion?: string;
 };
 
-export async function createContext({ context }: CreateContextOptions) {
+export async function createContext({ context, serverVersion }: CreateContextOptions) {
   const session = await auth.api.getSession({
     headers: context.req.raw.headers,
   });
@@ -17,6 +19,7 @@ export async function createContext({ context }: CreateContextOptions) {
     // that authenticate the caller via the session cookie (e.g. auth.api.createUser). getSession
     // already read them above; we just also expose them instead of discarding them.
     headers: context.req.raw.headers,
+    serverVersion: serverVersion ?? null,
   };
 }
 

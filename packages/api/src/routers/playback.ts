@@ -9,6 +9,7 @@ import {
   stopChannelTranscode,
 } from "../services/playback/broker";
 import { listRecentPlaybackLogs } from "../services/playback/log";
+import { buildPlaybackLogReport } from "../services/playback/report";
 import {
   endWatchSession,
   heartbeatSession,
@@ -92,6 +93,22 @@ export const playbackRouter = router({
 
   /** Recent play logs across all users — the admin "Recent sessions & play logs" view. */
   recentLogs: adminProcedure
-    .input(z.object({ limit: z.number().int().min(1).max(100).default(30) }).optional())
-    .query(({ ctx, input }) => listRecentPlaybackLogs(ctx.prisma, input?.limit ?? 30)),
+    .input(
+      z
+        .object({
+          limit: z.number().int().min(1).max(100).default(30),
+          problemsOnly: z.boolean().optional(),
+        })
+        .optional(),
+    )
+    .query(({ ctx, input }) =>
+      listRecentPlaybackLogs(ctx.prisma, input?.limit ?? 30, { problemsOnly: input?.problemsOnly }),
+    ),
+
+  /** One play-log row as a paste-ready Markdown block for a GitHub issue ("Copy for GitHub"). */
+  logReport: adminProcedure
+    .input(z.object({ id: z.string() }))
+    .query(({ ctx, input }) =>
+      buildPlaybackLogReport(ctx.prisma, input.id, { serverVersion: ctx.serverVersion }).catch(toTRPC),
+    ),
 });

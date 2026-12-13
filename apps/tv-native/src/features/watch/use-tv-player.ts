@@ -1,10 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import type { MpvPlayerViewRef } from "@airwave/mpv-player";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Platform } from "react-native";
 
 import { api, type BumperMusic, type GuideMeta, type MediaInfo, type Track, type TimelineSlot } from "@/lib/api";
-import { getServerUrl } from "@/lib/auth";
+import { getServerUrl, getToken } from "@/lib/auth";
+import { APP_VERSION } from "@/lib/app-info";
 import { deviceId } from "@/lib/device";
+
+import { buildDiagnostics, EventLog, PROBLEM_OUTCOMES, sessionKey } from "./playback-diagnostics";
 
 /**
  * The tv-native channel player — the effectiveTime clock + DVR ported from tv-web's `use-tv-player`,
@@ -163,6 +167,12 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const bufferingRef = useRef(false); // latest onBuffering state — for the watchdog's stuck-diagnosis
   // Latest heartbeat closure — the once-mounted interval + togglePause both call it (see below).
   const beatRef = useRef<() => void>(() => {});
+  // Recent player events + a snapshot builder, attached as `diagnostics` to PROBLEM play-log rows only.
+  const eventsRef = useRef(new EventLog());
+  // Bound to the current server + credential: a sign-out, account switch or server change discards it.
+  const note = (e: string) => eventsRef.current.note(e, sessionKey(getServerUrl(), getToken()));
+  const programDurRef = useRef(0); // the loaded PROGRAM file's reported duration (mpv), for the report
+  const diagnosticsRef = useRef<() => Record<string, unknown>>(() => ({}));
   const loggedRef = useRef(false); // already logged this load (onLoad/onError)? the watchdog skips if so
   const frozeLoggedRef = useRef(false); // #31: already posted a freeze row for the CURRENT stall episode? (re-arms on progress)
   // Resume-stall watchdog state (see RESUME_STALL_MS): armed on unpause; the tick reloads if mpv's clock
@@ -195,7 +205,10 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     // For a stuck load (watchdog, no onLoad/onError) record WHY: did a frame ever arrive, was mpv buffering?
     const diag =
       errorDetail ?? (finalOutcome === "not_decoding" ? `stuck: firstFrame=${firstProgressRef.current} buffering=${bufferingRef.current}` : null);
-    void api.logPlayback({ ...ctx, outcome: finalOutcome, decodedWidth: dims.w, decodedHeight: dims.h, error: diag }).catch(() => {});
+    const diagnostics = PROBLEM_OUTCOMES.has(finalOutcome) ? diagnosticsRef.current() : undefined;
+    void api
+      .logPlayback({ ...ctx, outcome: finalOutcome, decodedWidth: dims.w, decodedHeight: dims.h, error: diag, ...(diagnostics ? { diagnostics } : {}) })
+      .catch(() => {});
   }, []);
 
   const currentEffective = useCallback((): number => {
@@ -214,6 +227,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         const clamped = Math.min(now(), Math.max(slots[0]!.startS, target));
         const entry = slots.find((s) => clamped >= s.startS && clamped < s.endS);
         if (!entry) {
+          note("off-air (no slot)");
           currentRef.current = null;
           setSource(null);
           setStatus((s) => ({ ...s, loading: false, state: "off" }));
@@ -223,6 +237,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           currentRef.current = { index: slots.indexOf(entry), kind: "BUMPER", startS: entry.startS, endS: entry.endS, ratingKey: null, guide: entry.slot.guide, offset: 0, playStartCurrentTime: 0, baselineReady: true, session: null };
           bumperEffRef.current = clamped;
           pausedRef.current = false;
+          note("enter bumper");
           // Disarm the resume-stall watchdog: a bumper is intentionally not a program stream (no program
           // progress events), so an armed watchdog would mistake it for a dead stream, burn its retries, then
           // give up by setting pausedRef=true — poisoning the next program's resume. (Only armed after Play.)
@@ -271,6 +286,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           info = await api.media(channelId, entry.slot.ratingKey, offset, { deviceId: deviceId(), quality: optionsRef.current.quality, audioStreamId: optionsRef.current.audioStreamId, subtitleStreamId: optionsRef.current.subtitleStreamId });
         } catch (err) {
           if (gen !== genRef.current) return;
+          note(`media request failed: ${err instanceof Error ? err.message : "unknown"}`);
           setStatus((s) => ({ ...s, loading: false, error: err instanceof Error ? err.message : "Playback failed" }));
           return;
         }
@@ -318,6 +334,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           // PERSISTENT property (survives the bumper's pause + loadfile/seek), so onLoad won't fire and we
           // must play() explicitly.
           console.log(`[mpv] RESUME ${offset}s (same media, ${info.mode})`);
+          note(`resume ${info.mode} @${offset}s`);
           positionSecRef.current = offset;
           // SEEK (while still paused) THEN a single play(). Seeking a paused mpv is silent, so there's no
           // audio artifact; the plain `pause=no` then resumes cleanly at the new position (exactly what the
@@ -350,6 +367,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           bufferingRef.current = false;
           loggedRef.current = false;
           frozeLoggedRef.current = false; // #31: fresh load → re-arm the freeze detector
+          note(`load ${info.mode} @${offset}s ${info.connection ?? "?"}`);
+          programDurRef.current = 0;
           console.log(`[mpv] LOAD mode=${info.mode} offset=${offset}s conn=${info.connection ?? "?"} ${info.container ?? "?"}/${info.videoCodec ?? "?"}/${info.audioCodec ?? "?"} ${info.url.slice(0, 90)}`);
           setStartTime(info.mode === "direct" ? offset : 0);
           setSource(info.url);
@@ -383,7 +402,13 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     positionSecRef.current = t;
     // Stash the loaded file's duration — the bumper-music branch uses it for the loop-position sync (reset
     // to 0 on each music load, so a stale program duration can't leak in). Harmless for programs (unused).
-    if (e.nativeEvent.duration > 0) audioDurRef.current = e.nativeEvent.duration;
+    if (e.nativeEvent.duration > 0) {
+      audioDurRef.current = e.nativeEvent.duration;
+      // Only once the NEW program's source has loaded (barrier armed in onLoad, or anchored) — a late progress
+      // event from the outgoing file must not stamp its duration onto the incoming program.
+      const cur = currentRef.current;
+      if (cur?.kind === "PROGRAM" && (baselineArmedRef.current || cur.baselineReady)) programDurRef.current = e.nativeEvent.duration;
+    }
     lastProgressAtRef.current = Date.now(); // liveness for the resume-stall watchdog
     // Baseline (tv-web's model, mode-agnostic): the clock is `startS + offset + (currentTime −
     // playStartCurrentTime)`, so anchor playStartCurrentTime to the FIRST real position of the NEW
@@ -399,6 +424,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     if (!firstProgressRef.current) {
       firstProgressRef.current = true;
       console.log(`[mpv] +${Date.now() - loadStartRef.current}ms FIRST-PROGRESS t=${t.toFixed(1)}s`);
+      note(`first progress t=${t.toFixed(1)}s`);
     }
   }, []);
   // onLoad = mpv `file-loaded` (parsed dims/duration): PlaybackLog + ARM the baseline barrier + "playing".
@@ -406,6 +432,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     (e: { nativeEvent: { duration: number; width: number; height: number } }) => {
       const { width, height } = e.nativeEvent;
       console.log(`[mpv] +${Date.now() - loadStartRef.current}ms LOADED ${width}x${height}`);
+      note(`loaded ${width}x${height}`);
       decodedDimsRef.current = { w: width, h: height };
       playingRef.current = true;
       // The new source is now loaded → arm baseline anchoring (the next onProgress belongs to THIS
@@ -425,6 +452,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   // onFirstFrame = mpv `playback-restart` (first painted frame after load/seek).
   const onFirstFrame = useCallback(() => {
     console.log(`[mpv] +${Date.now() - loadStartRef.current}ms FIRST-FRAME`);
+    note("first frame");
     // Backstop for the persistent-pause rollover: mpv `pause` survives loadfile, so a fresh program load
     // after a bumper must un-pause. onLoad already does this, but onFirstFrame (playback-restart — the
     // first painted frame) is a second, independent hook: if a load ever paints without onLoad's play()
@@ -436,12 +464,14 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     const buffering = e.nativeEvent.buffering;
     bufferingRef.current = buffering;
     console.log(`[mpv] +${Date.now() - loadStartRef.current}ms BUFFERING ${buffering}`);
+    note(buffering ? "buffering" : "buffering done");
     setStatus((s) => (s.buffering === buffering ? s : { ...s, buffering }));
   }, []);
   const onError = useCallback(
     (e: { nativeEvent: { message: string } }) => {
       const message = e.nativeEvent.message;
       console.log(`[mpv] +${Date.now() - loadStartRef.current}ms ERROR ${message}`);
+      note(`error: ${message}`);
       setStatus((s) => ({ ...s, loading: false, error: message || "Playback failed" }));
       recordLog("error", message);
     },
@@ -451,6 +481,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     (e: { nativeEvent: { reason: string } }) => {
       const reason = e.nativeEvent.reason;
       console.log(`[mpv] END ${reason}`);
+      note(`end ${reason}`);
       if (reason !== "eof") return;
       // mpv reached the media end. `keep-open` holds the last frame and STALLS the position clock, so the
       // tick's effective time can freeze just shy of the slot end and never cross its 0.25s rollover
@@ -534,6 +565,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           resumeAttemptsRef.current += 1;
           resumeDeadlineRef.current = Date.now() + RESUME_STALL_MS; // re-arm for the reload
           console.log(`[mpv] resume stalled — reload ${resumeAttemptsRef.current}/${RESUME_MAX_RETRIES}`);
+          note(`resume stalled, reload ${resumeAttemptsRef.current}/${RESUME_MAX_RETRIES}`);
           void goTo(currentEffective());
           return;
         } else {
@@ -550,6 +582,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
       if (cur.kind === "PROGRAM") {
         effective = currentEffective();
         if (effective >= cur.endS - 0.25) {
+          note("program end → roll over");
           void goTo(cur.endS);
           return;
         }
@@ -563,6 +596,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           lastPosSampleRef.current = positionSecRef.current;
           if (stallTicksRef.current >= 3) {
             stallTicksRef.current = 0;
+            note("stalled near program end → roll over");
             void goTo(cur.endS);
             return;
           }
@@ -582,6 +616,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
             if (!frozeLoggedRef.current) {
               frozeLoggedRef.current = true;
               console.log(`[mpv] FREEZE detected — no progress for ${Math.round(sinceProgress / 1000)}s`);
+              note(`freeze: no progress for ${Math.round(sinceProgress / 1000)}s`);
               recordLog("stalled", `frozen: no progress for ${Math.round(sinceProgress / 1000)}s (pos=${positionSecRef.current.toFixed(1)}s buffering=${bufferingRef.current})`);
             }
           } else {
@@ -616,6 +651,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           }
         }
         if (effective >= cur.endS) {
+          note("bumper end → roll over");
           void goTo(cur.endS);
           return;
         }
@@ -645,6 +681,31 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   // buffering-first would send "buffering" on a steady-state beat while paused and the server would read that as
   // active → a phantom playback.resumed. Paused-first keeps a paused player paused. (delaySeconds/positionAt keep
   // the admin Now-Watching accurate; without them every native session read as "Live" at 0:00.)
+  // Snapshot for a PROBLEM play-log row's `diagnostics` (see playback-diagnostics.ts). Rebuilt each render so
+  // it reads the latest closures; recordLog calls it through the ref.
+  diagnosticsRef.current = () => {
+    const cur = currentRef.current;
+    return buildDiagnostics({
+      appVersion: APP_VERSION,
+      os: Platform.OS,
+      osVersion: String(Platform.Version),
+      kind: cur?.kind ?? null,
+      effectiveS: cur ? currentEffective() : null,
+      slotStartS: cur?.startS ?? null,
+      slotEndS: cur?.endS ?? null,
+      positionS: positionSecRef.current,
+      mediaDurationS: programDurRef.current,
+      offsetS: cur?.kind === "PROGRAM" ? cur.offset : null,
+      paused: pausedRef.current,
+      buffering: bufferingRef.current,
+      transitioning: transitioning.current,
+      baselineReady: cur?.kind === "PROGRAM" ? cur.baselineReady : null,
+      msSinceProgress: lastProgressAtRef.current > 0 ? Date.now() - lastProgressAtRef.current : null,
+      mode: cur?.mode ?? null,
+      events: eventsRef.current.snapshot(sessionKey(getServerUrl(), getToken())),
+    });
+  };
+
   beatRef.current = () => {
     const cur = currentRef.current;
     if (!channelId || !cur) return;
@@ -693,6 +754,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     resumeWatchRef.current = false; // disarm the resume-stall watchdog across channel change / Close
     bumperMusicActiveRef.current = false; // no bumper bed carries across a channel change / Close
     if (!channelId) {
+      eventsRef.current.clear(); // Close: a later session never inherits this one's player events
       // Close: pause + release. The view is conditionally rendered on `source`, so nulling it unmounts
       // the MpvPlayerView (deinit → mpv_terminate_destroy); pause() first halts audio so nothing leaks.
       void viewRef.current?.pause();
@@ -732,6 +794,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           // and never cleared, so this always took the pause branch — pressing play/pause again just
           // re-paused and never resumed (only a seek resumed, because goTo explicitly calls play()).
           if (pausedRef.current) {
+            note("play");
             void viewRef.current?.play();
             pausedRef.current = false;
             // Arm the resume-stall watchdog with a FRESH retry budget — a manual Play is always a new try
@@ -740,6 +803,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
             resumeDeadlineRef.current = Date.now() + RESUME_STALL_MS;
             resumeAttemptsRef.current = 0;
           } else {
+            note("pause");
             void viewRef.current?.pause();
             pausedRef.current = true;
             resumeWatchRef.current = false; // disarm while paused
