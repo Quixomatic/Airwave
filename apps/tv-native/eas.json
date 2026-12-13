@@ -87,6 +87,13 @@
         "EXPO_USE_PRECOMPILED_MODULES": "0"
       }
     },
+    "preview-tvos-prebuilt": {
+      "extends": "preview-tvos",
+      "env": {
+        "AIRWAVE_RN_PREBUILT": "1",
+        "EXPO_USE_PRECOMPILED_MODULES": "1"
+      }
+    },
     "production": {
       "ios": { "image": "sdk-58" },
       "autoIncrement": true,
