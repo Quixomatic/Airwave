@@ -162,7 +162,7 @@ export function RemoteTrace({ onExit }: { onExit: () => void }) {
 
   useKeyLayer({
     id: "remote-trace",
-    priority: LAYER.MODAL,
+    priority: LAYER.MODAL + 2, // above the player's Play/Pause layer (MODAL + 1), which this page uses to advance
     onKey(e) {
       if (e.key === "back") {
         onExit();
