@@ -46,8 +46,10 @@ Both regen paths flow through `generateLineup`, whose scopes are:
 
 `clearAiGenerated` (`packages/api/src/services/agent/tools.ts`) is the one-shot undo of AI-made rows,
 exposed to the assistant as the `clear_ai_generated` tool and also run by a job. It deletes rows flagged
-`aiGenerated`; for the `packages` or `both` scope it first **un-assigns** the channels of AI packages
-(`packageId = null`) and then deletes the AI packages, returning `{ channelsDeleted, packagesDeleted }`.
+`aiGenerated`; for the `packages` or `both` scope it first keeps any AI package that holds hand-made
+(non-AI) channels, adopting it as a manual package (`aiGenerated = false`) so those channels keep their
+membership, then **un-assigns** the channels of the remaining AI packages (`packageId = null`) and deletes
+them, returning `{ channelsDeleted, packagesDeleted, packagesKept }`.
 
 Because every one of these operations scopes strictly by flag, your hand-made packages and channels are
 never collateral.

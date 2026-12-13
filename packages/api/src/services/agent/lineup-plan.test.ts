@@ -21,7 +21,7 @@ mock.module("./config", () => ({
   getModel: () => model,
 }));
 
-const { formatZodIssues, planLineup, PlanFatalError, validatePlanItems } = await import("./lineup-plan");
+const { formatZodIssues, logSafeName, planLineup, PlanFatalError, validatePlanItems } = await import("./lineup-plan");
 
 const channel = (over: Record<string, unknown> = {}) => ({
   key: "saturday-morning",
@@ -162,6 +162,55 @@ describe("validatePlanItems (#81)", () => {
   });
 });
 
+describe("validation report items and log escaping", () => {
+  test("every repaired and dropped item is listed with its path, name and field issues", () => {
+    const { result } = run({
+      packages: [
+        pkg([
+          channel({ key: "a", name: "Kaiju", callsign: "KAIJUTV" }),
+          channel({ key: "b", name: "Broken", mediaTypes: [] }),
+          channel({ key: "c", name: "Fine" }),
+        ]),
+        pkg([channel({ key: "d" })], { key: "bad", name: "Bad Pkg", accent: "nope" }),
+      ],
+    });
+    expect(result.items).toEqual([
+      {
+        action: "repaired",
+        kind: "channel",
+        path: "packages[0].channels[0]",
+        name: "Kaiju",
+        note: 'callsign normalized to "KAIJUT"',
+        issues: [expect.stringContaining("packages[0].channels[0].callsign: Too big")],
+      },
+      {
+        action: "dropped",
+        kind: "channel",
+        path: "packages[0].channels[1]",
+        name: "Broken",
+        issues: [expect.stringContaining("packages[0].channels[1].mediaTypes: Too small")],
+      },
+      {
+        action: "dropped",
+        kind: "package",
+        path: "packages[1]",
+        name: "Bad Pkg",
+        note: "package fields invalid; its 1 channel(s) dropped with it",
+        issues: [expect.stringContaining("packages[1].accent:")],
+      },
+    ]);
+  });
+
+  test("a newline in a model-generated name can't forge a log line, and the report name is flattened", () => {
+    const evil = "Evil\n[plan] validation kept 99/99 channel(s)";
+    const { lines, result } = run({ packages: [pkg([channel({ key: "ok" }), channel({ name: evil, mediaTypes: [] })])] });
+    expect(lines.some((l) => l.startsWith("[plan] validation kept 99/99"))).toBe(false);
+    expect(lines.join("\n")).toContain('"Evil\\n[plan] validation kept 99/99 channel(s)"');
+    expect(result.items[0]!.name).toBe("Evil [plan] validation kept 99/99 channel(s)");
+    expect(logSafeName("x".repeat(500)).length).toBeLessThan(130);
+  });
+});
+
 describe("formatZodIssues", () => {
   test("joins the base path and issue path in bracket notation", () => {
     expect(formatZodIssues([{ path: ["filter", "children", 2, "value"], message: "Required" }], ["packages", 1, "channels", 3])).toEqual([
@@ -194,6 +243,11 @@ describe("planLineup with a model returning a partly invalid lineup", () => {
       ["a", "KAIJUT"],
       ["c", "TOONS"],
     ]);
+    expect(draft.validation).toMatchObject({ channelsIn: 3, channelsKept: 2, repairedChannels: 1, droppedChannels: 1 });
+    expect(draft.validation!.items.map((i) => `${i.action} ${i.path}`)).toEqual([
+      "repaired packages[0].channels[0]",
+      "dropped packages[0].channels[1]",
+    ]);
     const logged = warn.mock.calls.map((c) => c.join(" ")).join("\n");
     expect(logged).toContain("packages[0].channels[1].ordering:");
     expect(logged).toContain("packages[0].channels[0].callsign: Too big");
@@ -206,10 +260,12 @@ describe("planLineup with a model returning a partly invalid lineup", () => {
   test("an all-invalid lineup surfaces a clear PlanFatalError", async () => {
     spyOn(console, "warn").mockImplementation(() => {});
     spyOn(console, "log").mockImplementation(() => {});
+    const error = spyOn(console, "error").mockImplementation(() => {});
     modelText = JSON.stringify({ packages: [pkg([channel({ mediaTypes: [] })])] });
     const err = await planLineup(prisma, "ctx").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(PlanFatalError);
     expect((err as Error).message).toContain("Planner returned no usable channels: all 1 failed validation");
+    expect(error.mock.calls.flat().join(" ")).toContain("no usable channels");
   });
 
   test("an envelope failure logs the Zod issues instead of the truncated echoed value", async () => {

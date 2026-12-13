@@ -214,9 +214,29 @@ function findZodIssues(err: unknown): IssueLike[] | undefined {
   return undefined;
 }
 
+/** Longest model-generated name a log line or report carries. */
+const MAX_LOGGED_NAME = 120;
+
+/**
+ * A model-generated name made safe to put in a log line: JSON-quoted (so a newline or control character is
+ * escaped and can't forge a fake log line) and capped in length.
+ */
+export function logSafeName(name: unknown): string {
+  if (typeof name !== "string") return "(unnamed)";
+  const capped = name.length > MAX_LOGGED_NAME ? `${name.slice(0, MAX_LOGGED_NAME)}…` : name;
+  return JSON.stringify(capped);
+}
+
 function itemLabel(raw: unknown): string {
+  return logSafeName((raw as { name?: unknown } | null)?.name);
+}
+
+/** A plain-text name for the run report: control characters (incl. newlines) collapsed to spaces, capped. */
+function reportName(raw: unknown): string | null {
   const name = (raw as { name?: unknown } | null)?.name;
-  return typeof name === "string" ? `"${name}"` : "(unnamed)";
+  if (typeof name !== "string") return null;
+  const flat = name.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+  return flat.length > MAX_LOGGED_NAME ? `${flat.slice(0, MAX_LOGGED_NAME)}…` : flat;
 }
 
 /**
@@ -246,7 +266,33 @@ export type PlanValidationResult = {
   repairedChannels: number;
   droppedChannels: number;
   droppedPackages: number;
+  /** Every repaired or dropped item, for the run report the admin sees. */
+  items: PlanValidationItem[];
 };
+
+/** One repaired or dropped item, as shown in the run report. */
+export type PlanValidationItem = {
+  action: "repaired" | "dropped";
+  kind: "channel" | "package";
+  /** e.g. `packages[2].channels[5]` — the item's position in the model's output. */
+  path: string;
+  name: string | null;
+  /** What was done, for a repair (e.g. `callsign normalized to "KAIJUT"`) or a package-level drop. */
+  note?: string;
+  /** Each Zod issue as `full.path: message`. */
+  issues: string[];
+};
+
+/** What the planner's validation did, carried on the draft into the plan trace and the run report. */
+export type PlanValidationSummary = {
+  channelsIn: number;
+  channelsKept: number;
+  repairedChannels: number;
+  droppedChannels: number;
+  droppedPackages: number;
+  items: PlanValidationItem[];
+};
+
 
 /**
  * Validate the planner's raw lineup one package and one channel at a time (#81), so a single invalid item
@@ -262,6 +308,7 @@ export function validatePlanItems(raw: PlanEnvelope, log: (line: string) => void
   let repairedChannels = 0;
   let droppedChannels = 0;
   let droppedPackages = 0;
+  const items: PlanValidationItem[] = [];
 
   const logIssues = (lines: string[]) => {
     for (const line of lines) log(`[plan]   ${line}`);
@@ -277,8 +324,17 @@ export function validatePlanItems(raw: PlanEnvelope, log: (line: string) => void
       channelsIn += lost;
       droppedChannels += lost;
       droppedPackages++;
+      const issues = formatZodIssues(header.error.issues, pkgPath);
       log(`[plan] dropped package ${pkgLabel} with its ${lost} channel(s):`);
-      logIssues(formatZodIssues(header.error.issues, pkgPath));
+      logIssues(issues);
+      items.push({
+        action: "dropped",
+        kind: "package",
+        path: formatIssuePath(pkgPath),
+        name: reportName(rawPkg),
+        note: `package fields invalid; its ${lost} channel(s) dropped with it`,
+        issues,
+      });
       return;
     }
 
@@ -296,6 +352,14 @@ export function validatePlanItems(raw: PlanEnvelope, log: (line: string) => void
         if (callsign !== original) {
           repairedChannels++;
           log(`[plan] repaired channel ${where} (${callsignNote(callsign)})`);
+          items.push({
+            action: "repaired",
+            kind: "channel",
+            path: formatIssuePath(channelPath),
+            name: reportName(rawChannel),
+            note: callsignNote(callsign),
+            issues: [`${formatIssuePath([...channelPath, "callsign"])}: not in the A-Z0-9 callsign format`],
+          });
         }
         channels.push({ ...first.data, callsign });
         return;
@@ -304,19 +368,38 @@ export function validatePlanItems(raw: PlanEnvelope, log: (line: string) => void
       const second = repair ? plannedChannelSchema.safeParse(repair.value) : undefined;
       if (repair && second?.success) {
         repairedChannels++;
+        const issues = formatZodIssues(first.error.issues, channelPath);
         log(`[plan] repaired channel ${where} (${repair.note}):`);
-        logIssues(formatZodIssues(first.error.issues, channelPath));
+        logIssues(issues);
+        items.push({
+          action: "repaired",
+          kind: "channel",
+          path: formatIssuePath(channelPath),
+          name: reportName(rawChannel),
+          note: repair.note,
+          issues,
+        });
         channels.push(second.data);
         return;
       }
       droppedChannels++;
+      const issues = formatZodIssues(first.error.issues, channelPath);
       log(`[plan] dropped channel ${where}:`);
-      logIssues(formatZodIssues(first.error.issues, channelPath));
+      logIssues(issues);
+      items.push({ action: "dropped", kind: "channel", path: formatIssuePath(channelPath), name: reportName(rawChannel), issues });
     });
 
     if (!channels.length) {
       droppedPackages++;
       log(`[plan] dropped package ${pkgLabel}: none of its channels passed validation`);
+      items.push({
+        action: "dropped",
+        kind: "package",
+        path: formatIssuePath(pkgPath),
+        name: reportName(rawPkg),
+        note: "none of its channels passed validation",
+        issues: [],
+      });
       return;
     }
     packages.push({ ...header.data, channels });
@@ -329,7 +412,7 @@ export function validatePlanItems(raw: PlanEnvelope, log: (line: string) => void
         `repaired ${repairedChannels}, dropped ${droppedChannels} channel(s) and ${droppedPackages} package(s)`,
     );
   }
-  return { packages, channelsIn, repairedChannels, droppedChannels, droppedPackages };
+  return { packages, channelsIn, repairedChannels, droppedChannels, droppedPackages, items };
 }
 
 /**
@@ -357,7 +440,11 @@ export type PlannedPackage = Omit<z.infer<typeof plannedPackageSchema>, "channel
 };
 
 /** What the planner returns: the full lineup, not yet numbered. */
-export type LineupPlanDraft = { packages: PlannedPackageDraft[] };
+export type LineupPlanDraft = {
+  packages: PlannedPackageDraft[];
+  /** What validation repaired or dropped (#81). Absent on drafts from runs that predate it. */
+  validation?: PlanValidationSummary;
+};
 /** The same lineup after {@link assignChannelNumbers} has resolved every number. */
 export type LineupPlan = { packages: PlannedPackage[] };
 
@@ -618,7 +705,7 @@ function sanitizePlan(packages: z.infer<typeof planSchema>["packages"]) {
     for (const channel of pkg.channels) {
       const cleaned = sanitizeFilter(channel.filter as LooseNode, channel.mediaTypes, (msg) => {
         dropped++;
-        console.warn(`[plan] ${channel.name}: ${msg}`);
+        console.warn(`[plan] ${logSafeName(channel.name)}: ${msg}`);
       });
       channel.filter = cleaned as typeof channel.filter;
     }
@@ -720,15 +807,6 @@ export async function planLineup(
     }));
 
     validated = validatePlanItems(object);
-    if (!validated.packages.length) {
-      throw new PlanFatalError(
-        validated.channelsIn
-          ? `Planner returned no usable channels: all ${validated.channelsIn} failed validation. The "[plan] dropped" ` +
-              `log lines name each failing field.`
-          : "Planner returned an empty lineup (no packages or channels).",
-        undefined,
-      );
-    }
   } catch (err) {
     /**
      * Make a plan failure LEGIBLE. `AI_NoObjectGeneratedError` carries the raw `text` the
@@ -782,7 +860,28 @@ export async function planLineup(
 
   // Filters are sanitized here so a bad condition never reaches the build fan-out.
   // Numbering happens later, in its own step — see `assignChannelNumbers`.
-  const draft = { packages: sanitizePlan(validated.packages) };
+  const { packages, items, ...counts } = validated;
+  const validation: PlanValidationSummary = {
+    ...counts,
+    channelsKept: packages.reduce((n, pkg) => n + pkg.channels.length, 0),
+    items,
+  };
+  const draft: LineupPlanDraft = { packages: sanitizePlan(packages), validation };
+
+  // Nothing survived validation: there's nothing to build or preview, so fail clearly. The plan (with every
+  // dropped item) is still traced, so the run page shows which fields failed.
+  if (!validation.channelsKept) {
+    const message = validation.channelsIn
+      ? `Planner returned no usable channels: all ${validation.channelsIn} failed validation (see the plan's validation list).`
+      : "Planner returned an empty lineup (no packages or channels).";
+    console.error(`[plan] ${message}`);
+    if (opts.trace) {
+      const failure = { status: "failed" as const, error: message, output: draft, usage: { model: connection.model } };
+      if (traceId) await updateTrace(prisma, traceId, { ...failure, finished: true });
+      else await recordTrace(prisma, { ...opts.trace, stepName: "planLineup", phase: "plan", ...failure, startedAt });
+    }
+    throw new PlanFatalError(message, undefined);
+  }
 
   // The PLAN is the run's most valuable artifact and, until now, the least inspectable: only
   // channels that actually got BUILT left a row anywhere, so a capped run threw away the other
