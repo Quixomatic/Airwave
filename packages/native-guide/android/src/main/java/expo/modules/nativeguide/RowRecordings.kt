@@ -63,72 +63,55 @@ internal class ClockCache {
  * A recording is the row's drawing as a function of: the row (its channel, accent and favorite flag: a lineup change makes new
  * [GuideRow]s), its focus ([RowState]: a row keeps a recording for the focus it is drawn in and one for the focus it is expected to be drawn in
  * next, [VARIANTS] in all, so the frame that moves the focus finds the next one ready), the painter's [GuidePainter.epoch] (tokens, geometry and
- * size, which every row is drawn from), the images it asked for (`imagesVersion`: one arriving, failing or being let go changes what it draws;
- * `E` is what the image loader hands out), the clock while an image is still fading in or still loading, and the time the row's live cell is
- * drawn at (`clock`, [GuidePainter.clock]: 0 for a row with none, which a tick of the clock leaves alone). Anything else a row draws from is
- * constant for a given recording.
+ * size, which every row is drawn from), and the time the row's live cell is drawn at (`clock`, [GuidePainter.clock]: 0 for a row with none,
+ * which a tick of the clock leaves alone). Anything else a row draws from is constant for a given recording.
  *
  * Main thread only.
  */
-internal class RowRecordings<N : Any, E : Any>(private val create: () -> N, private val discard: (N) -> Unit) {
+internal class RowRecordings<N : Any>(private val create: () -> N, private val discard: (N) -> Unit) {
   /** One recording of one row, in one focus: its node and what it was made from. */
-  class Slot<N : Any, E : Any>(val node: N, private val focused: Boolean, private val railFocused: Boolean, private val focusedProgramId: String?) {
+  class Slot<N : Any>(val node: N, private val focused: Boolean, private val railFocused: Boolean, private val focusedProgramId: String?) {
     var recorded = false
       private set
     private var row: GuideRow? = null
     private var epoch = 0L
     private var variant = 0L
-    private var imagesVersion = 0L
     private var clock = 0L
     internal var lastUsed = 0L
-
-    /** The images the recording drew (each the loader's own entry), so a replay of it can keep them in use. Empty for a row with none. */
-    var images: List<E> = emptyList()
-      private set
-
-    /** The recording is not to be reused as it is: an image it drew is still loading, or still fading in. It is recorded again on the next frame. */
-    var stale = false
-      private set
 
     internal fun matches(state: RowState): Boolean = focused == state.focused && railFocused == state.railFocused && focusedProgramId == state.focusedProgramId
 
     /**
-     * Whether the recording still equals what drawing `row` in its focus would record, given the painter's `epoch`, the images' `imagesVersion` and the
-     * `variant` it is recorded in (whether it sits in a layer, and over which backdrop: the view's own business, which only has to differ when the
-     * recording does) and the `clock` its row draws from.
+     * Whether the recording still equals what drawing `row` in its focus would record, given the painter's `epoch`, the `variant` it is recorded in
+     * (whether it sits in a layer: the view's own business, which only has to differ when the recording does) and the `clock` its row draws from.
      */
-    fun isCurrent(row: GuideRow, epoch: Long, variant: Long, imagesVersion: Long, clock: Long): Boolean =
-      recorded && !stale && this.row === row && this.epoch == epoch && this.variant == variant && this.clock == clock && (images.isEmpty() || this.imagesVersion == imagesVersion)
+    fun isCurrent(row: GuideRow, epoch: Long, variant: Long, clock: Long): Boolean =
+      recorded && this.row === row && this.epoch == epoch && this.variant == variant && this.clock == clock
 
-    /** The node now holds the drawing of `row` in this slot's focus. `images` are the loader's entries it drew; `stale` says one of them was not settled. */
-    fun record(row: GuideRow, epoch: Long, variant: Long, imagesVersion: Long, images: List<E>, stale: Boolean, clock: Long) {
+    /** The node now holds the drawing of `row` in this slot's focus. */
+    fun record(row: GuideRow, epoch: Long, variant: Long, clock: Long) {
       recorded = true
       this.row = row
       this.epoch = epoch
       this.variant = variant
       this.clock = clock
-      this.imagesVersion = imagesVersion
-      this.images = images
-      this.stale = stale
     }
 
     /** The node's list was thrown away: nothing is recorded. */
     fun forget() {
       recorded = false
       row = null
-      stale = false
-      images = emptyList()
     }
   }
 
-  private val rows = HashMap<Int, ArrayList<Slot<N, E>>>()
+  private val rows = HashMap<Int, ArrayList<Slot<N>>>()
   private var tick = 0L
 
   /**
    * The recording of row `index` in the focus `state` describes, with a new node when the row has none for it. A row keeps at most [VARIANTS], and the
    * least recently used is let go of to make room for another.
    */
-  fun slot(index: Int, state: RowState): Slot<N, E> {
+  fun slot(index: Int, state: RowState): Slot<N> {
     val list = rows.getOrPut(index) { ArrayList(VARIANTS) }
     tick += 1
     for (s in list) {
@@ -142,7 +125,7 @@ internal class RowRecordings<N : Any, E : Any>(private val create: () -> N, priv
       list.remove(victim)
       discard(victim.node)
     }
-    val s = Slot<N, E>(create(), state.focused, state.railFocused, state.focusedProgramId)
+    val s = Slot<N>(create(), state.focused, state.railFocused, state.focusedProgramId)
     s.lastUsed = tick
     list.add(s)
     return s

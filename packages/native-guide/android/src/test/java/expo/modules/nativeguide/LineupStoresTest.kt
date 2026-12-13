@@ -19,7 +19,7 @@ class LineupStoresTest {
   private fun id(name: String) = "test-$name".also { used.add(it) }
 
   private fun update(session: String, order: List<String>, add: Map<String, String> = emptyMap()): String =
-    """{"s": "$session", "order": [${order.joinToString(",") { "\"$it\"" }}], "add": [${add.entries.joinToString(",") { (t, id) -> "[\"$t\", [\"$id\", \"1\", \"Name $id\", \"lucide:Radio\", null, []]]" }}]}"""
+    """{"s": "$session", "order": [${order.joinToString(",") { "\"$it\"" }}], "add": [${add.entries.joinToString(",") { (t, id) -> "[\"$t\", [\"$id\", \"1\", \"Name $id\", \"lucide:Radio\", []]]" }}]}"""
 
   private fun ids(id: String, version: Int) = LineupStores.rows(id, version).map { it.channel.id }
 

@@ -1,6 +1,5 @@
 package expo.modules.nativeguide
 
-import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
@@ -22,7 +21,7 @@ import kotlin.math.min
 /**
  * Every visible guide row drawn on ONE Canvas, as the native rows of tv-native's guide. The view is the engine:
  * it takes the props JS sends, picks the rows the scroll offset shows, and asks a [GuidePainter] to draw each one. The
- * look is the painter's; everything around it (the lineup, scrolling, fonts, images, errors, memory, accessibility)
+ * look is the painter's; everything around it (the lineup, scrolling, fonts, errors, memory, accessibility)
  * lives here.
  *
  * Display only: JS owns focus, keys and scrolling (it passes the focused row and program, the zone and the scroll
@@ -48,13 +47,9 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
   private var miniFocused = false
   private var scrollYdp = 0.0
 
-  /** The one opaque color the rows are drawn over (ARGB), or 0 when the guide has not said or it is not opaque (see [RowNodes]). */
-  private var backdrop = 0
-
   private val density = resources.displayMetrics.density.toDouble()
   private val text = GuideText(context)
-  private val images = GuideImages { invalidate() }
-  private val painter = GuidePainters.create(PainterKit(density, text, images))
+  private val painter = GuidePainters.create(PainterKit(density, text))
 
   /** The rows' display lists (API 29 and up): a row is drawn again from its list while nothing it draws has changed. Null below API 29. */
   private val rowNodes: RowNodes? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) RowNodes() else null
@@ -86,8 +81,6 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
     isFocusable = false
     isFocusableInTouchMode = false
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-    val memoryClass = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.memoryClass ?: 0
-    images.budgetBytes = imageBudgetBytes(memoryClass)
   }
 
   // Prop setters (NativeGuideModule).
@@ -137,10 +130,6 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
     scrollYdp = v
   }
 
-  fun setBackdrop(css: String) {
-    backdrop = if (css.isEmpty()) 0 else GuideColor.parse(css).takeIf { it ushr 24 == 0xFF } ?: 0
-  }
-
   fun propsUpdated() {
     pendingError?.let {
       pendingError = null
@@ -174,7 +163,6 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
     ahead = null
     aheadLeaves = -1
     rowNodes?.clear()
-    images.clear()
     text.trim()
     prop { painter.release() }
   }
@@ -187,7 +175,6 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
       rowNodes.clear()
       invalidate()
     }
-    images.trim()
     text.trim()
     guard { painter.trim() }
   }
@@ -215,7 +202,6 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
     if (visible.isEmpty()) return
 
     val frame = GuideFrame(g, width.toFloat(), height.toFloat(), rowHpx.toFloat(), SystemClock.uptimeMillis(), nowMs)
-    images.beginFrame()
     painter.beginFrame(frame)
     canvas.save()
     canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
@@ -233,9 +219,6 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
     }
     canvas.restore()
     painter.endFrame()
-    images.endFrame()
-    // Something still changing (an image fading in) redraws on the next vsync; a still frame stops redrawing.
-    if (frame.animating) postInvalidateOnAnimation()
   }
 
   /**
@@ -251,10 +234,9 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
       nodes.beginFrame()
       for (i in visible) {
         val top = PixelGrid.snap(i * rowHpx - scrollY)
-        nodes.draw(canvas, i, rows[i], RowState.of(i, focusRow, focusProgramId, zone, miniFocused), top, width, rowH, epoch, backdrop, painter, frame, images)
+        nodes.draw(canvas, i, rows[i], RowState.of(i, focusRow, focusProgramId, zone, miniFocused), top, width, rowH, epoch, painter, frame)
       }
       nodes.retain(visible.first, visible.last)
-      if (nodes.animating) frame.animating = true
       usesNodes = true
       planAhead(rows)
     } finally {
@@ -316,11 +298,10 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
       val epoch = painter.epoch + (LucideGlyphs.version.toLong() shl 32)
       val state = RowState.of(next.row, next.row, next.programId, next.zone, false)
       val rowH = ceil(rowHpx).toInt()
-      nodes.recordAhead(next.row, rows[next.row], state, width, rowH, epoch, backdrop, painter, frame, images)
+      nodes.recordAhead(next.row, rows[next.row], state, width, rowH, epoch, painter, frame)
       if (leaves in rows.indices) {
-        nodes.recordAhead(leaves, rows[leaves], RowState.of(leaves, -1, null, next.zone, false), width, rowH, epoch, backdrop, painter, frame, images)
+        nodes.recordAhead(leaves, rows[leaves], RowState.of(leaves, -1, null, next.zone, false), width, rowH, epoch, painter, frame)
       }
-      if (nodes.animating) postInvalidateOnAnimation()
     } finally {
       Trace.endSection()
     }

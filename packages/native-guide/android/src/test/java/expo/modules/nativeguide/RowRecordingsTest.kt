@@ -7,7 +7,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private typealias S = RowRecordings.Slot<RowRecordingsTest.Node, String>
+private typealias S = RowRecordings.Slot<RowRecordingsTest.Node>
 
 /**
  * A row is drawn from its recording while nothing it draws has changed. These pin what "changed" means (what makes a recording stale), which focuses a row
@@ -19,16 +19,15 @@ class RowRecordingsTest {
   }
 
   private val made = ArrayList<Node>()
-  private val rec = RowRecordings<Node, String>({ Node(made.size).also { made.add(it) } }, { it.discarded = true })
+  private val rec = RowRecordings<Node>({ Node(made.size).also { made.add(it) } }, { it.discarded = true })
 
-  private fun row(n: Int) = GuideRow(GuideChannel("c$n", "$n", "Channel $n", "lucide:Radio", null, emptyArray()), 0xFF336699.toInt(), false)
+  private fun row(n: Int) = GuideRow(GuideChannel("c$n", "$n", "Channel $n", "lucide:Radio", emptyArray()), 0xFF336699.toInt(), false)
 
   private fun state(index: Int, focusRow: Int = -1, program: String? = "p1", zone: String = RowState.ZONE_GRID) = RowState.of(index, focusRow, program, zone, false)
 
-  private fun S.current(r: GuideRow, epoch: Long = 1, variant: Long = 0, images: Long = 1, clock: Long = 0) = isCurrent(r, epoch, variant, images, clock)
+  private fun S.current(r: GuideRow, epoch: Long = 1, variant: Long = 0, clock: Long = 0) = isCurrent(r, epoch, variant, clock)
 
-  private fun S.recorded(r: GuideRow, epoch: Long = 1, variant: Long = 0, images: Long = 1, drew: List<String> = emptyList(), stale: Boolean = false, clock: Long = 0) =
-    record(r, epoch, variant, images, drew, stale, clock)
+  private fun S.recorded(r: GuideRow, epoch: Long = 1, variant: Long = 0, clock: Long = 0) = record(r, epoch, variant, clock)
 
   @Test fun aFreshSlotIsNotCurrentAndARecordedOneIs() {
     val r = row(1)
@@ -106,43 +105,21 @@ class RowRecordingsTest {
   }
 
   @Test fun aRecordingMadeAnotherWayIsStale() {
-    // The variant is how the view made the list: in a layer or not, and over which backdrop.
+    // The variant is how the view made the list: in a layer or not.
     val r = row(1)
     val s = rec.slot(1, state(1))
     s.recorded(r, variant = 0)
     assertFalse("now it sits in a layer", s.current(r, variant = 1))
-    s.recorded(r, variant = (1L shl 32) or 0xFFEBE2CDL)
-    assertTrue(s.current(r, variant = (1L shl 32) or 0xFFEBE2CDL))
-    assertFalse("the backdrop changed", s.current(r, variant = (1L shl 32) or 0xFF243C96L))
-  }
-
-  @Test fun onlyARowThatDrewAnImageIsStaleWhenTheImagesChange() {
-    val r = row(1)
-    val plain = rec.slot(1, state(1))
-    plain.recorded(r, images = 10)
-    assertTrue("no image drawn", plain.current(r, images = 11))
-    val art = rec.slot(2, state(2))
-    art.recorded(r, images = 10, drew = listOf("poster.png"))
-    assertTrue(art.current(r, images = 10))
-    assertFalse("an image arrived, failed or was let go", art.current(r, images = 11))
-  }
-
-  @Test fun aRowWithAnUnsettledImageIsRecordedAgainOnTheNextFrame() {
-    val r = row(1)
-    val s = rec.slot(1, state(1))
-    s.recorded(r, drew = listOf("poster.png"), stale = true)
-    assertFalse(s.current(r))
-    s.recorded(r, drew = listOf("poster.png"), stale = false)
-    assertTrue(s.current(r))
+    s.recorded(r, variant = 1)
+    assertTrue(s.current(r, variant = 1))
   }
 
   @Test fun forgettingASlotMakesItStaleButKeepsItsNode() {
     val r = row(1)
     val s = rec.slot(1, state(1))
-    s.recorded(r, drew = listOf("x"))
+    s.recorded(r)
     s.forget()
     assertFalse(s.current(r))
-    assertTrue(s.images.isEmpty())
     assertFalse(s.node.discarded)
   }
 

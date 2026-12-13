@@ -10,8 +10,6 @@ class GuideProgram(
   val durationSeconds: Int,
   /** The title the cell shows (the show's name for an episode). */
   val title: String,
-  /** The artwork's request URL up to its query (the size is appended natively), or null for none. */
-  val art: String?,
   /** The cell's second line, built in JS (season and episode, rating, runtime). */
   val sub: String,
 ) {
@@ -25,8 +23,6 @@ class GuideChannel(
   val name: String,
   /** The icon-set id the rail's circle shows (`lucide:Radio`); empty for none. */
   val icon: String,
-  /** A logo image URL, or null when the channel has none. */
-  val logo: String?,
   val programs: Array<GuideProgram>,
 )
 
@@ -48,7 +44,7 @@ class GuideRow(val channel: GuideChannel, val accent: Int, val fav: Boolean)
  *
  * The update is a JSON object (`LineupUpdate` in src/index.ts):
  * `{ "s": session, "order": [token…], "accent": [color…], "fav": [0|1…], "add": [[token, channel]…] }`
- * where a channel is `[id, number, name, icon, logo|null, [[id, startMs, durationSeconds, title, art|null, sub]…]]`.
+ * where a channel is `[id, number, name, icon, [[id, startMs, durationSeconds, title, sub]…]]`.
  * `s` identifies the JS context (a reload restarts the token numbering). A structurally broken update throws; a field
  * of the wrong type degrades to an empty or zero value instead, so one bad program never takes down the lineup.
  *
@@ -127,14 +123,14 @@ class LineupStore {
 
   private fun readChannel(a: JSONArray): GuideChannel {
     val programs = ArrayList<GuideProgram>()
-    val list = a.optJSONArray(5)
+    val list = a.optJSONArray(4)
     if (list != null) {
       for (i in 0 until list.length()) {
         val p = list.optJSONArray(i) ?: continue
-        programs.add(GuideProgram(str(p, 0), long(p, 1), int(p, 2).coerceAtLeast(0), str(p, 3), nullableStr(p, 4), str(p, 5)))
+        programs.add(GuideProgram(str(p, 0), long(p, 1), int(p, 2).coerceAtLeast(0), str(p, 3), str(p, 4)))
       }
     }
-    return GuideChannel(str(a, 0), str(a, 1), str(a, 2), str(a, 3), nullableStr(a, 4), programs.toTypedArray())
+    return GuideChannel(str(a, 0), str(a, 1), str(a, 2), str(a, 3), programs.toTypedArray())
   }
 
   private fun accent(a: JSONArray, i: Int): Int? = nullableStr(a, i)?.let { GuideColor.parse(it) }

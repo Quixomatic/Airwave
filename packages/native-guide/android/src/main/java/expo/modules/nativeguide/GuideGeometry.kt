@@ -72,19 +72,6 @@ object GuideGeometry {
 
   /** The furthest the list scrolls: its end sits at the bottom of the view, and a short list doesn't scroll at all. */
   fun maxScroll(count: Int, rowH: Double, viewH: Double): Double = max(0.0, count * rowH - max(0.0, viewH))
-
-  /** A dp box -> the pixel box requested from the image proxy: rounded UP to `step` px so near-identical boxes share
-   *  one URL (and one cache entry), never below the drawn size, capped at `maxW` x `maxH`. Returns [w, h]. */
-  fun artBox(widthDp: Double, heightDp: Double, pixelRatio: Double, maxW: Int, maxH: Int, step: Int = 64): IntArray {
-    fun up(dp: Double, cap: Int): Int {
-      val px = max(1.0, ceil(dp * pixelRatio))
-      return min(cap.toDouble(), ceil(px / step) * step).toInt()
-    }
-    return intArrayOf(up(widthDp, maxW), up(heightDp, maxH))
-  }
-
-  /** `base` (the artwork URL up to its query) with the requested pixel box appended. */
-  fun artUrl(base: String, box: IntArray): String = "$base${if (base.contains('?')) "&" else "?"}w=${box[0]}&h=${box[1]}"
 }
 
 /**

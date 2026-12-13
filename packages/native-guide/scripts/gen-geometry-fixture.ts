@@ -1,6 +1,6 @@
 // Regenerates the fixtures the Kotlin JVM tests read from the guide's TypeScript:
 //   bun packages/native-guide/scripts/gen-geometry-fixture.ts
-//  - android/src/test/resources/geometry-fixture.json: the cell, live-fill and artwork-box geometry. The Kotlin geometry's
+//  - android/src/test/resources/geometry-fixture.json: the cell and live-fill geometry. The Kotlin geometry's
 //    tests must reproduce every `out` and `kept`, and apps/tv-native's geometry.test.ts checks the TypeScript still does, so the two
 //    renderers can't drift.
 //  - android/src/test/resources/aurora-fixture.json: the `geo` and `tokens` JSON the Aurora rows send the native view, built
@@ -10,7 +10,7 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { artBox, cellBox, isVisible, liveFill, MIN, WINDOW_MIN } from "../../../apps/tv-native/src/features/guide/geometry";
+import { cellBox, isVisible, liveFill, MIN, WINDOW_MIN } from "../../../apps/tv-native/src/features/guide/geometry";
 import { AURORA } from "../../../apps/tv-native/src/features/guide/guide-tokens";
 import { auroraGeo, rowTokens, type Scalers } from "../../../apps/tv-native/src/features/guide/native-rows-geo";
 
@@ -61,12 +61,7 @@ export function buildFixture() {
     liveFills.push({ in: { nowX, left, width }, out: liveFill(nowX, left, width) });
   }
 
-  const artBoxes = [];
-  for (const [w, h, ratio, step] of [[100, 40, 2, 64], [32, 32, 2, 64], [128, 55, 2, 64], [200.5, 44, 2, 64], [123.456, 39.9, 1.5, 64], [100.1, 33.3, 2.625, 64], [4000, 4000, 2, 64], [0.2, 0.2, 2, 64], [0, 0, 1, 64], [40, 53, 2, 32], [86, 106, 1, 32]] as const) {
-    artBoxes.push({ in: { w, h, ratio, step }, out: artBox(w, h, ratio, step) });
-  }
-
-  return { cells, liveFills, artBoxes };
+  return { cells, liveFills };
 }
 
 /**
@@ -106,7 +101,7 @@ if (import.meta.main) {
     .map(([k, arr]) => `  ${JSON.stringify(k)}: [\n${arr.map((x) => `    ${JSON.stringify(x)}`).join(",\n")}\n  ]`)
     .join(",\n");
   writeFileSync(OUT, `{\n  "about": ${JSON.stringify(about)},\n${body}\n}\n`);
-  console.log(`geometry-fixture.json: ${sections.cells.length} cells (${sections.cells.filter((c) => !c.out).length} culled), ${sections.liveFills.length} fills, ${sections.artBoxes.length} art boxes`);
+  console.log(`geometry-fixture.json: ${sections.cells.length} cells (${sections.cells.filter((c) => !c.out).length} culled), ${sections.liveFills.length} fills`);
   writeFileSync(AURORA_OUT, `${JSON.stringify({ about: auroraAbout, ...buildAuroraFixture() }, null, 2)}\n`);
   console.log("aurora-fixture.json written");
 }

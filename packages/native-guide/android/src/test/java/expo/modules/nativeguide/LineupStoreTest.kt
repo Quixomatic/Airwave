@@ -15,11 +15,11 @@ import org.junit.Test
 class LineupStoreTest {
   private val store = LineupStore()
 
-  private fun program(id: String, startMs: Long = 1_000, durationSeconds: Int = 1800, title: String = "Title $id", art: String? = null, sub: String = "") =
-    """["$id", $startMs, $durationSeconds, "$title", ${art?.let { "\"$it\"" } ?: "null"}, "$sub"]"""
+  private fun program(id: String, startMs: Long = 1_000, durationSeconds: Int = 1800, title: String = "Title $id", sub: String = "") =
+    """["$id", $startMs, $durationSeconds, "$title", "$sub"]"""
 
-  private fun channel(id: String, programs: List<String> = listOf(program("$id-p1")), logo: String? = null) =
-    """["$id", "${id.removePrefix("c")}", "Name $id", "lucide:Radio", ${logo?.let { "\"$it\"" } ?: "null"}, [${programs.joinToString(",")}]]"""
+  private fun channel(id: String, programs: List<String> = listOf(program("$id-p1"))) =
+    """["$id", "${id.removePrefix("c")}", "Name $id", "lucide:Radio", [${programs.joinToString(",")}]]"""
 
   private fun update(
     session: String = "s1",
@@ -45,7 +45,6 @@ class LineupStoreTest {
     assertEquals("2", first.number)
     assertEquals("Name c2", first.name)
     assertEquals("lucide:Radio", first.icon)
-    assertNull(first.logo)
     assertEquals("c2-p1", first.programs[0].id)
     assertEquals(1_000L, first.programs[0].startMs)
     assertEquals(1_000L + 1800_000L, first.programs[0].endMs)
@@ -110,18 +109,17 @@ class LineupStoreTest {
     assertFalse(rows[1].fav)
   }
 
-  @Test fun logosAndArtArrivePerChannelAndProgram() {
-    val ch = channel("c1", listOf(program("p", art = "http://s/img/c1?path=%2Fa"), program("q")), logo = "https://logo/c1.png")
+  @Test fun eachProgramCarriesItsSubLine() {
+    val ch = channel("c1", listOf(program("p", sub = "S1 E2"), program("q")))
     val v = store.apply(update(order = listOf("1"), add = mapOf("1" to ch)))
     val c = store.rows(v)[0].channel
-    assertEquals("https://logo/c1.png", c.logo)
-    assertEquals("http://s/img/c1?path=%2Fa", c.programs[0].art)
-    assertNull(c.programs[1].art)
+    assertEquals("S1 E2", c.programs[0].sub)
+    assertEquals("", c.programs[1].sub)
   }
 
   @Test fun fieldsOfTheWrongTypeDegradeInsteadOfFailing() {
     // number as a JSON number, a null title, a string duration, a fractional start, a negative duration, a junk row.
-    val ch = """["c1", 7, "Name", null, null, [["p1", 1500.4, "90", null, null, null], ["p2", "2000", -5, "T", 12, 3], "junk", ["p3"]]]"""
+    val ch = """["c1", 7, "Name", null, [["p1", 1500.4, "90", null, null], ["p2", "2000", -5, "T", 12], "junk", ["p3"]]]"""
     val v = store.apply(update(order = listOf("1"), add = mapOf("1" to ch)))
     val c = store.rows(v)[0].channel
     assertEquals("7", c.number)
@@ -132,7 +130,7 @@ class LineupStoreTest {
     assertEquals("a JSON null is an empty string, not the text null", "", c.programs[0].title)
     assertEquals(2000L, c.programs[1].startMs)
     assertEquals("a negative duration is 0", 0, c.programs[1].durationSeconds)
-    assertEquals("a number where text belongs reads as its text", "12", c.programs[1].art)
+    assertEquals("a number where text belongs reads as its text", "12", c.programs[1].sub)
     assertEquals(0L, c.programs[2].startMs)
   }
 

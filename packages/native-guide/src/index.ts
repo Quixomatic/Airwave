@@ -2,18 +2,8 @@ import { requireNativeView, requireOptionalNativeModule } from "expo";
 import type { ComponentType } from "react";
 import type { NativeSyntheticEvent, ViewProps } from "react-native";
 
-/**
- * One program as the native side reads it. `art` is the artwork's request URL up to its query (the native side appends
- * the pixel size it needs), or null for none. `sub` is the cell's second line, built in JS.
- */
-export type PackedProgram = [
-  id: string,
-  startMs: number,
-  durationSeconds: number,
-  title: string,
-  art: string | null,
-  sub: string,
-];
+/** One program as the native side reads it. `sub` is the cell's second line, built in JS. */
+export type PackedProgram = [id: string, startMs: number, durationSeconds: number, title: string, sub: string];
 
 /** One channel. `icon` is the icon-set id the rail's circle shows (`lucide:Radio`), "" for none. */
 export type PackedChannel = [
@@ -21,7 +11,6 @@ export type PackedChannel = [
   number: string,
   name: string,
   icon: string,
-  logo: string | null,
   programs: PackedProgram[],
 ];
 
@@ -86,9 +75,6 @@ export type NativeGuideViewProps = ViewProps & {
   miniFocused: boolean;
   /** The rows' vertical scroll offset (dp), decided in JS. */
   scrollY: number;
-  /** The one opaque color the rows are drawn over (a CSS color), or "" when something else is behind them (a texture) or it is not
-   *  known. A theme that multiplies its second ink with what is beneath the rows needs it to keep each row in a texture of its own. */
-  backdrop?: string;
   /** The view hit a drawing error (it stops drawing rows; the guide switches to the React Native rows for the session). */
   onRenderError?: (e: NativeGuideErrorEvent) => void;
 };

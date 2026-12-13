@@ -10,7 +10,7 @@ class ClockCacheTest {
   private var asked = 0
   private val cache = ClockCache()
 
-  private fun row(n: Int) = GuideRow(GuideChannel("c$n", "$n", "Channel $n", "lucide:Radio", null, emptyArray()), 0, false)
+  private fun row(n: Int) = GuideRow(GuideChannel("c$n", "$n", "Channel $n", "lucide:Radio", emptyArray()), 0, false)
 
   private fun clockOf(r: GuideRow, g: GuideGeo = geo, now: Double = 1000.0, value: Long = 7) =
     cache.of(r, g, now) { asked += 1; value }

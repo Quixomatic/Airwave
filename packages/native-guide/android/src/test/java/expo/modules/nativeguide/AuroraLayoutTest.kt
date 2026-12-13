@@ -199,9 +199,9 @@ class AuroraLayoutTest {
     // Cells 30 min long from the origin at 4 dp a minute: p1 = 0..30 min, p2 = 30..60 min, p3 = 400..430 min (past the window).
     val min = 60_000L
     val programs = arrayOf(
-      GuideProgram("p1", 0, 1800, "One", null, ""),
-      GuideProgram("p2", 30 * min, 1800, "Two", null, ""),
-      GuideProgram("p3", 400 * min, 1800, "Three", null, ""),
+      GuideProgram("p1", 0, 1800, "One", ""),
+      GuideProgram("p2", 30 * min, 1800, "Two", ""),
+      GuideProgram("p3", 400 * min, 1800, "Three", ""),
     )
     assertEquals("p1 is on air and drawn", 10 * min, AuroraLayout.clockOf(geo, programs, (10 * min).toDouble()))
     assertEquals("the clock moves with it", 20 * min, AuroraLayout.clockOf(geo, programs, (20 * min).toDouble()))

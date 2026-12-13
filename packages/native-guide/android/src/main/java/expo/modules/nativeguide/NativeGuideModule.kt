@@ -42,7 +42,6 @@ class NativeGuideModule : Module() {
       Prop("zone") { view: NativeGuideView, v: String -> view.setZone(v) }
       Prop("miniFocused") { view: NativeGuideView, v: Boolean -> view.setMiniFocused(v) }
       Prop("scrollY") { view: NativeGuideView, v: Double -> view.setScrollY(v) }
-      Prop("backdrop") { view: NativeGuideView, v: String -> view.setBackdrop(v) }
       OnViewDidUpdateProps { view: NativeGuideView -> view.propsUpdated() }
     }
   }

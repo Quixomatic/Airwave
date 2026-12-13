@@ -82,17 +82,3 @@ export function liveProgramIndex(programs: Timed[], nowMs: number): number {
   });
   return i >= 0 ? i : 0;
 }
-
-/** Artwork sizes are rounded up to this many px, so near-identical cells share one image URL (and cache entry). */
-export const ART_STEP = 64;
-/** The image route clamps `w` and `h` to 2000 px; this is the largest bucket under that. */
-export const ART_MAX = 1920;
-
-/**
- * The pixel size to request artwork at for a cell drawn `widthDp` x `heightDp`: the drawn size, rounded up to a
- * whole `step` so it is never softer than drawn, and capped at ART_MAX.
- */
-export function artBox(widthDp: number, heightDp: number, pixelRatio: number, step = ART_STEP): { w: number; h: number } {
-  const up = (dp: number) => Math.min(ART_MAX, Math.ceil(Math.max(1, Math.ceil(dp * pixelRatio)) / step) * step);
-  return { w: up(widthDp), h: up(heightDp) };
-}

@@ -44,9 +44,9 @@ export function packChannel(ch: GuideGridChannel, icon: string, fromMs: number, 
     const durationSeconds = Number.isFinite(p.durationSeconds) ? Math.max(0, Math.round(p.durationSeconds)) : 0;
     if (startMs + durationSeconds * 1000 <= fromMs) continue;
     const g = p.guide ?? ({} as GuideMeta);
-    programs.push([str(p.id), startMs, durationSeconds, str(g.showTitle ?? g.title), null, sub(g)]);
+    programs.push([str(p.id), startMs, durationSeconds, str(g.showTitle ?? g.title), sub(g)]);
   }
-  return [str(ch.id), str(ch.number), str(ch.name), icon, null, programs];
+  return [str(ch.id), str(ch.number), str(ch.name), icon, programs];
 }
 
 type Held = { tok: string; key: string; from: number };

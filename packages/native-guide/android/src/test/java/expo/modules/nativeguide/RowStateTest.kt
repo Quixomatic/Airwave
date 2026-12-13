@@ -56,8 +56,8 @@ class RowStateTest {
 
   private val row = GuideRow(
     GuideChannel(
-      "c1", "12", "News 12", "lucide:Radio", null,
-      arrayOf(GuideProgram("p8", 0, 1800, "Earlier", null, ""), GuideProgram("p9", 1_800_000, 1800, "Evening News", null, "")),
+      "c1", "12", "News 12", "lucide:Radio",
+      arrayOf(GuideProgram("p8", 0, 1800, "Earlier", ""), GuideProgram("p9", 1_800_000, 1800, "Evening News", "")),
     ),
     accent = 0,
     fav = false,
@@ -77,7 +77,7 @@ class RowStateTest {
   }
 
   @Test fun talkBackSkipsAnEmptyNameAndAProgramTheRowDoesNotHave() {
-    val bare = GuideRow(GuideChannel("c2", "7", "", "", null, arrayOf()), accent = 0, fav = false)
+    val bare = GuideRow(GuideChannel("c2", "7", "", "", arrayOf()), accent = 0, fav = false)
     assertEquals("7", state(2, "grid").description(bare))
   }
 }

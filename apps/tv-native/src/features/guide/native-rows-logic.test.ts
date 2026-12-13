@@ -59,12 +59,12 @@ const parse = (json: string | null): Update => JSON.parse(json!) as Update;
 describe("packChannel", () => {
   test("packs the fields the native store reads, in order", () => {
     const c = channel("c7", [prog("p1", 10, 30, { title: "Pilot", showTitle: "The Show", contentRating: "TV-14" })], { number: 7, name: "Seven" });
-    expect(packChannel(c, "lucide:Tv", FROM, resolvers.sub)).toEqual(["c7", "7", "Seven", "lucide:Tv", null, [["p1", T + 10 * MIN, 1800, "The Show", null, "TV-14"]]]);
+    expect(packChannel(c, "lucide:Tv", FROM, resolvers.sub)).toEqual(["c7", "7", "Seven", "lucide:Tv", [["p1", T + 10 * MIN, 1800, "The Show", "TV-14"]]]);
   });
 
   test("a program shows its show title, else its own", () => {
     const c = channel("c1", [prog("a", 0, 30, { title: "Movie" }), prog("b", 30, 30, { title: "Ep", showTitle: "Show" })]);
-    expect(packChannel(c, "lucide:Radio", FROM, resolvers.sub)[5].map((p) => p[3])).toEqual(["Movie", "Show"]);
+    expect(packChannel(c, "lucide:Radio", FROM, resolvers.sub)[4].map((p) => p[3])).toEqual(["Movie", "Show"]);
   });
 
   test("coerces what a live guide can hand over", () => {
@@ -74,26 +74,26 @@ describe("packChannel", () => {
       { ...prog("frac", 10, 30), durationSeconds: 1799.6 },
       { ...prog("blank", 15, 30), guide: {} as GuideMeta },
     ]);
-    const packed = packChannel(c, "lucide:Radio", T - 120 * MIN, resolvers.sub)[5];
+    const packed = packChannel(c, "lucide:Radio", T - 120 * MIN, resolvers.sub)[4];
     expect(packed.map((p) => [p[0], p[2]])).toEqual([["neg", 0], ["nan", 0], ["frac", 1800], ["blank", 1800]]);
     expect(packed[3]![3]).toBe(""); // no title packs as ""
-    expect(packed[3]![5]).toBe("");
+    expect(packed[3]![4]).toBe("");
   });
 
   test("drops a program whose start does not parse", () => {
     const c = channel("c1", [{ ...prog("bad", 0, 30), startsAt: "soon" }, prog("ok", 30, 30)]);
-    expect(packChannel(c, "lucide:Radio", FROM, resolvers.sub)[5].map((p) => p[0])).toEqual(["ok"]);
+    expect(packChannel(c, "lucide:Radio", FROM, resolvers.sub)[4].map((p) => p[0])).toEqual(["ok"]);
   });
 
   test("leaves out programs that ended before the timeline starts", () => {
     const c = channel("c1", [prog("past", -90, 30), prog("justEnded", -60, 30), prog("live", -10, 60), prog("next", 50, 30)]);
     // The timeline starts at T - 30 min. "justEnded" ends exactly there, and `cellBox` needs a program to end after it.
-    expect(packChannel(c, "lucide:Radio", FROM, resolvers.sub)[5].map((p) => p[0])).toEqual(["live", "next"]);
+    expect(packChannel(c, "lucide:Radio", FROM, resolvers.sub)[4].map((p) => p[0])).toEqual(["live", "next"]);
   });
 
   test("a missing program list, name or number packs as empty", () => {
     const c = { ...channel("c1"), programs: undefined, name: undefined, number: undefined } as unknown as GuideGridChannel;
-    expect(packChannel(c, "lucide:Radio", FROM, resolvers.sub)).toEqual(["c1", "", "", "lucide:Radio", null, []]);
+    expect(packChannel(c, "lucide:Radio", FROM, resolvers.sub)).toEqual(["c1", "", "", "lucide:Radio", []]);
   });
 });
 
@@ -177,7 +177,7 @@ describe("LineupSync", () => {
     sync.accepted(1);
     expect(sync.update([old], NONE, resolvers, T - 29 * MIN)).toBeNull(); // a later start needs nothing new
     const u = parse(sync.update([old], NONE, resolvers, T - 60 * MIN)); // an earlier one brings "past" back into range
-    expect(u.add[0]![1][5].map((p) => p[0])).toEqual(["past", "now"]);
+    expect(u.add[0]![1][4].map((p) => p[0])).toEqual(["past", "now"]);
   });
 
   test("reset sends everything again", () => {

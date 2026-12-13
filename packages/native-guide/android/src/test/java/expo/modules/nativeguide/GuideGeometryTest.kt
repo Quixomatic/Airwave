@@ -14,11 +14,10 @@ import org.junit.Test
  * `scripts/gen-geometry-fixture.ts` from `features/guide/geometry.ts`), so the two renderers can't drift. Its shape:
  *
  *   { "cells":     [{ "in": { startMs, durationSeconds, originMs, ppm, laneW, gap }, "out": { left, width } | null, "kept": boolean }],
- *     "liveFills": [{ "in": { nowX, left, width }, "out": number }],
- *     "artBoxes":  [{ "in": { w, h, ratio, step }, "out": { w, h } }] }
+ *     "liveFills": [{ "in": { nowX, left, width }, "out": number }] }
  *
- * The TypeScript fixes the window (WINDOW_MIN) and the artwork cap (ART_MAX), so the fixture doesn't carry them and
- * the parity tests below pass the same constants. A missing fixture fails these tests rather than skipping them.
+ * The TypeScript fixes the window (WINDOW_MIN), so the fixture doesn't carry it and the parity tests below pass the same
+ * constant. A missing fixture fails these tests rather than skipping them.
  */
 class GuideGeometryTest {
   private val min = 60_000L
@@ -72,9 +71,9 @@ class GuideGeometryTest {
     assertEquals(10.0, GuideGeometry.cellBox(startMs, 14 * 60, 0.0, 180.0, 4.0, 720.0, 3.0)!!.width, 1e-9)
     assertFalse(GuideGeometry.isVisible(startMs, 14 * 60, 0.0, 180.0, 4.0, 720.0))
     val g = GuideGeo("""{"rowH": 84.5, "railW": 100, "laneW": 720, "ppm": 4, "originMs": 0, "windowMin": 180, "gap": 3}""")
-    assertNull(g.cellBox(GuideProgram("sliver", startMs, 14 * 60, "T", null, "")))
+    assertNull(g.cellBox(GuideProgram("sliver", startMs, 14 * 60, "T", "")))
     // A program with room to spare is kept and placed at the cells' gap.
-    val kept = g.cellBox(GuideProgram("kept", startMs, 20 * 60, "T", null, ""))!!
+    val kept = g.cellBox(GuideProgram("kept", startMs, 20 * 60, "T", ""))!!
     assertEquals(3.0, kept.left, 1e-9)
     assertEquals(10 * 4.0 - 3.0 - 3.0, kept.width, 1e-9)
     assertTrue(GuideGeometry.isVisible(startMs, 20 * 60, 0.0, 180.0, 4.0, 720.0))
@@ -123,19 +122,6 @@ class GuideGeometryTest {
     assertEquals(0.0, GuideGeometry.maxScroll(0, 88.0, 616.0), 0.0)
   }
 
-  @Test fun artBoxRoundsUpToTheStepAndCaps() {
-    assertEquals(listOf(512, 128), GuideGeometry.artBox(225.0, 55.0, 2.0, 1152, 1080).toList())
-    assertEquals("a box is never smaller than drawn", listOf(64, 64), GuideGeometry.artBox(1.0, 1.0, 1.0, 1152, 1080).toList())
-    assertEquals(listOf(1152, 1080), GuideGeometry.artBox(2000.0, 2000.0, 2.0, 1152, 1080).toList())
-    assertEquals(listOf(64, 64), GuideGeometry.artBox(0.0, 0.0, 2.0, 1152, 1080).toList())
-  }
-
-  @Test fun artUrlAppendsTheBoxToTheQuery() {
-    val box = intArrayOf(512, 128)
-    assertEquals("http://s/img/c1?path=%2Fa&w=512&h=128", GuideGeometry.artUrl("http://s/img/c1?path=%2Fa", box))
-    assertEquals("http://s/art.jpg?w=512&h=128", GuideGeometry.artUrl("http://s/art.jpg", box))
-  }
-
   @Test fun geoReadsTheSharedFieldsAndAnyOther() {
     val g = GuideGeo("""{"rowH": 84.5, "railW": 100, "laneW": 600, "ppm": 3.5, "originMs": 1000, "windowMin": 120, "gap": 3, "circle": 32}""")
     assertEquals(84.5, g.rowH, 0.0)
@@ -143,7 +129,7 @@ class GuideGeometryTest {
     assertEquals(120.0, g.windowMin, 0.0)
     assertEquals(32.0, g.dp("circle"), 0.0)
     assertEquals(0.0, g.dp("missing"), 0.0)
-    val p = GuideProgram("p", 1000 + 10 * min, 1800, "T", null, "")
+    val p = GuideProgram("p", 1000 + 10 * min, 1800, "T", "")
     val b = g.cellBox(p)!!
     assertEquals(10 * 3.5, b.left, 1e-9)
   }
@@ -154,9 +140,8 @@ class GuideGeometryTest {
     assertEquals(180.0, g.windowMin, 0.0)
   }
 
-  // Parity with the TypeScript. WINDOW_MIN and ART_MAX are geometry.ts's constants.
+  // Parity with the TypeScript. WINDOW_MIN is geometry.ts's constant.
   private val windowMin = 180.0
-  private val artMax = 1920
 
   private val fixture: JSONObject by lazy {
     val text = javaClass.classLoader?.getResource("geometry-fixture.json")?.readText()
@@ -192,18 +177,6 @@ class GuideGeometryTest {
       // The TypeScript takes now's lane position (nowX) directly; origin 0 and 1 dp per minute make this one's `nowMs` equal it.
       val got = GuideGeometry.liveFill(a.getDouble("nowX") * GuideGeometry.MIN_MS, 0.0, 1.0, a.getDouble("left"), a.getDouble("width"))
       near(cases.getJSONObject(i).getDouble("out"), got, "case $i")
-    }
-  }
-
-  @Test fun artBoxMatchesTypeScript() {
-    val cases = fixture.getJSONArray("artBoxes")
-    assertTrue(cases.length() > 0)
-    for (i in 0 until cases.length()) {
-      val a = cases.getJSONObject(i).getJSONObject("in")
-      val o = cases.getJSONObject(i).getJSONObject("out")
-      val box = GuideGeometry.artBox(a.getDouble("w"), a.getDouble("h"), a.getDouble("ratio"), artMax, artMax, a.getInt("step"))
-      assertEquals("case $i w", o.getInt("w"), box[0])
-      assertEquals("case $i h", o.getInt("h"), box[1])
     }
   }
 }

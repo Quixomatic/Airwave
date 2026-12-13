@@ -2,12 +2,11 @@ package expo.modules.nativeguide
 
 import android.graphics.Canvas
 
-/** What the view lends its painter: the unit conversion, text services and the image loader. */
+/** What the view lends its painter: the unit conversion and text services. */
 class PainterKit(
   /** Physical pixels per dp. */
   val density: Double,
   val text: GuideText,
-  val images: GuideImages,
 ) {
   /** dp -> px. */
   fun px(dp: Double): Float = (dp * density).toFloat()
@@ -20,15 +19,11 @@ class GuideFrame(
   /** The view's height. */
   val heightPx: Float,
   val rowHeightPx: Float,
-  /** `SystemClock.uptimeMillis()` at the start of the frame: the clock fades and animations run on. */
+  /** `SystemClock.uptimeMillis()` at the start of the frame. */
   val uptimeMs: Long,
   /** The current time (epoch ms), which a live cell's progress is drawn from. It is not part of [geo]: it moves every minute, the geometry does not. */
   val nowMs: Double,
-) {
-  /** A painter sets this when something it drew keeps changing (an image fading in): the view redraws on the next
-   *  vsync. It stays false for a still frame, so the view stops redrawing. */
-  var animating = false
-}
+)
 
 /**
  * One row's focus, derived from the view's props with the same rules as the React Native rows (AuroraGrid): no row
@@ -87,20 +82,13 @@ interface GuidePainter {
    */
   val epoch: Long get() = 0L
 
-  /**
-   * Whether what a row draws depends on what is already on the canvas beneath it (a blend such as multiply): such a row cannot be drawn into
-   * a layer of its own, where nothing is beneath it, and has to be drawn straight onto the window. False for a painter whose rows only paint
-   * over what is there (source-over), which is what lets the view keep each row in a texture.
-   */
-  val readsBackdrop: Boolean get() = false
-
   /** The `tokens` prop changed. Parse it and drop whatever was derived from the old one. */
   fun setTokens(json: String)
 
   /**
    * What `row` draws from the clock ([GuideFrame.nowMs]): a number that differs whenever the clock would make the row draw differently (the
    * time a live cell's progress fill is drawn at), and is 0 for a row that draws nothing from it, which then keeps its recording as the clock
-   * moves. (An image's fade runs on the frame's uptime and is the recordings' own business.)
+   * moves.
    *
    * It must be a function of `row`, `frame.geo` and `frame.nowMs` alone: [RowNodes] remembers it for a row until the geometry or the clock changes,
    * and does not ask again when the painter's tokens do.

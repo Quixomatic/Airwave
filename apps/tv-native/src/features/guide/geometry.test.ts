@@ -3,8 +3,6 @@ import { describe, expect, test } from "bun:test";
 
 import fixture from "../../../../../packages/native-guide/android/src/test/resources/geometry-fixture.json";
 import {
-  ART_MAX,
-  artBox,
   cellBox,
   isVisible,
   liveFill,
@@ -161,24 +159,6 @@ describe("liveProgramIndex", () => {
   });
 });
 
-describe("artBox", () => {
-  test("rounds the drawn pixel size up to a multiple of 64", () => {
-    expect(artBox(100, 40, 2)).toEqual({ w: 256, h: 128 });
-    expect(artBox(32, 32, 2)).toEqual({ w: 64, h: 64 });
-  });
-
-  test("is never smaller than what is drawn, and nearby sizes share a request", () => {
-    for (let w = 20; w < 700; w += 7.3) expect(artBox(w, 40, 2.625).w).toBeGreaterThanOrEqual(Math.ceil(w * 2.625));
-    expect(artBox(100.2, 40, 2)).toEqual(artBox(100.9, 40, 2));
-  });
-
-  test("caps the request and keeps a minimum of one step", () => {
-    expect(artBox(4000, 4000, 2)).toEqual({ w: ART_MAX, h: ART_MAX });
-    expect(artBox(0, 0.1, 2)).toEqual({ w: 64, h: 64 });
-    expect(artBox(40, 53, 2, 32)).toEqual({ w: 96, h: 128 });
-  });
-});
-
 // packages/native-guide's Kotlin tests read this same file. When geometry.ts changes, regenerate it with
 // `bun packages/native-guide/scripts/gen-geometry-fixture.ts`.
 describe("geometry fixture", () => {
@@ -206,9 +186,5 @@ describe("geometry fixture", () => {
 
   test("liveFill reproduces every case", () => {
     fixture.liveFills.forEach((c, i) => expect({ i, out: liveFill(c.in.nowX, c.in.left, c.in.width) }).toEqual({ i, out: c.out }));
-  });
-
-  test("artBox reproduces every case", () => {
-    fixture.artBoxes.forEach((c, i) => expect({ i, out: artBox(c.in.w, c.in.h, c.in.ratio, c.in.step) }).toEqual({ i, out: c.out }));
   });
 });
