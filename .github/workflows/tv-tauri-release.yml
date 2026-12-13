@@ -43,16 +43,17 @@ jobs:
           # macOS Apple Silicon — native build (render-attach = CAMetalLayer-as-wid). `updaterarch` is
           # the Tauri/darwin arch slug for latest.json (`darwin-aarch64` / `darwin-x86_64`); `target` is
           # empty → native aarch64.
-          - os: macos-14
+          - os: macos-15
             arch: arm64
             libmpv: macos-arm64
             updaterarch: aarch64
             target: ""
             supported: true
           # macOS Intel — CROSS-COMPILED on the same Apple-Silicon runner (`--target x86_64-apple-darwin`).
-          # macos-14 is always available + fast; the public macOS Intel (macos-13) runner queue is backed
-          # up. The arm64 host links the x86_64 libmpv → an Intel .app (we bundle, never run it here).
-          - os: macos-14
+          # macos-15 (Apple Silicon; macos-14 was retired) is always available + fast, so we keep Intel on
+          # it rather than a native Intel runner. The arm64 host links the x86_64 libmpv → an Intel .app
+          # (we bundle, never run it here). The minimum macOS is pinned in tauri.macos.conf.json.
+          - os: macos-15
             arch: x64
             libmpv: macos-x64
             updaterarch: x86_64
@@ -77,6 +78,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # A `release_tag` dispatch builds the dispatch ref's code and only ever adds to an EXISTING release —
+      # refuse if the release is missing (the attach action would create one) or the version isn't the tag's.
+      - name: Check release_tag (existing release, matching version)
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json tagName >/dev/null || { echo "::error::no existing release for $TAG"; exit 1; }
+          VER="$(node -p "require('./apps/tv-tauri/package.json').version")"
+          [ "v$VER" = "$TAG" ] || { echo "::error::apps/tv-tauri is $VER but release_tag is $TAG — dispatch from a ref at $TAG"; exit 1; }
 
       - name: Not yet supported (${{ matrix.os }})
         if: ${{ !matrix.supported }}

@@ -26,6 +26,15 @@ on:
         type: choice
         options: [stable, canary]
         default: stable
+      release_tag:
+        description: "Attach the built artifacts to this EXISTING release tag (e.g. v0.16.18). Builds the DISPATCH ref's code, so its version must match the tag. Blank = build + upload workflow artifacts only."
+        type: string
+        default: ""
+      release_os:
+        description: "With release_tag: which runners' artifacts to attach (the others still build but upload only workflow artifacts)."
+        type: choice
+        options: [all, macOS, Windows, Linux]
+        default: all
 
 concurrency:
   group: desktop-release-${{ github.ref }}
@@ -40,7 +49,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14 # Apple Silicon (electrobun v2)
+          - os: macos-15 # Apple Silicon (electrobun v2; macos-14 image was retired)
             arch: arm64
           # macOS Intel — NATIVE x64 on `macos-15-intel`, GitHub's STANDARD (free) Intel runner (replaces the
           # deprecated macos-13). Electrobun CANNOT cross-compile arch (its build always targets the host), so a
@@ -49,7 +58,7 @@ jobs:
           # ⚠️ ELECTROBUN VERSION SPLIT: v2 is Hutch-orchestrated and Hutch has NO Darwin x86_64 build, so
           # `electrobun build` aborts on Intel ("unsupported platform: Darwin x86_64"). 1.18.1 is the last line
           # with the classic `electrobun build` CLI that produces a native Intel .app, so THIS job pins 1.18.1
-          # (see the "Pin Electrobun 1.18.1" step) while every other matrix job (incl. macos-14 arm64) stays on
+          # (see the "Pin Electrobun 1.18.1" step) while every other matrix job (incl. macos-15 arm64) stays on
           # v2 (^2.0.1). The #485 headerpad fix only exists in Hutch betas that can't build Intel, so 1.18.1's x64
           # launcher still has zero headerpad — we fix it at sign time (scripts/fix-x64-headerpad.ts: free 16 bytes
           # before codesign). Result: a fully SIGNED + NOTARIZED Intel app that boots.
@@ -76,6 +85,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # A `release_tag` dispatch builds the dispatch ref's code and only ever adds to an EXISTING release —
+      # refuse if the release is missing (the attach action would create one) or the version isn't the tag's.
+      - name: Check release_tag (existing release, matching version)
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json tagName >/dev/null || { echo "::error::no existing release for $TAG"; exit 1; }
+          VER="$(node -p "require('./apps/desktop/package.json').version")"
+          [ "v$VER" = "$TAG" ] || { echo "::error::apps/desktop is $VER but release_tag is $TAG — dispatch from a ref at $TAG"; exit 1; }
 
       # GitHub's macOS runners are near-full — the electrobun build + `hdiutil` DMG creation runs out of disk
       # ("No space left on device"). Free the big, SAFE-to-remove hogs (iOS/tvOS/watchOS simulator runtimes ~7GB
@@ -132,10 +154,14 @@ jobs:
       - name: Determine build channel
         id: ch
         shell: bash
+        env:
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          # A release_tag dispatch derives the channel from the tag like a tag push does, so a repair never
+          # flips the existing release's prerelease flag.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -z "${{ inputs.release_tag }}" ]; then
             echo "channel=${{ github.event.inputs.channel }}" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.ref_name }}" == *"-canary"* ]]; then
+          elif [[ "$TAG" == *"-canary"* ]]; then
             echo "channel=canary" >> "$GITHUB_OUTPUT"
           else
             echo "channel=stable" >> "$GITHUB_OUTPUT"
@@ -305,12 +331,15 @@ jobs:
 
       # Compose the "Airwave Server" section ONCE (on the arm64 mac job) so it's appended a single time —
       # every matrix job attaches its own files, but only this one carries the body (others append empty).
+      # Attaching happens on a v* tag push, or on a `release_tag` dispatch for the runners `release_os` selects.
       - name: Compose server release notes
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.os == 'macos-14'
+        if: matrix.os == 'macos-15' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.release_tag != '' && (inputs.release_os == 'all' || inputs.release_os == runner.os)))
         id: notes
         shell: bash
+        env:
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${TAG#v}"
           {
             echo 'body<<NOTES'
             echo '## 🖥️ Airwave Server (desktop app)'
@@ -323,9 +352,10 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Attach to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.release_tag != '' && (inputs.release_os == 'all' || inputs.release_os == runner.os))
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: apps/desktop/artifacts/*
           draft: false
           prerelease: ${{ steps.ch.outputs.channel == 'canary' }}

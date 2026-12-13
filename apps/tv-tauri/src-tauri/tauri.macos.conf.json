@@ -17,6 +17,9 @@
     ]
   },
   "bundle": {
-    "targets": ["app", "dmg"]
+    "targets": ["app", "dmg"],
+    "macOS": {
+      "minimumSystemVersion": "10.13"
+    }
   }
 }

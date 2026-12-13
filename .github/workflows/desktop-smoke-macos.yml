@@ -1,6 +1,6 @@
 name: Desktop Smoke Test (macOS Apple Silicon)
 
-# Install-tests the arm64 desktop SERVER DMG on a REAL Apple Silicon runner (macos-14 = M1). Answers the two
+# Install-tests the arm64 desktop SERVER DMG on a REAL Apple Silicon runner (macos-15, Apple Silicon). Answers the two
 # questions we can't test on an Intel dev machine:
 #   1. Does Gatekeeper accept it? (the reporter's "the application cannot be installed") — via `spctl` assessment.
 #   2. Does embedded Postgres actually START on Apple Silicon? (Apple Silicon refuses to run unsigned executables,
@@ -28,7 +28,7 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: macos-14 # Apple Silicon (M1)
+    runs-on: macos-15 # Apple Silicon
     env:
       REPO: ${{ github.repository }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,7 +41,7 @@ jobs:
           mkdir -p dmg
           if [ -n "${{ github.event.inputs.run_id }}" ]; then
             echo "Downloading artifact from run ${{ github.event.inputs.run_id }}…"
-            gh run download "${{ github.event.inputs.run_id }}" -R "$REPO" -n airwave-desktop-macos-14-arm64 -D dmg
+            gh run download "${{ github.event.inputs.run_id }}" -R "$REPO" -n airwave-desktop-macos-15-arm64 -D dmg
           else
             TAG="${{ github.event.inputs.tag }}"
             [ -z "$TAG" ] && TAG="$(gh release view -R "$REPO" --json tagName -q .tagName)"
