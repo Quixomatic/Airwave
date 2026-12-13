@@ -183,9 +183,9 @@ export async function planPresetBuild(
 }
 
 /**
- * Creates/updates resolve media, so they need a movie/TV library; fail loudly instead of applying ops that
- * would each resolve to zero items and be skipped. Deletes are media-independent and never need one, so
- * callers apply a plan's deletes before calling this.
+ * Preflight a plan: creates/updates resolve media, so they need a movie/TV library; fail loudly instead of
+ * dispatching ops that would each resolve to zero items and be skipped. A deletes-only plan (plus unchanged
+ * channels) needs no library.
  */
 export async function assertPlanLibraries(prisma: PrismaClient, sourceId: string, plan: PresetPlan): Promise<void> {
   if (plan.create.length > 0 || plan.update.length > 0) await assertPresetLibraries(prisma, sourceId);

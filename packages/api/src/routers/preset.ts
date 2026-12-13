@@ -125,9 +125,8 @@ export const presetRouter = router({
     .mutation(async ({ ctx, input }) => {
       const sourceId = await resolveSourceId(ctx.prisma, input.sourceId);
       // Fail before dispatch: once the run starts, a library-less source would just skip every channel.
-      if (input.selection.channelKeys.some((k) => PRESET_CHANNELS_BY_KEY.has(k))) {
-        await assertPresetLibraries(ctx.prisma, sourceId).catch(toTRPC);
-      }
+      const preflight = await planPresetBuild(ctx.prisma, sourceId, { selection: input.selection });
+      await assertPlanLibraries(ctx.prisma, sourceId, preflight).catch(toTRPC);
       const runner = getPresetRunner();
 
       if (runner) {

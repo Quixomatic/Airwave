@@ -7,7 +7,6 @@ import { clearAiGenerated } from "../agent/tools";
 import { scanMusicDir } from "../bumper-music/library";
 import { getGlobalBumperConfig } from "../bumpers/bumper-config";
 import { generateLineup } from "../generator/generate";
-import { buildEachPresetSource } from "../generator/preset-source";
 import { syncMediaItems } from "../media/sync-media";
 import { syncRecentlyAdded } from "../media/sync-recent";
 import { syncConnector } from "../remote-access/connector";
@@ -363,11 +362,10 @@ export const JOB_DEFINITIONS: JobDefinition[] = [
     defaultCron: "0 0 0 1 1 *", // manual-only; never auto-fires
     manual: true,
     run: async (signal, ctx) => {
-      await buildEachPresetSource(
-        await enabledSources(),
-        (sourceId) => generateLineup(prisma, sourceId, { scope: "all", onProgress: ctx.progress }),
-        () => throwIfAborted(signal),
-      );
+      for (const source of await enabledSources()) {
+        throwIfAborted(signal);
+        await generateLineup(prisma, source.id, { scope: "all", onProgress: ctx.progress });
+      }
     },
   },
   {

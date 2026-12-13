@@ -1,7 +1,6 @@
 import type { Prisma, PrismaClient } from "@airwave/db";
 
 import type { PresetChannelOp, PresetSelection } from "./plan";
-import { NoPresetLibrariesError } from "./preset-source";
 
 // ── Job-mode cancellation registry ────────────────────────────────────────
 // Job builds run in-process (fire-and-forget), so Stop can't go through the WDK. We keep an in-memory
@@ -135,16 +134,4 @@ export async function finishPresetRun(
   } catch (err) {
     console.warn("[preset-run] run finish failed:", err);
   }
-}
-
-/**
- * Close a run whose preparation hit a deterministic source precondition (no movie/TV library) as `failed`.
- * Returns true only once the `failed` status is persisted, so the caller can make the failure terminal; the
- * write is NOT best-effort here — if it throws, the error propagates and the caller's step retries. Any other
- * error is left alone (returns false) for the caller's normal retry path.
- */
-export async function failRunOnPrecondition(prisma: PrismaClient, runId: string, err: unknown): Promise<boolean> {
-  if (!(err instanceof NoPresetLibrariesError)) return false;
-  await prisma.presetRun.update({ where: { id: runId }, data: { status: "failed", finishedAt: new Date() } });
-  return true;
 }

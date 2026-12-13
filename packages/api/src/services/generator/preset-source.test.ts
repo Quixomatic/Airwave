@@ -4,12 +4,8 @@ import type { PrismaClient } from "@airwave/db";
 
 import { ApiError } from "../errors";
 import { assertPlanLibraries, planPresetBuild } from "./plan";
-import { failRunOnPrecondition } from "./preset-run";
-import { assertPresetLibraries, buildEachPresetSource, defaultPresetSourceId, NoPresetLibrariesError } from "./preset-source";
-
-process.env.SKIP_ENV_VALIDATION = "1";
-
-const { generateLineup } = await import("./generate");
+import { hashPresetChannel, PRESET_CHANNELS_BY_KEY } from "./presets";
+import { assertPresetLibraries, defaultPresetSourceId, NoPresetLibrariesError } from "./preset-source";
 
 type Source = { id: string; enabled: boolean; isDefault: boolean; createdAt: Date };
 type Library = { mediaSourceId: string; type: string; enabled: boolean };
@@ -20,16 +16,10 @@ function makePrisma(opts: { sources?: Source[]; libraries?: Library[]; channels?
   const sources = opts.sources ?? [];
   const libraries = opts.libraries ?? [];
   const channels = opts.channels ?? [];
-  const deleted: string[] = [];
   return {
-    deleted,
-    channelPackage: {
-      upsert: ({ where }: { where: { key: string } }) => Promise.resolve({ id: `pkg-${where.key}` }),
-      deleteMany: () => Promise.resolve({ count: 0 }),
-    },
     mediaSource: {
       findUnique: ({ where }: { where: { id: string } }) =>
-        Promise.resolve({ id: where.id, baseUrl: "http://plex.invalid", token: "plain-token" }),
+        Promise.resolve(where.id === "missing" ? null : { baseUrl: "http://plex.invalid" }),
       findFirst: ({ where, orderBy }: { where: { enabled?: boolean }; orderBy?: Record<string, "asc" | "desc">[] }) => {
         let rows = sources.filter((s) => where.enabled === undefined || s.enabled === where.enabled);
         for (const o of [...(orderBy ?? [])].reverse()) {
@@ -58,12 +48,8 @@ function makePrisma(opts: { sources?: Source[]; libraries?: Library[]; channels?
             .filter((c) => !where || ((where.generated === undefined || c.generated === where.generated) && (where.mediaSourceId === undefined || c.mediaSourceId === where.mediaSourceId)))
             .map((c) => ({ ...c, package: null })),
         ),
-      delete: ({ where }: { where: { id: string } }) => {
-        deleted.push(where.id);
-        return Promise.resolve({});
-      },
     },
-  } as unknown as PrismaClient & { deleted: string[] };
+  } as unknown as PrismaClient;
 }
 
 const day = (n: number) => new Date(2026, 0, n);
@@ -110,6 +96,13 @@ describe("assertPresetLibraries", () => {
     expect((err as ApiError).message).toContain("no enabled movie or TV libraries");
   });
 
+  test("a missing or unconnected source is a 404, not the library message", async () => {
+    const err = await assertPresetLibraries(makePrisma({}), "missing").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(404);
+    expect((err as ApiError).message).toContain("not found or not connected");
+  });
+
   test("passes when at least one movie or TV library is enabled", async () => {
     const prisma = makePrisma({ libraries: [{ mediaSourceId: "s1", type: "show", enabled: true }] });
     await expect(assertPresetLibraries(prisma, "s1")).resolves.toBeUndefined();
@@ -150,96 +143,17 @@ describe("planPresetBuild", () => {
     expect(plan.create).toHaveLength(0);
     await expect(assertPlanLibraries(prisma, "s1", plan)).resolves.toBeUndefined();
   });
-});
 
-describe("generateLineup", () => {
-  test("a resumed run on a library-less source finishes its pending deletes before failing", async () => {
-    // Interrupted mid-run: "shuffle" was turned off (still to delete), "series-central" is on and stale (update).
+  test("keeping an unchanged channel while deleting another needs no library", async () => {
     const prisma = makePrisma({
       channels: [
-        { id: "c-shuffle", name: "The Shuffle", number: 19, callsign: "SHFFL", mediaSourceId: "s1", generated: true, presetKey: "shuffle", presetRev: "x" },
-        { id: "c-series", name: "Series Central", number: 8, callsign: "SRSCT", mediaSourceId: "s1", generated: true, presetKey: "series-central", presetRev: "stale" },
+        { id: "c1", name: "The Shuffle", number: 19, callsign: "SHFFL", mediaSourceId: "s1", generated: true, presetKey: "shuffle", presetRev: "x" },
+        { id: "c2", name: "Series Central", number: 8, callsign: "SRSCT", mediaSourceId: "s1", generated: true, presetKey: "series-central", presetRev: hashPresetChannel(PRESET_CHANNELS_BY_KEY.get("series-central")!.channel) },
       ],
     });
-    const err = await generateLineup(prisma, "s1", { selection: { channelKeys: ["series-central"] } }).catch((e: unknown) => e);
-    expect(prisma.deleted).toEqual(["c-shuffle"]);
-    expect(err).toBeInstanceOf(NoPresetLibrariesError);
-  });
-});
-
-describe("buildEachPresetSource", () => {
-  const sources = [
-    { id: "music", name: "Music Server" },
-    { id: "plex", name: "Main Plex" },
-  ];
-
-  test("a library-less source is skipped and later sources still build", async () => {
-    const built: string[] = [];
-    const r = await buildEachPresetSource(sources, async (id) => {
-      if (id === "music") throw new NoPresetLibrariesError();
-      built.push(id);
-    });
-    expect(built).toEqual(["plex"]);
-    expect(r.skipped).toEqual(["Music Server"]);
-  });
-
-  test("fails when every source was skipped", async () => {
-    const err = await buildEachPresetSource(sources, async () => {
-      throw new NoPresetLibrariesError();
-    }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ApiError);
-    expect((err as ApiError).message).toContain("Music Server, Main Plex");
-  });
-
-  test("any other error still aborts the loop", async () => {
-    const built: string[] = [];
-    const err = await buildEachPresetSource(sources, async (id) => {
-      if (id === "music") throw new Error("Plex down");
-      built.push(id);
-    }).catch((e: unknown) => e);
-    expect((err as Error).message).toBe("Plex down");
-    expect(built).toEqual([]);
-  });
-
-  test("runs the abort check before each source", async () => {
-    let checks = 0;
-    await buildEachPresetSource(sources, async () => {}, () => checks++);
-    expect(checks).toBe(2);
-  });
-});
-
-describe("failRunOnPrecondition", () => {
-  const makeRunPrisma = () => {
-    const updates: { id: string; status: string }[] = [];
-    const prisma = {
-      presetRun: {
-        update: ({ where, data }: { where: { id: string }; data: { status: string } }) => {
-          updates.push({ id: where.id, status: data.status });
-          return Promise.resolve({});
-        },
-      },
-    } as unknown as PrismaClient;
-    return { prisma, updates };
-  };
-
-  test("closes the run as failed on the no-library precondition", async () => {
-    const { prisma, updates } = makeRunPrisma();
-    expect(await failRunOnPrecondition(prisma, "run1", new NoPresetLibrariesError())).toBe(true);
-    expect(updates).toEqual([{ id: "run1", status: "failed" }]);
-  });
-
-  test("propagates a failed status write so the step retries instead of going terminal", async () => {
-    const prisma = {
-      presetRun: { update: () => Promise.reject(new Error("db blip")) },
-    } as unknown as PrismaClient;
-    const err = await failRunOnPrecondition(prisma, "run1", new NoPresetLibrariesError()).catch((e: unknown) => e);
-    expect((err as Error).message).toBe("db blip");
-  });
-
-  test("leaves other errors to the retry path", async () => {
-    const { prisma, updates } = makeRunPrisma();
-    expect(await failRunOnPrecondition(prisma, "run1", new Error("db blip"))).toBe(false);
-    expect(await failRunOnPrecondition(prisma, "run1", new ApiError(412, "other"))).toBe(false);
-    expect(updates).toEqual([]);
+    const plan = await planPresetBuild(prisma, "s1", { selection: { channelKeys: ["series-central"] } });
+    expect(plan.delete.map((op) => op.channelId)).toEqual(["c1"]);
+    expect(plan.unchanged.map((op) => op.channelId)).toEqual(["c2"]);
+    await expect(assertPlanLibraries(prisma, "s1", plan)).resolves.toBeUndefined();
   });
 });

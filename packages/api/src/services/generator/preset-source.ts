@@ -1,6 +1,6 @@
 import type { PrismaClient } from "@airwave/db";
 
-import { ApiError } from "../errors";
+import { ApiError, notFound } from "../errors";
 
 /** Library types the preset catalog draws from (`MediaType` in presets.ts). */
 const PRESET_LIBRARY_TYPES = ["movie", "show"];
@@ -32,39 +32,15 @@ export class NoPresetLibrariesError extends ApiError {
 }
 
 /**
- * Throw a 412 when the source has no enabled movie or TV library. Without one every preset resolves to
- * zero items, so preview shows 0 everywhere and the build skips every channel — fail loudly instead.
+ * Preflight for the user-facing preset entry points (preview / plan / build): a 404 when the source is missing
+ * or not connected, else a 412 when it has no enabled movie or TV library. Without a library every preset
+ * resolves to zero items, so preview shows 0 everywhere and the build skips every channel — fail loudly first.
  */
 export async function assertPresetLibraries(prisma: PrismaClient, sourceId: string): Promise<void> {
+  const source = await prisma.mediaSource.findUnique({ where: { id: sourceId }, select: { baseUrl: true } });
+  if (!source?.baseUrl) throw notFound(`Media source "${sourceId}" not found or not connected.`);
   const count = await prisma.mediaLibrary.count({
     where: { mediaSourceId: sourceId, enabled: true, type: { in: PRESET_LIBRARY_TYPES } },
   });
   if (count === 0) throw new NoPresetLibrariesError();
-}
-
-/**
- * Run a preset build for each source, skipping (with a warning) any source that has no movie/TV library so
- * later sources still build. Any other error still aborts the loop. Throws only when EVERY source was skipped,
- * so a run that built nothing doesn't report success.
- */
-export async function buildEachPresetSource(
-  sources: { id: string; name: string }[],
-  build: (sourceId: string) => Promise<unknown>,
-  beforeEach?: () => void,
-): Promise<{ skipped: string[] }> {
-  const skipped: string[] = [];
-  for (const source of sources) {
-    beforeEach?.();
-    try {
-      await build(source.id);
-    } catch (err) {
-      if (!(err instanceof NoPresetLibrariesError)) throw err;
-      console.warn(`[generator] skipped source "${source.name}": no enabled movie or TV libraries`);
-      skipped.push(source.name);
-    }
-  }
-  if (sources.length > 0 && skipped.length === sources.length) {
-    throw new ApiError(412, `No source has an enabled movie or TV library (${skipped.join(", ")}). Rescan or enable libraries under Sources.`);
-  }
-  return { skipped };
 }

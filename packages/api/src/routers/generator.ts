@@ -2,7 +2,6 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { adminProcedure, router } from "../index";
-import { toTRPC } from "../lib/to-trpc";
 import { generateLineup } from "../services/generator/generate";
 import { defaultPresetSourceId } from "../services/generator/preset-source";
 
@@ -20,6 +19,6 @@ export const generatorRouter = router({
     .mutation(async ({ ctx, input }) => {
       const sourceId = await defaultPresetSourceId(ctx.prisma);
       if (!sourceId) throw new TRPCError({ code: "NOT_FOUND", message: "No connected source." });
-      return generateLineup(ctx.prisma, sourceId, { scope: { packageKey: input.packageKey } }).catch(toTRPC);
+      return generateLineup(ctx.prisma, sourceId, { scope: { packageKey: input.packageKey } });
     }),
 });
