@@ -6,7 +6,7 @@
  * makes every LAN client stream as "remote". Pure and dependency-free so the admin web can import it.
  */
 export function lanHostWarning(rawHost: string): string | null {
-  const host = rawHost.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  const host = canonicalHost(rawHost);
   if (!host) return null;
 
   if (host === "localhost" || host === "::1" || /^127\./.test(host)) {
@@ -31,4 +31,15 @@ export function lanHostWarning(rawHost: string): string | null {
   }
 
   return null;
+}
+
+/** Lowercased host without brackets; IPv6 literals are canonicalized (`0:0:0:0:0:0:0:1` → `::1`). */
+function canonicalHost(rawHost: string): string {
+  const host = rawHost.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  if (!host.includes(":")) return host;
+  try {
+    return new URL(`http://[${host}]`).hostname.replace(/^\[|\]$/g, "");
+  } catch {
+    return host;
+  }
 }

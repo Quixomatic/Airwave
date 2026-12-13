@@ -67,8 +67,14 @@ export const plexRouter = router({
       const existing = await ctx.prisma.mediaSource.findFirst({
         where: { machineIdentifier: input.machineIdentifier },
       });
+      // Re-saving a connected server (Change connection) updates it in place: keep its label, and keep
+      // its Web App URL override unless a new one was entered.
+      const { name: _name, webAppUrl, ...connection } = data;
       const source = existing
-        ? await ctx.prisma.mediaSource.update({ where: { id: existing.id }, data: { ...data, name: existing.name } })
+        ? await ctx.prisma.mediaSource.update({
+            where: { id: existing.id },
+            data: input.webAppUrl ? { ...connection, webAppUrl } : connection,
+          })
         : await ctx.prisma.mediaSource.create({ data });
       await syncLibraries(ctx.prisma, source);
       // Auto-start a full metadata sync in the background so a freshly connected source flows

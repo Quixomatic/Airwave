@@ -20,6 +20,9 @@ import { trpcClient } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/sources/new")({
   staticData: { breadcrumb: "New source" },
+  validateSearch: (search: Record<string, unknown>): { machineId?: string } => ({
+    machineId: typeof search.machineId === "string" ? search.machineId : undefined,
+  }),
   component: NewSource,
 });
 
@@ -28,6 +31,7 @@ type PlexAuth = { clientId: string; token: string; email: string };
 
 function NewSource() {
   const navigate = useNavigate();
+  const { machineId: changingMachineId } = Route.useSearch();
   const [connecting, setConnecting] = useState(false);
   const [auth, setAuth] = useState<PlexAuth | null>(null);
   const [servers, setServers] = useState<PlexServer[]>([]);
@@ -55,7 +59,8 @@ function NewSource() {
   const loadServers = async (clientId: string, token: string) => {
     const list = await trpcClient.plex.listServers.query({ clientId, token });
     setServers(list);
-    if (list[0]) selectServer(list[0]);
+    const initial = list.find((s) => s.clientIdentifier === changingMachineId) ?? list[0];
+    if (initial) selectServer(initial);
   };
 
   const signInWithPlex = async () => {

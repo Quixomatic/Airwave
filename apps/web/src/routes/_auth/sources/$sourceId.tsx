@@ -205,7 +205,7 @@ function SourceDetail() {
             <p className="text-muted-foreground text-xs">
               {source.data.baseUrl} · {source.data.machineIdentifier}
             </p>
-            <Button variant="outline" size="sm" render={<Link to="/sources/new" />}>
+            <Button variant="outline" size="sm" render={<Link to="/sources/new" search={{ machineId: source.data.machineIdentifier ?? undefined }} />}>
               Change connection
             </Button>
           </div>

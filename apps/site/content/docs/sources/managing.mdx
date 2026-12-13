@@ -14,7 +14,7 @@ Once a source is connected, everything you do to it lives on the source detail p
 | Action | Call | Effect |
 |---|---|---|
 | **Rename** | `sources.updateLabel` | Changes the source's display **label** only. It does not touch the connection — `baseUrl` and `machineIdentifier` are shown read-only beneath the field. |
-| **Change connection** | `plex.saveConnection` | Re-runs the [connect flow](/docs/sources/connecting). Saving the same server (matched by `machineIdentifier`) updates this source's `baseUrl`, token, and remote/relay URLs in place, keeping its label, channels, and schedules. The page warns when `baseUrl` looks unreachable from TVs (see [Plex in Docker](/docs/sources/connecting#plex-in-docker)). |
+| **Change connection** | `plex.saveConnection` | Re-runs the [connect flow](/docs/sources/connecting). Saving the same server (matched by `machineIdentifier`) updates this source's `baseUrl`, token, and remote/relay URLs in place, keeping its label, Web App URL override (unless you enter a new one), channels, and schedules. Opening it from a source preselects that source's server. The page warns when `baseUrl` looks unreachable from TVs (see [Plex in Docker](/docs/sources/connecting#plex-in-docker)). |
 | **Toggle a library** | `sources.setLibraryEnabled` | Enables/disables which sections feed channels. See [Libraries](/docs/sources/libraries). |
 | **Rescan** | `sources.rescan` | Re-reads the library *list* (added/removed sections), preserving enable/disable choices. |
 | **Sync metadata** | `jobs.run` (`metadata-sync`) | Full refresh of the item cache, with live progress. See [Metadata sync](/docs/sources/metadata-sync). |
