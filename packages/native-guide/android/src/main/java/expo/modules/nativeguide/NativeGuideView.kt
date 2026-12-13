@@ -81,6 +81,8 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
     isFocusable = false
     isFocusableInTouchMode = false
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    // The view never takes focus, so TalkBack would not read the focused row as the D-pad moves it: a polite live region announces each new description.
+    accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
   }
 
   // Prop setters (NativeGuideModule).
@@ -340,7 +342,8 @@ class NativeGuideView(context: Context, appContext: AppContext) : ExpoView(conte
   /** The rows are one opaque view to TalkBack, so it at least reads the focused row (the header stays the main source). */
   private fun updateDescription() {
     val row = LineupStores.rows(lineupId, lineupVersion).getOrNull(focusRow)
-    contentDescription = row?.let { RowState.of(focusRow, focusRow, focusProgramId, zone, miniFocused).description(it) }
+    val next = row?.let { RowState.of(focusRow, focusRow, focusProgramId, zone, miniFocused).description(it) }
+    if (next != contentDescription?.toString()) contentDescription = next
   }
 
   private companion object {
