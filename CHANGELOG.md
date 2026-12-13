@@ -2,6 +2,35 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.16] - 2026-12-13
+
+Sources: catch Plex addresses your TVs can't reach, and change a source's connection safely (fixes #87).
+
+### Added
+- **Docker-internal host warning.** Add Source and the source page show an amber warning when the Plex host looks
+  unreachable from TVs on the LAN: the Docker range `172.16.0.0/12`, loopback (including IPv6 forms), `*.internal`
+  names, and bare container names like `plex` (`packages/api/src/services/plex/lan-host.ts`). Add Source now notes the
+  host must be reachable from your TVs, not just from the Airwave server. TVs that can't reach the saved address fall
+  back to Plex's remote/relay connection, which is why "all connections are remote" on Docker installs.
+- **Change connection** on the source page. It opens the connection form prefilled with the source's current address
+  and SSL setting and preselects its own server. Saving updates the source in place, keeping its label, Web App URL
+  (unless you enter a new one), owner, enabled and default flags.
+
+### Changed
+- **Connections are checked before they're saved** (`services/plex/save-connection.ts`). The address must answer
+  `/identity` as the selected Plex server before anything is stored, so a wrong or unreachable address no longer
+  replaces a working one. Failures are plain messages instead of a 500; HTTPS on a raw LAN IP explains that Plex's
+  certificate only covers `*.plex.direct` and to use that address or turn SSL off.
+- **Switching an HTTPS source to HTTP needs confirmation.** The UI asks first (the Plex token would travel
+  unencrypted), and the API refuses a downgrade without consent. This applies to Change connection and to re-adding an
+  HTTPS server through Add Source. The write only applies if the stored address is still the one that was checked.
+- Re-saving a source no longer resets its custom label to the Plex server name.
+
+### Docs
+- "Plex in Docker" section in `sources/connecting.mdx`, a gotcha in `self-hosting/docker.mdx`, and notes in
+  `connections.mdx`, `managing.mdx` and `docs/sources.md`: the saved address must be reachable from the TVs; add the
+  Docker subnet to Plex's LAN Networks; TVs probe the default source.
+
 ## [0.16.15] - 2026-12-13
 
 Android TV: an opt-in native renderer for the guide's channel rows (takes over #75, by @cashcon57). Classic stays the default.
