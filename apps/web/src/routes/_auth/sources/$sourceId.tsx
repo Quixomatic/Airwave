@@ -11,8 +11,9 @@ import { Input } from "@airwave/ui/components/input";
 import { Label } from "@airwave/ui/components/label";
 import { Switch } from "@airwave/ui/components/switch";
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Loader2, RefreshCw } from "lucide-react";
+import { lanHostWarning } from "@airwave/api/services/plex/lan-host";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -148,6 +149,7 @@ function SourceDetail() {
   }
 
   const src = source.data;
+  const hostWarning = src.baseUrl ? lanHostWarning(hostOf(src.baseUrl)) : null;
   // `syncing` (from the live metadata-sync job) covers a re-sync of an already-synced source too, since its
   // persisted syncStatus stays "synced" during routine refreshes.
   const isSyncing = syncing || src.syncing;
@@ -199,9 +201,23 @@ function SourceDetail() {
               </Button>
             </div>
           </div>
-          <p className="text-muted-foreground text-xs">
-            {source.data.baseUrl} · {source.data.machineIdentifier}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-muted-foreground text-xs">
+              {source.data.baseUrl} · {source.data.machineIdentifier}
+            </p>
+            <Button variant="outline" size="sm" render={<Link to="/sources/new" search={{ sourceId }} />}>
+              Change connection
+            </Button>
+          </div>
+          {hostWarning && (
+            <p className="flex items-start gap-1.5 text-xs text-amber-600">
+              <TriangleAlert className="mt-px size-3.5 shrink-0" />
+              <span>
+                {hostWarning} Use <strong>Change connection</strong> to re-add this server with a
+                LAN-reachable address — channels and settings are kept.
+              </span>
+            </p>
+          )}
         </FramePanel>
       </Frame>
 
@@ -279,6 +295,14 @@ function SourceDetail() {
       </Frame>
     </div>
   );
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
 }
 
 function SyncProgress({

@@ -155,6 +155,15 @@ These are the real snags from deploying on TrueNAS SCALE and plain-HTTP LANs:
   automatically issued `SameSite=Lax` (not `None;Secure`) — derived from the `BETTER_AUTH_URL` scheme —
   because admin and server share a host. So LAN-IP-over-HTTP login works without any extra config. (An
   HTTPS server keeps `SameSite=None;Secure`.)
+- **Every TV shows as "remote" (Plex in Docker).** TVs stream straight from your source's Plex
+  address and fall back to Plex's remote/relay connection when they can't reach it. If Plex runs on a
+  Docker bridge network, the address Airwave pre-fills (or one you typed, like a container name or a
+  `172.x` Docker IP) is reachable from the Airwave container but not from your TVs, so every session
+  streams as **Remote**. Fix it in **Sources → your source → Change connection**: re-add the same
+  server with the **host machine's LAN IP** and Plex's published port (your channels are kept), then
+  relaunch the TV apps. Separately, add your Docker subnet (e.g. `172.16.0.0/12`) to Plex's
+  **Settings → Network → LAN Networks** so Plex treats Airwave's own requests as local. See
+  [Connecting a source](/docs/sources/connecting#plex-in-docker).
 - **The `tvweb` service stays dormant by default.** It's gated behind `profiles: ["tvweb"]`, so
   `docker compose up` won't start it unless you set `COMPOSE_PROFILES=tvweb`. That's intentional — see
   [Roles](/docs/self-hosting/roles).

@@ -2,11 +2,12 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { adminProcedure, router } from "../index";
+import { ApiError } from "../services/errors";
 import { runJob } from "../services/jobs/scheduler";
 import * as plex from "../services/plex/client";
 import { importPlexUsers } from "../services/plex/import-users";
+import { describeConnectError, saveConnection } from "../services/plex/save-connection";
 import { syncLibraries } from "../services/plex/sync-libraries";
-import { encryptToken } from "../services/plex/token";
 
 export const plexRouter = router({
   /** Begin "Sign in with Plex": create a pin + the hosted auth URL. */
@@ -41,36 +42,23 @@ export const plexRouter = router({
         machineIdentifier: z.string(),
         baseUrl: z.string().url(),
         webAppUrl: z.string().url().optional(),
+        sourceId: z.string().optional(),
+        allowInsecure: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      // Capture the server's current off-network connection URIs (remote/relay) so a TV app
-      // away from home can fall back to them. Best-effort — the hourly plex-connection-refresh
-      // job keeps them current (and handles dynamic-WAN-IP drift), so a hiccup here is fine.
-      const conns = await plex
-        .resolveConnectionUrls(input.clientId, input.token, input.machineIdentifier)
-        .catch(() => null);
-      const data = {
-        type: "PLEX" as const,
-        name: input.name,
-        baseUrl: input.baseUrl,
-        remoteUrl: conns?.remoteUrl ?? null,
-        relayUrl: conns?.relayUrl ?? null,
-        machineIdentifier: input.machineIdentifier,
-        token: encryptToken(input.token), // encrypted at rest — decrypt via services/plex/token
-        clientIdentifier: input.clientId,
-        webAppUrl: input.webAppUrl ?? null,
-        ownerUserId: ctx.session.user.id,
-        enabled: true,
-        isDefault: true,
-      };
-      const existing = await ctx.prisma.mediaSource.findFirst({
-        where: { machineIdentifier: input.machineIdentifier },
+      const source = await saveConnection(ctx.prisma, input, ctx.session.user.id).catch((err: unknown) => {
+        if (err instanceof ApiError) {
+          throw new TRPCError({ code: err.status === 404 ? "NOT_FOUND" : "BAD_REQUEST", message: err.message });
+        }
+        throw err;
       });
-      const source = existing
-        ? await ctx.prisma.mediaSource.update({ where: { id: existing.id }, data })
-        : await ctx.prisma.mediaSource.create({ data });
-      await syncLibraries(ctx.prisma, source);
+      await syncLibraries(ctx.prisma, source).catch((err: unknown) => {
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: `Saved the connection, but syncing its libraries failed. ${describeConnectError(err, source.baseUrl ?? input.baseUrl)}`,
+        });
+      });
       // Auto-start a full metadata sync in the background so a freshly connected source flows
       // never → syncing → synced on its own (the source page + onboarding checklist show the spinner
       // live). Fire-and-forget: runJob no-ops if the sync is already running, and it syncs every
