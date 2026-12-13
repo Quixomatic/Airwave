@@ -121,4 +121,5 @@ apps/desktop/pg-launcher/
 # Local-only tooling — not committed. Keep the project's own version-bump skill tracked.
 .claude/skills/*
 !.claude/skills/version-bump/
+!.claude/skills/session-summary/
 skills-lock.json
