@@ -2,6 +2,21 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.18] - 2026-12-13
+
+Dev tooling: run the dev stack in mprocs panes instead of turbo's TUI.
+
+### Added
+- **`pnpm dev:panes`** opens every dev process in its own mprocs pane (`mprocs.yaml`). The server, web and tv-web
+  start (the same three as `pnpm dev:core`); site, tv-native, tv-tauri, the workflow UI and db studio wait to be
+  started (`s`). Each pane restarts on its own (`r`), stops (`x`), and `q` ends all.
+- **`pnpm dev:panes:all`** starts everything `pnpm dev` does, in panes (`mprocs.all.yaml`).
+- Each pane runs its task through turbo, like `pnpm dev`, so turbo's strict env filtering still applies: a
+  `DATABASE_URL` or `SKIP_ENV_VALIDATION` left in the terminal never reaches the app.
+- `mprocs` is a root devDependency. Both commands are Windows-only for now (procs launch via `cmd.exe`, since mprocs
+  0.9.6 doesn't start `shell:` procs there). Don't run them next to `pnpm dev` / `pnpm dev:core`: they use the same
+  ports. `pnpm dev` is unchanged. Documented in the README's script table.
+
 ## [0.16.17] - 2026-12-13
 
 `pnpm dev` clears stale server build output before rebuilding workflow handlers again, on every OS.
