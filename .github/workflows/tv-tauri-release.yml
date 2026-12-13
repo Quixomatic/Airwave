@@ -43,16 +43,17 @@ jobs:
           # macOS Apple Silicon — native build (render-attach = CAMetalLayer-as-wid). `updaterarch` is
           # the Tauri/darwin arch slug for latest.json (`darwin-aarch64` / `darwin-x86_64`); `target` is
           # empty → native aarch64.
-          - os: macos-14
+          - os: macos-15
             arch: arm64
             libmpv: macos-arm64
             updaterarch: aarch64
             target: ""
             supported: true
           # macOS Intel — CROSS-COMPILED on the same Apple-Silicon runner (`--target x86_64-apple-darwin`).
-          # macos-14 is always available + fast; the public macOS Intel (macos-13) runner queue is backed
-          # up. The arm64 host links the x86_64 libmpv → an Intel .app (we bundle, never run it here).
-          - os: macos-14
+          # macos-15 (Apple Silicon; macos-14 was retired) is always available + fast, so we keep Intel on
+          # it rather than a native Intel runner. The arm64 host links the x86_64 libmpv → an Intel .app
+          # (we bundle, never run it here). The minimum macOS is pinned in tauri.macos.conf.json.
+          - os: macos-15
             arch: x64
             libmpv: macos-x64
             updaterarch: x86_64
