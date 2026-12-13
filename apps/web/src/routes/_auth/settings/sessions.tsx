@@ -1,6 +1,15 @@
 import type { AppRouter } from "@airwave/api/routers/index";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@airwave/ui/components/alert-dialog";
 import { Badge } from "@airwave/ui/components/badge";
 import { Button } from "@airwave/ui/components/button";
+import { Textarea } from "@airwave/ui/components/textarea";
 import {
   Frame,
   FrameDescription,
@@ -12,14 +21,13 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
 import { Check, Circle, Copy, History, Loader, Monitor, Pause, Play, Radio, Tv, User } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
 import { SwitchField } from "@/components/switch-field";
 import { deviceBrand } from "@/lib/device-brand";
 import { channelImg } from "@/lib/img";
-import { serverUrl } from "@/lib/runtime-env";
 import { queryClient, trpc } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/settings/sessions")({
@@ -373,45 +381,103 @@ function LogRow({ l }: { l: RecentLog }) {
 
 const PROBLEM_OUTCOMES = new Set(["stalled", "error", "not_decoding"]);
 
-/** The server's own version, from the public identity endpoint — stamped into the GitHub report. */
-async function fetchServerVersion(): Promise<string | null> {
+/** Write text to the clipboard. Uses the Clipboard API where the page is a secure context (HTTPS or
+ *  localhost); on a plain-HTTP LAN address it isn't exposed, so fall back to selecting `fallback` (the visible
+ *  report textarea) and `execCommand("copy")`. Must run inside a click handler. Returns whether it copied. */
+async function writeClipboard(text: string, fallback?: HTMLTextAreaElement | null): Promise<boolean> {
+  if (window.isSecureContext && navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through — e.g. the click's user activation expired while the report loaded.
+    }
+  }
+  if (!fallback) return false;
+  fallback.focus();
+  fallback.select();
   try {
-    const res = await fetch(`${serverUrl().replace(/\/$/, "")}/api/identity`);
-    if (!res.ok) return null;
-    const body = (await res.json()) as { version?: unknown };
-    return typeof body.version === "string" ? body.version : null;
+    return document.execCommand("copy");
   } catch {
-    return null;
+    return false;
   }
 }
 
-/** Copies one play-log row as a paste-ready Markdown block for a GitHub issue. */
+/** Copies one play-log row as a paste-ready Markdown block for a GitHub issue. The report is fetched on
+ *  click and copied straight away when the browser allows it; otherwise (plain-HTTP LAN, or the click's user
+ *  activation expired during the fetch) it opens in a dialog with its own Copy button and selectable text. */
 function CopyReportButton({ id }: { id: string }) {
-  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
-  const copy = async () => {
+  const [copied, setCopied] = useState(false);
+  const [report, setReport] = useState<string | null>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+
+  const flashCopied = () => {
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+    toast.success("Copied. Paste it into your GitHub issue.");
+  };
+
+  const load = async () => {
     setBusy(true);
     try {
-      const serverVersion = await fetchServerVersion();
       const { markdown } = await queryClient.fetchQuery({
-        ...trpc.playback.logReport.queryOptions({ id, serverVersion }),
+        ...trpc.playback.logReport.queryOptions({ id }),
         staleTime: 0,
       });
-      await navigator.clipboard.writeText(markdown);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-      toast.success("Copied. Paste it into your GitHub issue.");
+      if (await writeClipboard(markdown)) flashCopied();
+      else setReport(markdown);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't copy the report");
+      toast.error(err instanceof Error ? err.message : "Couldn't load the report");
     } finally {
       setBusy(false);
     }
   };
+
+  const copyFromDialog = async () => {
+    if (report == null) return;
+    if (await writeClipboard(report, textRef.current)) {
+      flashCopied();
+      setReport(null);
+    } else {
+      textRef.current?.select();
+      toast.message("Press Ctrl/Cmd+C to copy the selected report.");
+    }
+  };
+
   return (
-    <Button variant="outline" size="xs" onClick={copy} disabled={busy}>
-      {copied ? <Check /> : <Copy />}
-      {copied ? "Copied" : "Copy for GitHub"}
-    </Button>
+    <>
+      <Button variant="outline" size="xs" onClick={load} disabled={busy}>
+        {copied ? <Check /> : <Copy />}
+        {copied ? "Copied" : "Copy for GitHub"}
+      </Button>
+      <AlertDialog open={report != null} onOpenChange={(open) => !open && setReport(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Playback report</AlertDialogTitle>
+            <AlertDialogDescription>Copy this and paste it into your GitHub issue.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="px-6 pb-2">
+            <Textarea
+              ref={textRef}
+              readOnly
+              value={report ?? ""}
+              onFocus={(e) => e.currentTarget.select()}
+              className="h-72 font-mono text-xs"
+            />
+          </div>
+          <AlertDialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setReport(null)}>
+              Close
+            </Button>
+            <Button size="sm" onClick={copyFromDialog}>
+              <Copy />
+              Copy
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 

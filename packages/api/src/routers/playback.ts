@@ -122,11 +122,10 @@ export const playbackRouter = router({
       listRecentPlaybackLogs(ctx.prisma, input?.limit ?? 30, { problemsOnly: input?.problemsOnly }),
     ),
 
-  /** One play-log row as a paste-ready Markdown block for a GitHub issue ("Copy for GitHub"). The admin UI
-   *  passes the server version it read from /api/identity (the api package can't see the app's version). */
+  /** One play-log row as a paste-ready Markdown block for a GitHub issue ("Copy for GitHub"). */
   logReport: adminProcedure
-    .input(z.object({ id: z.string(), serverVersion: z.string().max(32).nullish() }))
+    .input(z.object({ id: z.string() }))
     .query(({ ctx, input }) =>
-      buildPlaybackLogReport(ctx.prisma, input.id, { serverVersion: input.serverVersion }).catch(toTRPC),
+      buildPlaybackLogReport(ctx.prisma, input.id, { serverVersion: ctx.serverVersion }).catch(toTRPC),
     ),
 });

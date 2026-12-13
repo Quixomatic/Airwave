@@ -16,6 +16,7 @@ export function sanitizeDiagnostics(value: unknown): Prisma.InputJsonValue | und
   } catch {
     return undefined;
   }
-  if (json.length > MAX_DIAGNOSTICS_BYTES) return { truncated: true, bytes: json.length };
+  const bytes = Buffer.byteLength(json, "utf8");
+  if (bytes > MAX_DIAGNOSTICS_BYTES) return { truncated: true, bytes };
   return JSON.parse(json) as Prisma.InputJsonValue;
 }

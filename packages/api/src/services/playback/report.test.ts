@@ -40,6 +40,13 @@ describe("sanitizeDiagnostics", () => {
     const big = { blob: "x".repeat(MAX_DIAGNOSTICS_BYTES) };
     expect(sanitizeDiagnostics(big)).toEqual({ truncated: true, bytes: JSON.stringify(big).length });
   });
+
+  test("measures the limit in UTF-8 bytes, not string length", () => {
+    const multibyte = { blob: "界".repeat(6000) }; // ~6k UTF-16 units, ~18k UTF-8 bytes
+    const json = JSON.stringify(multibyte);
+    expect(json.length).toBeLessThan(MAX_DIAGNOSTICS_BYTES);
+    expect(sanitizeDiagnostics(multibyte)).toEqual({ truncated: true, bytes: Buffer.byteLength(json, "utf8") });
+  });
 });
 
 describe("formatPlaybackReport", () => {
