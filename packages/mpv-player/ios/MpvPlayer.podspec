@@ -5,7 +5,7 @@ Pod::Spec.new do |s|
   s.description    = 'A full replacement for AVPlayer and libVLC — direct-plays every codec/container and does fast ffmpeg-estimated HTTP seeks. iOS · iPadOS · tvOS.'
   s.author         = 'Airwave'
   s.homepage       = 'https://github.com/Quixomatic/Airwave'
-  s.platforms      = { :ios => '15.1', :tvos => '15.1' }
+  s.platforms      = { :ios => '16.4', :tvos => '16.4' }
   s.source         = { git: '' }
 
   s.dependency 'ExpoModulesCore'
