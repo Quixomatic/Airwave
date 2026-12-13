@@ -2,6 +2,28 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.14] - 2026-12-13
+
+Android TV: stop the docked-preview freeze on MediaTek MT5889 TVs such as the TCL QM8 (takes over #74, by @cashcon57).
+
+### Fixed
+- **Docked preview no longer freezes on MT5889.** On the TCL QM8 (MediaTek MT5889, Android 11), pressing Back from
+  full-screen into the guide's mini preview often froze the picture on its last frame. On MT5889 devices only, SDR now
+  renders through `vo=mediacodec_embed` (as HDR already does everywhere), which avoids the gpu-next MediaCodec→GL path
+  that stalls and means the video output never switches between SDR and HDR programs. `hwdec` follows the VO, and
+  `hwdec-codecs=all` is set on these devices. The letterbox is driven by the active VO, and on embed-SDR devices the
+  previous aspect ratio is held while a new program's size is unknown (`packages/mpv-player/android`).
+- **SoC detection reads three sources.** `needsEmbedForSdr` matches `Build.HARDWARE`, `Build.BOARD`, and
+  `ro.board.platform` (read via `SystemProperties`, null if unavailable), since TCL sets report a vendor codename as
+  `Build.BOARD`. All three values are logged on the existing device line. Every other device, including the NVIDIA
+  Shield gate, is unchanged.
+
+### Notes
+- Applies to every MT5889 device (2023 TCL QM8/C745/C845 and some XGIMI/JMGO projectors). Only the QM8 has been
+  tested. After updating, re-run the capability diagnostic on these devices: a codec the chip can't hardware-decode
+  can now play audio over a black picture; use the per-device transcode override if one does.
+- 26 JVM unit tests (`MpvDeviceTest`, `EmbedLetterboxTest`); JUnit added as `testImplementation` only.
+
 ## [0.16.13] - 2026-12-13
 
 Playback problem reports: freezes and failed loads are easy to find in Settings → Sessions and copy straight into a GitHub issue (first step on #78).
