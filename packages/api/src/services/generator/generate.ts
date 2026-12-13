@@ -8,6 +8,7 @@ import {
   type GenerateScope,
   type PresetChannelOp,
   type PresetSelection,
+  assertPlanLibraries,
   packagesFor,
   planPresetBuild,
 } from "./plan";
@@ -258,6 +259,10 @@ export async function generateLineup(
       await updateChannelTrace(prisma, traceId, { status: "failed", reason: errMsg(err) });
     }
   }
+
+  // Deletes above never need media; creates/updates do. Checking here (not in the planner) lets an interrupted
+  // run resumed after its libraries were disabled still finish its pending deletes before failing.
+  if (!opts.signal?.aborted) await assertPlanLibraries(prisma, sourceId, plan);
 
   for (const op of [...plan.create, ...plan.update]) {
     if (opts.signal?.aborted) break;

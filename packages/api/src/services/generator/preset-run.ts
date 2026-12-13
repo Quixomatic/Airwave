@@ -139,11 +139,12 @@ export async function finishPresetRun(
 
 /**
  * Close a run whose preparation hit a deterministic source precondition (no movie/TV library) as `failed`.
- * Returns true when it did, so the caller can make the failure terminal instead of retrying; any other error
- * is left alone (returns false) for the caller's normal retry path.
+ * Returns true only once the `failed` status is persisted, so the caller can make the failure terminal; the
+ * write is NOT best-effort here — if it throws, the error propagates and the caller's step retries. Any other
+ * error is left alone (returns false) for the caller's normal retry path.
  */
 export async function failRunOnPrecondition(prisma: PrismaClient, runId: string, err: unknown): Promise<boolean> {
   if (!(err instanceof NoPresetLibrariesError)) return false;
-  await finishPresetRun(prisma, runId, { status: "failed" });
+  await prisma.presetRun.update({ where: { id: runId }, data: { status: "failed", finishedAt: new Date() } });
   return true;
 }

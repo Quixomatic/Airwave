@@ -21,7 +21,7 @@ import {
   removePresetChannel,
   upsertPresetPackages,
 } from "@airwave/api/services/generator/generate";
-import { type PresetChannelOp, planPresetBuild } from "@airwave/api/services/generator/plan";
+import { type PresetChannelOp, assertPlanLibraries, planPresetBuild } from "@airwave/api/services/generator/plan";
 import {
   failRunOnPrecondition,
   finishPresetRun,
@@ -71,9 +71,9 @@ export async function presetWorkflow(args: PresetRunArgs): Promise<PresetReport>
 async function prepareStep(args: PresetRunArgs): Promise<{ ops: PresetChannelOp[]; concurrency: number }> {
   "use step";
   await upsertPresetPackages(prisma, "all");
-  let plan: Awaited<ReturnType<typeof planPresetBuild>>;
+  const plan = await planPresetBuild(prisma, args.sourceId, { selection: args.selection });
   try {
-    plan = await planPresetBuild(prisma, args.sourceId, { selection: args.selection });
+    await assertPlanLibraries(prisma, args.sourceId, plan);
   } catch (err) {
     // A library-less source fails identically on every retry: close the run and make it terminal.
     if (await failRunOnPrecondition(prisma, args.runId, err)) throw new FatalError((err as Error).message);

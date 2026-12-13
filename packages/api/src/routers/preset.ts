@@ -4,7 +4,7 @@ import { z } from "zod";
 import { adminProcedure, router } from "../index";
 import { toTRPC } from "../lib/to-trpc";
 import { generateLineup } from "../services/generator/generate";
-import { type PresetChannelOp, getPresetCatalog, planPresetBuild } from "../services/generator/plan";
+import { type PresetChannelOp, assertPlanLibraries, getPresetCatalog, planPresetBuild } from "../services/generator/plan";
 import {
   abortPresetRun,
   clearPresetAbort,
@@ -98,7 +98,8 @@ export const presetRouter = router({
     .input(z.object({ selection: selectionSchema, sourceId: z.string().optional() }))
     .query(async ({ ctx, input }) => {
       const sourceId = await resolveSourceId(ctx.prisma, input.sourceId);
-      const plan = await planPresetBuild(ctx.prisma, sourceId, { selection: input.selection }).catch(toTRPC);
+      const plan = await planPresetBuild(ctx.prisma, sourceId, { selection: input.selection });
+      await assertPlanLibraries(ctx.prisma, sourceId, plan).catch(toTRPC);
       return {
         sourceId,
         counts: {

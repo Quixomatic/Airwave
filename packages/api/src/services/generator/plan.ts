@@ -99,11 +99,6 @@ export async function planPresetBuild(
   const unchanged: PresetChannelOp[] = [];
   const catalogKeys = new Set<string>();
 
-  // Anything to build (not just deletes) needs a library to resolve against; fail loudly instead of planning
-  // creates/updates that would each resolve to zero items and be skipped.
-  const anyEnabled = targets.some((pkg) => pkg.channels.some((ch) => (enabled ? enabled.has(ch.key) : true)));
-  if (anyEnabled) await assertPresetLibraries(prisma, sourceId);
-
   // Collect creates first so numbers/callsigns can be reserved in two passes below.
   const pendingCreates: { pkg: PresetPackage; ch: PresetChannel }[] = [];
 
@@ -185,6 +180,15 @@ export async function planPresetBuild(
   }
 
   return { create, update, delete: del, unchanged };
+}
+
+/**
+ * Creates/updates resolve media, so they need a movie/TV library; fail loudly instead of applying ops that
+ * would each resolve to zero items and be skipped. Deletes are media-independent and never need one, so
+ * callers apply a plan's deletes before calling this.
+ */
+export async function assertPlanLibraries(prisma: PrismaClient, sourceId: string, plan: PresetPlan): Promise<void> {
+  if (plan.create.length > 0 || plan.update.length > 0) await assertPresetLibraries(prisma, sourceId);
 }
 
 // --- catalog (staging grid, badges before any resolve) ---------------------

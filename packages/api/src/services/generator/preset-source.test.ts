@@ -3,9 +3,13 @@ import { describe, expect, test } from "bun:test";
 import type { PrismaClient } from "@airwave/db";
 
 import { ApiError } from "../errors";
-import { planPresetBuild } from "./plan";
+import { assertPlanLibraries, planPresetBuild } from "./plan";
 import { failRunOnPrecondition } from "./preset-run";
 import { assertPresetLibraries, buildEachPresetSource, defaultPresetSourceId, NoPresetLibrariesError } from "./preset-source";
+
+process.env.SKIP_ENV_VALIDATION = "1";
+
+const { generateLineup } = await import("./generate");
 
 type Source = { id: string; enabled: boolean; isDefault: boolean; createdAt: Date };
 type Library = { mediaSourceId: string; type: string; enabled: boolean };
@@ -16,8 +20,16 @@ function makePrisma(opts: { sources?: Source[]; libraries?: Library[]; channels?
   const sources = opts.sources ?? [];
   const libraries = opts.libraries ?? [];
   const channels = opts.channels ?? [];
+  const deleted: string[] = [];
   return {
+    deleted,
+    channelPackage: {
+      upsert: ({ where }: { where: { key: string } }) => Promise.resolve({ id: `pkg-${where.key}` }),
+      deleteMany: () => Promise.resolve({ count: 0 }),
+    },
     mediaSource: {
+      findUnique: ({ where }: { where: { id: string } }) =>
+        Promise.resolve({ id: where.id, baseUrl: "http://plex.invalid", token: "plain-token" }),
       findFirst: ({ where, orderBy }: { where: { enabled?: boolean }; orderBy?: Record<string, "asc" | "desc">[] }) => {
         let rows = sources.filter((s) => where.enabled === undefined || s.enabled === where.enabled);
         for (const o of [...(orderBy ?? [])].reverse()) {
@@ -46,8 +58,12 @@ function makePrisma(opts: { sources?: Source[]; libraries?: Library[]; channels?
             .filter((c) => !where || ((where.generated === undefined || c.generated === where.generated) && (where.mediaSourceId === undefined || c.mediaSourceId === where.mediaSourceId)))
             .map((c) => ({ ...c, package: null })),
         ),
+      delete: ({ where }: { where: { id: string } }) => {
+        deleted.push(where.id);
+        return Promise.resolve({});
+      },
     },
-  } as unknown as PrismaClient;
+  } as unknown as PrismaClient & { deleted: string[] };
 }
 
 const day = (n: number) => new Date(2026, 0, n);
@@ -115,10 +131,11 @@ describe("planPresetBuild", () => {
     expect(plan.create.every((op) => op.assignedNumber != null && op.presetRev)).toBe(true);
   });
 
-  test("a source with no movie/TV library fails loudly instead of planning empty channels", async () => {
+  test("a source with no movie/TV library fails loudly instead of applying empty creates", async () => {
     const prisma = makePrisma({ libraries: [{ mediaSourceId: "s1", type: "artist", enabled: true }] });
-    const err = await planPresetBuild(prisma, "s1", { selection }).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ApiError);
+    const plan = await planPresetBuild(prisma, "s1", { selection });
+    const err = await assertPlanLibraries(prisma, "s1", plan).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(NoPresetLibrariesError);
     expect((err as ApiError).status).toBe(412);
   });
 
@@ -131,6 +148,22 @@ describe("planPresetBuild", () => {
     const plan = await planPresetBuild(prisma, "s1", { selection: { channelKeys: [] } });
     expect(plan.delete.map((op) => op.channelId)).toEqual(["c1"]);
     expect(plan.create).toHaveLength(0);
+    await expect(assertPlanLibraries(prisma, "s1", plan)).resolves.toBeUndefined();
+  });
+});
+
+describe("generateLineup", () => {
+  test("a resumed run on a library-less source finishes its pending deletes before failing", async () => {
+    // Interrupted mid-run: "shuffle" was turned off (still to delete), "series-central" is on and stale (update).
+    const prisma = makePrisma({
+      channels: [
+        { id: "c-shuffle", name: "The Shuffle", number: 19, callsign: "SHFFL", mediaSourceId: "s1", generated: true, presetKey: "shuffle", presetRev: "x" },
+        { id: "c-series", name: "Series Central", number: 8, callsign: "SRSCT", mediaSourceId: "s1", generated: true, presetKey: "series-central", presetRev: "stale" },
+      ],
+    });
+    const err = await generateLineup(prisma, "s1", { selection: { channelKeys: ["series-central"] } }).catch((e: unknown) => e);
+    expect(prisma.deleted).toEqual(["c-shuffle"]);
+    expect(err).toBeInstanceOf(NoPresetLibrariesError);
   });
 });
 
@@ -193,6 +226,14 @@ describe("failRunOnPrecondition", () => {
     const { prisma, updates } = makeRunPrisma();
     expect(await failRunOnPrecondition(prisma, "run1", new NoPresetLibrariesError())).toBe(true);
     expect(updates).toEqual([{ id: "run1", status: "failed" }]);
+  });
+
+  test("propagates a failed status write so the step retries instead of going terminal", async () => {
+    const prisma = {
+      presetRun: { update: () => Promise.reject(new Error("db blip")) },
+    } as unknown as PrismaClient;
+    const err = await failRunOnPrecondition(prisma, "run1", new NoPresetLibrariesError()).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("db blip");
   });
 
   test("leaves other errors to the retry path", async () => {
