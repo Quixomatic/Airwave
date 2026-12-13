@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 
-import { describeConnectError, reconnectProblem, reconnectUpdate, verifyPlexEndpoint } from "./save-connection";
+import { describeConnectError, reconnectProblem, reconnectUpdate, saveConnection, verifyPlexEndpoint } from "./save-connection";
 
 const data = {
   type: "PLEX" as const,
@@ -107,5 +107,56 @@ describe("verifyPlexEndpoint", () => {
     await expect(verifyPlexEndpoint("http://x:32400", "abc", notPlex)).rejects.toThrow("didn't answer like a Plex server");
     const err500 = (async () => new Response("no", { status: 500 })) as unknown as typeof fetch;
     await expect(verifyPlexEndpoint("http://x:32400", "abc", err500)).rejects.toThrow("HTTP 500");
+  });
+});
+
+describe("saveConnection", () => {
+  const realFetch = globalThis.fetch;
+  const calls: string[] = [];
+  beforeAll(() => {
+    process.env.BETTER_AUTH_SECRET ??= "test-secret-for-token-crypto-abc123";
+  });
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    calls.length = 0;
+  });
+  const stubFetch = () => {
+    globalThis.fetch = (async (url: string) => {
+      calls.push(String(url));
+      if (String(url).endsWith("/identity")) return new Response(JSON.stringify({ MediaContainer: { machineIdentifier: "abc" } }));
+      return new Response("[]");
+    }) as unknown as typeof fetch;
+  };
+  const input = { clientId: "cid", token: "tok", name: "Plex", machineIdentifier: "abc", baseUrl: "http://192.168.1.50:32400", sourceId: "s1" };
+
+  test("acknowledges its own write even if a later save lands before the read", async () => {
+    stubFetch();
+    const prisma = {
+      mediaSource: {
+        findUnique: async () => ({ id: "s1", machineIdentifier: "abc", baseUrl: "http://172.17.0.2:32400" }),
+        updateMany: async () => ({ count: 1 }),
+        findUniqueOrThrow: async () => ({ id: "s1", name: "Mine", baseUrl: "http://successor:32400", token: "successor-token" }),
+      },
+    };
+    const out = await saveConnection(prisma as never, input, "u1");
+    expect(out.baseUrl).toBe("http://192.168.1.50:32400");
+    expect(out.token).not.toBe("successor-token");
+    expect(out.name).toBe("Mine");
+  });
+
+  test("refuses an unconsented downgrade before contacting the entered address", async () => {
+    stubFetch();
+    const prisma = {
+      mediaSource: { findUnique: async () => ({ id: "s1", machineIdentifier: "abc", baseUrl: "https://plex.example.com:32400" }) },
+    };
+    await expect(saveConnection(prisma as never, input, "u1")).rejects.toThrow("HTTPS");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("refuses a missing source before contacting the entered address", async () => {
+    stubFetch();
+    const prisma = { mediaSource: { findUnique: async () => null } };
+    await expect(saveConnection(prisma as never, input, "u1")).rejects.toThrow("Source not found");
+    expect(calls).toHaveLength(0);
   });
 });

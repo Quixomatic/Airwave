@@ -42,7 +42,9 @@ reliable choice.
 
 Before anything is saved, Airwave checks that the address answers as the selected Plex server
 (`GET <baseUrl>/identity`, no token sent). An unreachable address, a certificate mismatch, or a
-different server is refused with an explanation, and the stored connection is left unchanged.
+different server is refused with an explanation, and the stored connection is left unchanged. Behind a
+reverse proxy, make sure it forwards Plex's `/identity` without requiring a token (Plex itself serves
+it unauthenticated) — check with `curl <baseUrl>/identity` before re-saving a source to rotate its token.
 
 Off-network HTTPS URLs are a separate concern: the server always fetches over `baseUrl`, and clients
 that are away from home use the stored remote/relay URLs instead. See

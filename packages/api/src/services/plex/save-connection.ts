@@ -113,6 +113,19 @@ export async function verifyPlexEndpoint(
 
 /** Create the MediaSource for a Plex server, or update it in place when it's already connected. */
 export async function saveConnection(prisma: PrismaClient, input: SaveConnectionInput, ownerUserId: string) {
+  const select = { id: true, machineIdentifier: true, baseUrl: true } as const;
+  const findExisting = () =>
+    input.sourceId
+      ? prisma.mediaSource.findUnique({ where: { id: input.sourceId }, select })
+      : prisma.mediaSource.findFirst({ where: { machineIdentifier: input.machineIdentifier }, select });
+  const check = (existing: ExistingSource | null) => {
+    if (input.sourceId && !existing) throw notFound("Source not found.");
+    const problem = existing && reconnectProblem(existing, input);
+    if (problem) throw badRequest(problem);
+  };
+
+  // Refuse a save that can't be allowed before making any outbound request to the entered address.
+  check(await findExisting());
   await verifyPlexEndpoint(input.baseUrl, input.machineIdentifier);
   // Capture the server's current off-network connection URIs (remote/relay) so a TV app
   // away from home can fall back to them. Best-effort — the hourly plex-connection-refresh
@@ -135,21 +148,21 @@ export async function saveConnection(prisma: PrismaClient, input: SaveConnection
     isDefault: true,
   };
 
-  const select = { id: true, machineIdentifier: true, baseUrl: true } as const;
-  const existing = input.sourceId
-    ? await prisma.mediaSource.findUnique({ where: { id: input.sourceId }, select })
-    : await prisma.mediaSource.findFirst({ where: { machineIdentifier: input.machineIdentifier }, select });
-  if (input.sourceId && !existing) throw notFound("Source not found.");
+  // Decide create-vs-update after the network calls (a save that finished meanwhile is seen), and
+  // re-check, since the stored connection may have changed.
+  const existing = await findExisting();
+  check(existing);
   if (!existing) return prisma.mediaSource.create({ data });
 
-  const problem = reconnectProblem(existing, input);
-  if (problem) throw badRequest(problem);
   // Write only if the connection we checked is still the stored one, so a concurrent save can't turn a
   // checked HTTP → HTTP change into an unconsented HTTPS → HTTP downgrade.
+  const update = reconnectUpdate(data, input.webAppUrl);
   const { count } = await prisma.mediaSource.updateMany({
     where: { id: existing.id, baseUrl: existing.baseUrl },
-    data: reconnectUpdate(data, input.webAppUrl),
+    data: update,
   });
   if (count === 0) throw badRequest("This source's connection changed while saving. Reload and try again.");
-  return prisma.mediaSource.findUniqueOrThrow({ where: { id: existing.id } });
+  // Sync and acknowledge THIS save's connection, even if another save lands right after it.
+  const row = await prisma.mediaSource.findUniqueOrThrow({ where: { id: existing.id } });
+  return { ...row, ...update };
 }
