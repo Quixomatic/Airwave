@@ -5,7 +5,7 @@
   "main": "expo-router/entry",
   "scripts": {
     "check-fast": "bun check",
-    "eas-build-pre-install": "if command -v brew >/dev/null 2>&1; then brew install cmake ninja; fi",
+    "eas-build-pre-install": "if command -v brew >/dev/null 2>&1; then brew install cmake ninja; fi; if command -v pod >/dev/null 2>&1 && ! pod repo list | grep -q '^trunk$'; then pod repo add-cdn trunk https://cdn.cocoapods.org/; fi",
     "dev": "expo start --dev-client",
     "dev:android": "expo start --dev-client --android",
     "dev:ios": "expo start --dev-client --ios",
