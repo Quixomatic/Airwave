@@ -2,6 +2,37 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.13] - 2026-12-13
+
+Playback problem reports: freezes and failed loads are easy to find in Settings → Sessions and copy straight into a GitHub issue (first step on #78).
+
+### Added
+- **Settings → Sessions: Problems only, Froze badge, Copy for GitHub.** A filter shows only stalled, error and
+  no-frames play-log entries; freeze entries get a red **Froze** badge and their full error text. **Copy for GitHub**
+  builds a Markdown report: server version, what went wrong and when, channel/program, direct play or HLS,
+  local/remote/relay, codecs, Plex's decision, device platform/OS/screen, any app diagnostics, and the device's last
+  10 play-log entries timed relative to the problem (`packages/api/src/services/playback/report.ts`). On a plain-HTTP
+  LAN address, or when the clipboard write is rejected, the report opens in a dialog with selectable text and its
+  own Copy button.
+- **Optional `diagnostics` on play logs.** The play-log endpoint accepts a `diagnostics` object, kept only on problem
+  entries (stalled, error, no frames). It is sanitized (plain objects only, null-prototype, NUL characters stripped)
+  and capped at 16 KB of UTF-8; anything larger is replaced with a truncated marker. If storing it fails, the event is
+  saved without it, so the core play-log row is never lost. Works with today's TV apps; older servers ignore the field.
+- **Apple TV / tv-native sends diagnostics on problem entries:** app and OS version, seconds into and left in the
+  program, file length vs scheduled length, whether a program change was in progress, paused/buffering state, and the
+  last 20 player events. The event buffer is tied to the server and credential it was recorded under and is cleared
+  on sign-out, account or server change, and player close.
+- **Bug report template:** an optional "Playback report" field pointing to Copy for GitHub.
+
+### Fixed
+- **Airwave Desktop stops on a failed migration.** The launcher ignored the migration exit code (since 2026-08-13),
+  so a failed migration could start the server on an out-of-date schema and report it healthy. It now fails startup
+  with `database migration failed (exit N)` in the setup screen. Docker was already safe (`set -euo pipefail`).
+
+### Migration
+- Adds a nullable `diagnostics JSONB` column to `playback_log` (`20261213013000_add_playback_log_diagnostics`).
+  Additive; applied automatically by `prisma migrate deploy` on startup.
+
 ## [0.16.12] - 2026-12-13
 
 The AI lineup planner keeps the valid part of a plan instead of rejecting the whole lineup over one bad field (fixes #81).
