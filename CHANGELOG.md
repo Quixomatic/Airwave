@@ -2,6 +2,30 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.20] - 2026-12-13
+
+Roku: debounced ◄/► scrubbing, matching tv-web, tv-tauri and tv-native.
+
+### Changed
+- **◄/► now scrubs with a moving preview and commits a single seek** on tv-roku. Each press (and Roku's held-key
+  repeat) moves the scrubber thumb 10s, clamped to the DVR floor and the live edge and able to cross bumpers, while
+  the video keeps playing; one seek fires 0.5s after the last press. A transcode channel now opens one new Plex
+  transcode session per scrub instead of one per press. The preview and debounce live in `PlayerHost.bs` (a `Timer`
+  node) and ride the existing `playerStatus` field; `PlayerChrome.bs` sends `scrubBack` / `scrubFwd`.
+- **The thumb stays pinned at the target after a commit** until playback lands within 2s of it (3.5s safety cutoff,
+  also off air), so it doesn't snap back while the new media loads.
+- **Edge cases:** a commit retries while a previous load is still in flight (about 10s, then the scrub is dropped);
+  the program-boundary rollover and the end-of-file rollover are held while scrubbing and recovered once it ends;
+  pressing again while pinned steps from the pinned spot; live, restart, surf, Back, the audio/subtitle/quality
+  pickers, Info and closing the panel cancel a pending scrub (play/pause doesn't).
+
+### Internal
+- The scrub state machine is a pure module, `apps/tv-roku/source/lib/scrub.bs`, with 44 off-device unit tests
+  (`tests/scrub.spec.bs`) run by `@rokucommunity/brs` (new devDependency).
+- New tv-roku scripts: `check` (bsc + lint, no emit, warnings as errors), `test`, and `check-fast` running both, so
+  tv-roku is now part of `pnpm check-fast`. Two unused variables removed so the strict check starts clean.
+- Not yet verified on Roku hardware; whether a held arrow auto-repeats on the remote is still to be confirmed.
+
 ## [0.16.19] - 2026-12-13
 
 Release tooling: root commands for the tv-native production builds, and Vercel only builds the site for production.
