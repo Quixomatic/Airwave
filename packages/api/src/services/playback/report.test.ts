@@ -41,6 +41,11 @@ describe("sanitizeDiagnostics", () => {
     expect(sanitizeDiagnostics(big)).toEqual({ truncated: true, bytes: JSON.stringify(big).length });
   });
 
+  test("strips NUL characters Postgres JSONB can't store, from keys and strings", () => {
+    const out = sanitizeDiagnostics({ "k\u0000ey": "a\u0000b", nested: { list: ["x\u0000"] }, literal: "\\u0000" });
+    expect(out).toEqual({ key: "ab", nested: { list: ["x"] }, literal: "\\u0000" });
+  });
+
   test("measures the limit in UTF-8 bytes, not string length", () => {
     const multibyte = { blob: "界".repeat(6000) }; // ~6k UTF-16 units, ~18k UTF-8 bytes
     const json = JSON.stringify(multibyte);
@@ -91,6 +96,11 @@ describe("formatPlaybackReport", () => {
     expect(md).toContain("- Screen: 3840×2160 · HDR");
     expect(md).toContain("- Device id: abcdef01…");
     expect(md).toContain('"appVersion": "0.17.0"');
+  });
+
+  test("no device id → no activity table (unidentified devices aren't merged)", () => {
+    const md = formatPlaybackReport({ log: problem, deviceId: null, device: null, recent: [] });
+    expect(md).not.toContain("Recent activity");
   });
 
   test("activity table shows offsets from the problem and escapes cells", () => {

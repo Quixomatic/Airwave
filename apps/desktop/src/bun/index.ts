@@ -1017,14 +1017,21 @@ async function startStack(): Promise<void> {
   const DATABASE_URL = await startPostgres();
 
   setPhase("migrating");
+  let migrateCode: number;
   if (PACKAGED) {
     // No pnpm/prisma CLI in the bundle → apply migrations with the engine-less runner (see migrate-standalone.ts).
     console.log("[desktop] applying migrations (engine-less)…");
-    await run([bunBin(), MIGRATE_ENTRY], { env: { DATABASE_URL, MIGRATIONS_DIR } });
+    migrateCode = await run([bunBin(), MIGRATE_ENTRY], { env: { DATABASE_URL, MIGRATIONS_DIR } });
   } else {
     console.log("[desktop] prisma migrate deploy…");
-    await run(pnpmArgs(["--filter", "@airwave/db", "db:migrate:deploy"]), { cwd: REPO_ROOT, env: { DATABASE_URL } });
+    migrateCode = await run(pnpmArgs(["--filter", "@airwave/db", "db:migrate:deploy"]), {
+      cwd: REPO_ROOT,
+      env: { DATABASE_URL },
+    });
   }
+  // A failed migration leaves the schema behind the server code — never start the server on it (it would
+  // report healthy while queries against the new columns fail). Surface it as a startup error instead.
+  if (migrateCode !== 0) throw new Error(`database migration failed (exit ${migrateCode}) — see desktop.log`);
 
   // Bootstrap the durable workflow engine's schema (the `workflow.*` tables — graphile-worker + step tracking).
   // Channel Import AND the AI lineup engine query it (`workflow.workflow_steps`), so it runs regardless of the

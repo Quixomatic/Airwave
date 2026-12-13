@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@airwave/db";
 
 import { notFound } from "../errors";
-import { PROBLEM_OUTCOMES } from "./diagnostics";
+import { isProblemOutcome } from "./diagnostics";
 
 /**
  * "Copy for GitHub": one play-log row rendered as a self-contained Markdown block a user can paste into an
@@ -44,7 +44,7 @@ export type ReportInput = {
   log: ReportLog;
   deviceId: string | null;
   device: ReportDevice | null;
-  /** This device's rows up to and including `log`, oldest first. */
+  /** This device's rows up to and including `log`, oldest first (empty when the row has no device id). */
   recent: ReportLog[];
 };
 
@@ -95,7 +95,6 @@ const shortId = (id: string) => (id.length > 12 ? `${id.slice(0, 8)}…` : id);
 
 export function formatPlaybackReport(input: ReportInput): string {
   const { log, device, recent } = input;
-  const isProblem = (o: string | null) => !!o && (PROBLEM_OUTCOMES as readonly string[]).includes(o);
   const lines: string[] = [];
 
   lines.push("### Airwave playback report", "");
@@ -141,7 +140,7 @@ export function formatPlaybackReport(input: ReportInput): string {
     lines.push("**Recent activity on this device** (time relative to this report)", "");
     lines.push("| When | Outcome | Program | Delivery | Detail |", "|---|---|---|---|---|");
     for (const r of recent) {
-      const outcome = isProblem(r.outcome) ? `**${cell(r.outcome)}**` : cell(r.outcome);
+      const outcome = isProblemOutcome(r.outcome) ? `**${cell(r.outcome)}**` : cell(r.outcome);
       lines.push(
         `| ${relTo(r.createdAt, log.createdAt)} | ${outcome || "—"} | ${cell(r.title, 60) || "—"} | ${delivery(r)} | ${cell(r.error)} |`,
       );
@@ -154,7 +153,6 @@ export function formatPlaybackReport(input: ReportInput): string {
 
 const LOG_SELECT = {
   id: true,
-  userId: true,
   deviceId: true,
   outcome: true,
   error: true,
@@ -197,15 +195,16 @@ export async function buildPlaybackLogReport(
           },
         })
       : null,
-    prisma.playbackLog.findMany({
-      where: {
-        ...(log.deviceId ? { deviceId: log.deviceId } : { userId: log.userId, deviceId: null }),
-        createdAt: { lte: log.createdAt },
-      },
-      orderBy: { createdAt: "desc" },
-      take: REPORT_RECENT_ROWS,
-      select: LOG_SELECT,
-    }),
+    // History is per device; a row with no device id can't be tied to one, so it gets none (mixing every
+    // unidentified device on the account would misattribute other titles/errors to this incident).
+    log.deviceId
+      ? prisma.playbackLog.findMany({
+          where: { deviceId: log.deviceId, createdAt: { lte: log.createdAt } },
+          orderBy: { createdAt: "desc" },
+          take: REPORT_RECENT_ROWS,
+          select: LOG_SELECT,
+        })
+      : Promise.resolve([]),
   ]);
   const markdown = formatPlaybackReport({
     serverVersion: opts.serverVersion,

@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient } from "@airwave/db";
 
 import type { GuideMeta } from "../plex/client";
-import { PROBLEM_OUTCOMES, sanitizeDiagnostics } from "./diagnostics";
+import { isProblemOutcome, PROBLEM_OUTCOMES, sanitizeDiagnostics } from "./diagnostics";
 
 /**
  * Records one tune attempt's full diagnostics to `PlaybackLog` — so test results
@@ -52,7 +52,28 @@ export async function listRecentPlaybackLogs(
     where: opts.problemsOnly ? { outcome: { in: [...PROBLEM_OUTCOMES] } } : undefined,
     orderBy: { createdAt: "desc" },
     take: Math.min(Math.max(limit, 1), 100),
-    include: { user: { select: { name: true, email: true } } },
+    // Explicit columns (no `diagnostics`): the list never needs the blob, and it keeps working on a schema
+    // that predates the column.
+    select: {
+      id: true,
+      deviceId: true,
+      channelId: true,
+      channelName: true,
+      ratingKey: true,
+      title: true,
+      mode: true,
+      sourceContainer: true,
+      sourceVideoCodec: true,
+      sourceAudioCodec: true,
+      decision: true,
+      connection: true,
+      outcome: true,
+      decodedWidth: true,
+      decodedHeight: true,
+      error: true,
+      createdAt: true,
+      user: { select: { name: true, email: true } },
+    },
   });
   // Resolve each item's PORTRAIT poster key (the show's grandparentRatingKey for episodes, else the item's
   // own) in one batch, so tiles show the show/movie poster — not a landscape episode still.
@@ -90,35 +111,47 @@ export async function listRecentPlaybackLogs(
     decodedWidth: r.decodedWidth,
     decodedHeight: r.decodedHeight,
     error: r.error,
-    hasDiagnostics: r.diagnostics != null,
     createdAt: r.createdAt,
     };
   });
 }
 
+/** Save one play-log row. Client `diagnostics` are kept only on problem rows (freeze / error / no frames)
+ *  and are strictly optional: if saving them fails for any reason (a value Postgres rejects, a schema that
+ *  predates the column), the row is saved again without them, so the core event is never lost. */
 export async function logPlayback(prisma: PrismaClient, userId: string, i: PlaybackLogInput) {
-  const row = await prisma.playbackLog.create({
-    data: {
-      userId,
-      deviceId: i.deviceId ?? null,
-      channelId: i.channelId ?? null,
-      channelName: i.channelName ?? null,
-      ratingKey: i.ratingKey ?? null,
-      title: i.title ?? null,
-      mode: i.mode ?? null,
-      sourceContainer: i.sourceContainer ?? null,
-      sourceVideoCodec: i.sourceVideoCodec ?? null,
-      sourceAudioCodec: i.sourceAudioCodec ?? null,
-      decision: i.decision ?? Prisma.JsonNull,
-      caps: i.caps ?? Prisma.JsonNull,
-      connection: i.connection ?? null,
-      outcome: i.outcome ?? null,
-      decodedWidth: i.decodedWidth ?? null,
-      decodedHeight: i.decodedHeight ?? null,
-      readyState: i.readyState ?? null,
-      error: i.error ?? null,
-      diagnostics: sanitizeDiagnostics(i.diagnostics) ?? Prisma.JsonNull,
-    },
-  });
+  const data = {
+    userId,
+    deviceId: i.deviceId ?? null,
+    channelId: i.channelId ?? null,
+    channelName: i.channelName ?? null,
+    ratingKey: i.ratingKey ?? null,
+    title: i.title ?? null,
+    mode: i.mode ?? null,
+    sourceContainer: i.sourceContainer ?? null,
+    sourceVideoCodec: i.sourceVideoCodec ?? null,
+    sourceAudioCodec: i.sourceAudioCodec ?? null,
+    decision: i.decision ?? Prisma.JsonNull,
+    caps: i.caps ?? Prisma.JsonNull,
+    connection: i.connection ?? null,
+    outcome: i.outcome ?? null,
+    decodedWidth: i.decodedWidth ?? null,
+    decodedHeight: i.decodedHeight ?? null,
+    readyState: i.readyState ?? null,
+    error: i.error ?? null,
+  };
+  const diagnostics = isProblemOutcome(i.outcome) ? sanitizeDiagnostics(i.diagnostics) : undefined;
+  if (diagnostics !== undefined) {
+    try {
+      const row = await prisma.playbackLog.create({ data: { ...data, diagnostics }, select: { id: true } });
+      return { ok: true as const, id: row.id };
+    } catch (err) {
+      console.warn(
+        "[playback-log] saving diagnostics failed; saving the event without them:",
+        err instanceof Error ? err.message : err,
+      );
+    }
+  }
+  const row = await prisma.playbackLog.create({ data, select: { id: true } });
   return { ok: true as const, id: row.id };
 }
