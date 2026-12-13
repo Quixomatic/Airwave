@@ -17,7 +17,8 @@ function stripNulDeep(value: unknown): unknown {
   if (typeof value === "string") return stripNul(value);
   if (Array.isArray(value)) return value.map(stripNulDeep);
   if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
+    // Null prototype: a key that becomes "__proto__" after stripping stays an ordinary property.
+    const out: Record<string, unknown> = Object.create(null);
     for (const [k, v] of Object.entries(value)) out[stripNul(k)] = stripNulDeep(v);
     return out;
   }

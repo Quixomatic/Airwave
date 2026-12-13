@@ -403,7 +403,10 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     // to 0 on each music load, so a stale program duration can't leak in). Harmless for programs (unused).
     if (e.nativeEvent.duration > 0) {
       audioDurRef.current = e.nativeEvent.duration;
-      if (currentRef.current?.kind === "PROGRAM") programDurRef.current = e.nativeEvent.duration;
+      // Only once the NEW program's source has loaded (barrier armed in onLoad, or anchored) — a late progress
+      // event from the outgoing file must not stamp its duration onto the incoming program.
+      const cur = currentRef.current;
+      if (cur?.kind === "PROGRAM" && (baselineArmedRef.current || cur.baselineReady)) programDurRef.current = e.nativeEvent.duration;
     }
     lastProgressAtRef.current = Date.now(); // liveness for the resume-stall watchdog
     // Baseline (tv-web's model, mode-agnostic): the clock is `startS + offset + (currentTime −

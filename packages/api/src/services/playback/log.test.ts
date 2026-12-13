@@ -10,20 +10,25 @@ process.env.BETTER_AUTH_URL ??= "http://localhost:3000";
 process.env.CORS_ORIGIN ??= "http://localhost:3001";
 
 let logPlayback: typeof import("./log").logPlayback;
+let Prisma: typeof import("@airwave/db").Prisma;
 beforeAll(async () => {
   ({ logPlayback } = await import("./log"));
+  ({ Prisma } = await import("@airwave/db"));
 });
+
+const dbError = (code: string) =>
+  new Prisma.PrismaClientKnownRequestError(`db error ${code}`, { code, clientVersion: "test" });
 
 type CreateArgs = { data: Record<string, unknown>; select?: unknown };
 
 /** A fake `playbackLog.create` that records each call and can reject inserts carrying diagnostics. */
-function fake(opts: { rejectDiagnostics?: boolean } = {}) {
+function fake(opts: { rejectDiagnostics?: boolean; error?: () => Error } = {}) {
   const calls: CreateArgs[] = [];
   const prisma = {
     playbackLog: {
       create: async (args: CreateArgs) => {
         calls.push(args);
-        if (opts.rejectDiagnostics && "diagnostics" in args.data) throw new Error('column "diagnostics" does not exist');
+        if (opts.rejectDiagnostics && "diagnostics" in args.data) throw (opts.error ?? (() => dbError("P2022")))();
         return { id: `row${calls.length}` };
       },
     },
@@ -60,5 +65,13 @@ describe("logPlayback", () => {
     expect(calls).toHaveLength(2);
     expect("diagnostics" in calls[1]!.data).toBe(false);
     expect(calls[1]!.data.error).toBe("frozen");
+  });
+
+  test("a connection-class failure is not retried (the first insert may have committed)", async () => {
+    for (const error of [() => dbError("P1017"), () => new Error("socket hang up")]) {
+      const { prisma, calls } = fake({ rejectDiagnostics: true, error });
+      await expect(logPlayback(prisma, "u1", { outcome: "stalled", diagnostics: { a: 1 } })).rejects.toThrow();
+      expect(calls).toHaveLength(1);
+    }
   });
 });

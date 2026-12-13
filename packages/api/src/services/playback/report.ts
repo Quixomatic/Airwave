@@ -64,15 +64,22 @@ function delivery(l: ReportLog): string {
   return [l.mode, l.connection].filter(Boolean).join(" · ") || "—";
 }
 
+/** A client-stored JSON field as text — only strings/numbers (anything else, e.g. a nested object, is ignored). */
+const scalar = (v: unknown): string | null => (typeof v === "string" || typeof v === "number" ? String(v) : null);
+
 function decisionText(decision: unknown): string {
   if (!decision || typeof decision !== "object") return "—";
   const d = decision as Record<string, unknown>;
-  const part = (kind: string, dec: unknown, codec: unknown) =>
-    dec ? `${kind} ${String(dec)}${codec ? ` (${String(codec)})` : ""}` : null;
+  const part = (kind: string, dec: unknown, codec: unknown) => {
+    const decText = scalar(dec);
+    const codecText = scalar(codec);
+    return decText ? `${kind} ${decText}${codecText ? ` (${codecText})` : ""}` : null;
+  };
   const parts = [part("video", d.videoDecision, d.videoCodec), part("audio", d.audioDecision, d.audioCodec)].filter(
     Boolean,
   );
-  if (d.container) parts.push(`container ${String(d.container)}`);
+  const container = scalar(d.container);
+  if (container) parts.push(`container ${container}`);
   return parts.length ? parts.join(", ") : "—";
 }
 

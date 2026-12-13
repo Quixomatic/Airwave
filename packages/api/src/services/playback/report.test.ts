@@ -46,6 +46,12 @@ describe("sanitizeDiagnostics", () => {
     expect(out).toEqual({ key: "ab", nested: { list: ["x"] }, literal: "\\u0000" });
   });
 
+  test("a key that becomes __proto__ after NUL stripping stays a plain property", () => {
+    const out = sanitizeDiagnostics(JSON.parse('{"__pro\\u0000to__": {"x": 1}}')) as Record<string, unknown>;
+    expect(Object.keys(out)).toEqual(["__proto__"]);
+    expect(JSON.stringify(out)).toBe('{"__proto__":{"x":1}}');
+  });
+
   test("measures the limit in UTF-8 bytes, not string length", () => {
     const multibyte = { blob: "界".repeat(6000) }; // ~6k UTF-16 units, ~18k UTF-8 bytes
     const json = JSON.stringify(multibyte);
@@ -96,6 +102,16 @@ describe("formatPlaybackReport", () => {
     expect(md).toContain("- Screen: 3840×2160 · HDR");
     expect(md).toContain("- Device id: abcdef01…");
     expect(md).toContain('"appVersion": "0.17.0"');
+  });
+
+  test("non-scalar decision fields are ignored instead of throwing", () => {
+    const md = formatPlaybackReport({
+      log: { ...problem, decision: { videoDecision: { toString: 1 }, audioDecision: "copy", container: ["mkv"] } },
+      deviceId: null,
+      device: null,
+      recent: [],
+    });
+    expect(md).toContain("- Plex decision: audio copy");
   });
 
   test("no device id → no activity table (unidentified devices aren't merged)", () => {

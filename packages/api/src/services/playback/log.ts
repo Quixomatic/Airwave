@@ -116,6 +116,12 @@ export async function listRecentPlaybackLogs(
   });
 }
 
+/** Prisma's own validation, or a database error outside the P1xxx connection/timeout class. */
+function isConfirmedRejection(err: unknown): err is Error {
+  if (err instanceof Prisma.PrismaClientValidationError) return true;
+  return err instanceof Prisma.PrismaClientKnownRequestError && !err.code.startsWith("P1");
+}
+
 /** Save one play-log row. Client `diagnostics` are kept only on problem rows (freeze / error / no frames)
  *  and are strictly optional: if saving them fails for any reason (a value Postgres rejects, a schema that
  *  predates the column), the row is saved again without them, so the core event is never lost. */
@@ -146,10 +152,10 @@ export async function logPlayback(prisma: PrismaClient, userId: string, i: Playb
       const row = await prisma.playbackLog.create({ data: { ...data, diagnostics }, select: { id: true } });
       return { ok: true as const, id: row.id };
     } catch (err) {
-      console.warn(
-        "[playback-log] saving diagnostics failed; saving the event without them:",
-        err instanceof Error ? err.message : err,
-      );
+      // Retry only when the database definitely rejected the statement (nothing was written). A connection
+      // failure could hide a committed insert, and a second insert would then duplicate the event.
+      if (!isConfirmedRejection(err)) throw err;
+      console.warn("[playback-log] saving diagnostics failed; saving the event without them:", err.message);
     }
   }
   const row = await prisma.playbackLog.create({ data, select: { id: true } });
