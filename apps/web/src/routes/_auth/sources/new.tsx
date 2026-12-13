@@ -48,6 +48,7 @@ function NewSource() {
   const [ssl, setSsl] = useState(false);
   const [webAppUrl, setWebAppUrl] = useState("");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const hostWarning = lanHostWarning(host);
   const prefilled = useRef(false);
   const wrongServer = !!editingSource && servers.length > 0 && machineId !== editingSource.machineIdentifier;
@@ -132,23 +133,28 @@ function NewSource() {
       toast.error("Choose a server first.");
       return;
     }
-    const baseUrl = `${ssl ? "https" : "http"}://${host}:${port}`;
-    // Compare against what's stored NOW (a failed save may have changed it), not the cached copy.
-    const stored = sourceId ? (await editing.refetch()).data : undefined;
-    const allowInsecure = isHttpsDowngrade(stored?.baseUrl, baseUrl);
-    if (
-      allowInsecure &&
-      !(await confirm({
-        title: "Switch this source to plain HTTP?",
-        description:
-          "It currently connects to Plex over HTTPS. Without SSL, the Plex token is sent unencrypted on your network.",
-        confirmLabel: "Use HTTP",
-        destructive: true,
-      }))
-    )
-      return;
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
+      const baseUrl = `${ssl ? "https" : "http"}://${host}:${port}`;
+      // Compare against what's stored NOW (a failed save may have changed it), not a cached copy. Add
+      // Source re-saving an already-connected server gets the same check as Change connection.
+      const stored = sourceId
+        ? (await editing.refetch()).data
+        : (await trpcClient.sources.list.query()).find((s) => s.machineIdentifier === server.clientIdentifier);
+      const allowInsecure = isHttpsDowngrade(stored?.baseUrl, baseUrl);
+      if (
+        allowInsecure &&
+        !(await confirm({
+          title: "Switch this source to plain HTTP?",
+          description:
+            "It currently connects to Plex over HTTPS. Without SSL, the Plex token is sent unencrypted on your network.",
+          confirmLabel: "Use HTTP",
+          destructive: true,
+        }))
+      )
+        return;
       const result = await trpcClient.plex.saveConnection.mutate({
         sourceId,
         allowInsecure: allowInsecure || undefined,
@@ -165,6 +171,7 @@ function NewSource() {
       toast.error(err instanceof Error ? err.message : "Failed to save connection");
       if (sourceId) void editing.refetch();
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
