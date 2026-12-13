@@ -54,8 +54,9 @@ that are away from home use the stored remote/relay URLs instead. See
 
 `baseUrl` has two jobs: the Airwave server fetches Plex over it, **and** it's the first address every
 TV tries to stream from. So it must be reachable from your TVs on the LAN, not just from the Airwave
-container. A TV that can't reach it falls back to the remote/relay connection, and the Sessions page
-shows it as **Remote**.
+container. A TV that can't reach it falls back to the stored remote or relay connection, and the Sessions
+page shows it as **Remote** (or **Relay**). With no remote or relay URL stored (Plex Remote Access off),
+there's nothing to fall back to, so the TV keeps the unreachable local address and playback fails.
 
 When Plex runs on a Docker bridge network (the default for most NAS app catalogs, including TrueNAS),
 the local address Plex advertises is its **container IP** (`172.16.0.0/12`), and that's what the form
@@ -67,7 +68,8 @@ To fix an existing source, open it and choose **Change connection**. That re-run
 to that source: it starts from the source's current address (SSL included), only saves to the same
 Plex server, and **updates the source in place** — its label, owner, enabled/default flags, channels,
 and schedules are kept. Switching an HTTPS source to plain HTTP asks you to confirm first. Then
-relaunch the TV apps (or open **Settings → Server** on the TV) so they re-probe. TVs probe the
+relaunch the TV apps, or on the TV open **Settings → Server** and select **Media connection**, so they
+re-probe. TVs probe the
 **default** source's connections (see [Connections](/docs/sources/connections)), so with more than one
 source, make sure the one you fixed is the default.
 
