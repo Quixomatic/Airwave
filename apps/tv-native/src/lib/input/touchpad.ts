@@ -119,6 +119,9 @@ type Gesture = {
   /** Steps of this gesture already emitted or queued. */
   count: number;
   emitted: number;
+  /** Translation at the gesture's start: a gesture picked up mid-pan (after the idle timeout) measures from there. */
+  ox: number;
+  oy: number;
 };
 
 const dirOf = (axis: "x" | "y", sign: number): Dir => (axis === "x" ? (sign > 0 ? "right" : "left") : sign > 0 ? "down" : "up");
@@ -213,7 +216,7 @@ export function createSwipeStepper(deps: StepperDeps): SwipeStepper {
     }, c.idleMs);
   };
 
-  const begin = () => {
+  const begin = (ox = 0, oy = 0) => {
     stopOutput();
     endGesture();
     const target = deps.target();
@@ -227,13 +230,15 @@ export function createSwipeStepper(deps: StepperDeps): SwipeStepper {
       lastDir: null,
       count: 0,
       emitted: 0,
+      ox,
+      oy,
     };
     current = g;
     armIdle();
   };
 
   const move = (s: PanSample) => {
-    if (!g) begin();
+    if (!g) begin(s.x, s.y);
     const gesture = g!;
     armIdle();
     if (gesture.dead || suspended) return;
@@ -242,8 +247,8 @@ export function createSwipeStepper(deps: StepperDeps): SwipeStepper {
       stopOutput();
       return;
     }
-    const ux = s.x / c.pointsPerWidth;
-    const uy = s.y / c.pointsPerHeight;
+    const ux = (s.x - gesture.ox) / c.pointsPerWidth;
+    const uy = (s.y - gesture.oy) / c.pointsPerHeight;
     if (!gesture.axis) {
       if (Math.hypot(ux, uy) < c.deadzone * c.distanceScale) return;
       if (Math.abs(ux) >= c.lockRatio * Math.abs(uy)) gesture.axis = "x";
@@ -299,7 +304,8 @@ export function createSwipeStepper(deps: StepperDeps): SwipeStepper {
         move(s);
       } else if (s.phase === "move") move(s);
       else {
-        move(s);
+        // The lift's position counts at plain speed: its velocity is for momentum, not for the last bit of travel.
+        move({ ...s, vx: 0, vy: 0 });
         end(s);
       }
     },
