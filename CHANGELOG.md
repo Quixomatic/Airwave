@@ -2,6 +2,29 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.15] - 2026-12-13
+
+Android TV: an opt-in native renderer for the guide's channel rows (takes over #75, by @cashcon57). Classic stays the default.
+
+### Added
+- **Native guide rows (experimental, Android TV only).** A new `@airwave/native-guide` Expo module (Kotlin,
+  Android-only) draws every visible guide row on one Canvas instead of React Native views. Each row is recorded as a
+  `RenderNode` display list per focus state and replayed until it changes (kept in its own compositing layer on API
+  29+). JS still owns focus, keys, scroll and data. The goal is to remove the 50–150 ms frame hitches on weaker TV GPUs.
+- **Settings → Guide → Guide rendering:** Native or Classic. Shown only on Android TV; **Classic is the default.**
+- **Crash protection:** nothing native starts until an in-flight marker is stored. The marker clears after 10 s of
+  healthy drawing (from the view's first draw). If it is still set at launch, or can't be read or written, the guide
+  uses Classic and logs `renderer=classic reason=crash-last-launch`, and Settings explains why. A thrown drawing or
+  lineup error also falls back to Classic for the session. TalkBack announces the focused row.
+
+### Internal
+- Aurora geometry and look moved into pure `geometry.ts` and `guide-tokens.ts`, pinned by tests to the previous
+  values; the time header and sidebar are memoized. Classic renders the same on every platform.
+- The module is excluded from iOS/tvOS autolinking (Android-only config, no podspec). tv-web, tv-tauri, Roku, server
+  and web are untouched.
+- The art/logo/image-client and theme hooks from the original #76/#77 stack were removed; those PRs need rework.
+- Tests: 149 tv-native bun tests, 156 Kotlin unit tests.
+
 ## [0.16.14] - 2026-12-13
 
 Android TV: stop the docked-preview freeze on MediaTek MT5889 TVs such as the TCL QM8 (takes over #74, by @cashcon57).
