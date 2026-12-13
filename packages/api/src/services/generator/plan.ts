@@ -2,6 +2,7 @@ import type { PrismaClient } from "@airwave/db";
 
 import { channelAccentAt } from "../accents";
 import { normalizeCallsign, uniqueCallsign } from "./callsign";
+import { assertPresetLibraries } from "./preset-source";
 import { hashPresetChannel, type MediaType, PRESET_PACKAGES, type PresetChannel, type PresetPackage, RECOMMENDED_KEYS } from "./presets";
 
 /**
@@ -97,6 +98,11 @@ export async function planPresetBuild(
   const del: PresetChannelOp[] = [];
   const unchanged: PresetChannelOp[] = [];
   const catalogKeys = new Set<string>();
+
+  // Anything to build (not just deletes) needs a library to resolve against; fail loudly instead of planning
+  // creates/updates that would each resolve to zero items and be skipped.
+  const anyEnabled = targets.some((pkg) => pkg.channels.some((ch) => (enabled ? enabled.has(ch.key) : true)));
+  if (anyEnabled) await assertPresetLibraries(prisma, sourceId);
 
   // Collect creates first so numbers/callsigns can be reserved in two passes below.
   const pendingCreates: { pkg: PresetPackage; ch: PresetChannel }[] = [];

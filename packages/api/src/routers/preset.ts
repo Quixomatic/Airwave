@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { adminProcedure, router } from "../index";
+import { toTRPC } from "../lib/to-trpc";
 import { generateLineup } from "../services/generator/generate";
 import { type PresetChannelOp, getPresetCatalog, planPresetBuild } from "../services/generator/plan";
 import {
@@ -12,18 +13,19 @@ import {
   startPresetRun,
 } from "../services/generator/preset-run";
 import { getPresetRunner } from "../services/generator/preset-runner";
+import { assertPresetLibraries, defaultPresetSourceId } from "../services/generator/preset-source";
 import { PRESET_CHANNELS_BY_KEY } from "../services/generator/presets";
 import { previewFilter } from "../services/agent/tools";
 
-/** Resolve the target media source: the given id, or the first enabled source. */
+/** Resolve the target media source: the given id, or the default (then oldest) enabled source. */
 async function resolveSourceId(
   prisma: Parameters<typeof getPresetCatalog>[0],
   sourceId?: string,
 ): Promise<string> {
   if (sourceId) return sourceId;
-  const source = await prisma.mediaSource.findFirst({ where: { enabled: true }, select: { id: true } });
-  if (!source) throw new TRPCError({ code: "NOT_FOUND", message: "No connected source." });
-  return source.id;
+  const id = await defaultPresetSourceId(prisma);
+  if (!id) throw new TRPCError({ code: "NOT_FOUND", message: "No connected source." });
+  return id;
 }
 
 const selectionSchema = z.object({ channelKeys: z.array(z.string()) });
@@ -66,6 +68,7 @@ export const presetRouter = router({
       const entry = PRESET_CHANNELS_BY_KEY.get(input.channelKey);
       if (!entry) throw new TRPCError({ code: "NOT_FOUND", message: `Unknown preset channel "${input.channelKey}".` });
       const sourceId = await resolveSourceId(ctx.prisma, input.sourceId);
+      await assertPresetLibraries(ctx.prisma, sourceId).catch(toTRPC);
       const ch = entry.channel;
       const result = await previewFilter(ctx.prisma, {
         mediaSourceId: sourceId,
@@ -95,7 +98,7 @@ export const presetRouter = router({
     .input(z.object({ selection: selectionSchema, sourceId: z.string().optional() }))
     .query(async ({ ctx, input }) => {
       const sourceId = await resolveSourceId(ctx.prisma, input.sourceId);
-      const plan = await planPresetBuild(ctx.prisma, sourceId, { selection: input.selection });
+      const plan = await planPresetBuild(ctx.prisma, sourceId, { selection: input.selection }).catch(toTRPC);
       return {
         sourceId,
         counts: {
@@ -120,6 +123,10 @@ export const presetRouter = router({
     .input(z.object({ selection: selectionSchema, sourceId: z.string().optional() }))
     .mutation(async ({ ctx, input }) => {
       const sourceId = await resolveSourceId(ctx.prisma, input.sourceId);
+      // Fail before dispatch: once the run starts, a library-less source would just skip every channel.
+      if (input.selection.channelKeys.some((k) => PRESET_CHANNELS_BY_KEY.has(k))) {
+        await assertPresetLibraries(ctx.prisma, sourceId).catch(toTRPC);
+      }
       const runner = getPresetRunner();
 
       if (runner) {

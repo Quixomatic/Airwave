@@ -1,8 +1,7 @@
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
 import { adminProcedure, router } from "../index";
-import { ApiError } from "../services/errors";
+import { toTRPC } from "../lib/to-trpc";
 import {
   getTimelineWindow,
   qualityList,
@@ -15,22 +14,6 @@ import {
   heartbeatSession,
   listActiveSessions,
 } from "../services/playback/sessions";
-
-/** Map a service-layer ApiError onto tRPC's error codes. */
-function toTRPC(err: unknown): never {
-  if (err instanceof ApiError) {
-    const code =
-      err.status === 404
-        ? "NOT_FOUND"
-        : err.status === 412
-          ? "PRECONDITION_FAILED"
-          : err.status === 403
-            ? "FORBIDDEN"
-            : "BAD_REQUEST";
-    throw new TRPCError({ code, message: err.message });
-  }
-  throw err;
-}
 
 /**
  * Playback brokering + in-house session tracking for the (admin-side) preview
