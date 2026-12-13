@@ -84,13 +84,32 @@ describe("validatePlanItems (#81)", () => {
     expect(repaired.callsign).toBe("KAIJUT");
     expect(result.repairedChannels).toBe(1);
     expect(result.droppedChannels).toBe(0);
-    expect(log).toContain('repaired channel packages[0].channels[0] "Kaiju Theatre" (callsign "kaiju-tv!" → "KAIJUT")');
+    expect(log).toContain('repaired channel packages[0].channels[0] "Kaiju Theatre" (callsign normalized to "KAIJUT")');
+    expect(log).not.toContain("kaiju-tv!");
     expect(log).toContain("packages[0].channels[0].callsign: Too big: expected string to have <=6 characters");
   });
 
   test("a callsign that normalizes to nothing becomes null", () => {
     const { result } = run({ packages: [pkg([channel({ callsign: "!!!!!!!!" })])] });
     expect(result.packages[0]!.channels[0]!.callsign).toBeNull();
+  });
+
+  test("a short but malformed callsign is normalized too, and a valid one is left alone", () => {
+    const { result, log } = run({
+      packages: [
+        pkg([
+          channel({ key: "a", name: "A", callsign: "a-b" }),
+          channel({ key: "b", name: "B", callsign: "!!!" }),
+          channel({ key: "c", name: "C", callsign: "TOONS" }),
+          channel({ key: "d", name: "D", callsign: null }),
+        ]),
+      ],
+    });
+    expect(result.packages[0]!.channels.map((c) => c.callsign)).toEqual(["AB", null, "TOONS", null]);
+    expect(result.repairedChannels).toBe(2);
+    expect(log).toContain('repaired channel packages[0].channels[0] "A" (callsign normalized to "AB")');
+    expect(log).toContain('repaired channel packages[0].channels[1] "B" (callsign cleared)');
+    expect(log).not.toContain('"C"');
   });
 
   test("a channel with a bad callsign AND another bad field is still dropped", () => {
@@ -111,7 +130,8 @@ describe("validatePlanItems (#81)", () => {
     });
     const { log, lines } = run({ packages: [pkg([channel({ key: "ok" }), deep])] });
     expect(log).toContain("packages[0].channels[1].targetPoolSize:");
-    expect(log).toMatch(/packages\[0\]\.channels\[1\]\.filter(\.children\[0\]\.value)?:/);
+    expect(log).toContain("packages[0].channels[1].filter.children[0].value:");
+    expect(log).not.toContain("packages[0].channels[1].filter: Invalid input");
     // Issue lines carry paths and messages, never the echoed value.
     expect(lines.every((l) => l.length < 400)).toBe(true);
   });

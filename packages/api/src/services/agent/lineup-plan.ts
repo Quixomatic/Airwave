@@ -182,19 +182,33 @@ function formatIssuePath(path: readonly PropertyKey[]): string {
     .join("");
 }
 
+type IssueLike = { path: readonly PropertyKey[]; message: string; code?: string; errors?: readonly (readonly IssueLike[])[] };
+
+/**
+ * Expand a union failure into the issues of its closest branch (the one with the fewest issues), so a
+ * filter group missing one condition's `value` reports `filter.children[0].value` rather than a bare
+ * "Invalid input" on `filter`. Branch issue paths are relative to the union, so they're re-rooted here.
+ */
+function flattenIssues(issues: readonly IssueLike[], basePath: readonly PropertyKey[]): { path: PropertyKey[]; message: string }[] {
+  return issues.flatMap((issue) => {
+    const path = [...basePath, ...issue.path];
+    const branches = issue.code === "invalid_union" ? (issue.errors ?? []).filter((b) => b.length) : [];
+    if (!branches.length) return [{ path, message: issue.message }];
+    const closest = branches.reduce((best, branch) => (branch.length < best.length ? branch : best));
+    return flattenIssues(closest, path);
+  });
+}
+
 /** One `path: message` line per Zod issue, each with its FULL path from the lineup root. Never truncated. */
-export function formatZodIssues(
-  issues: readonly { path: readonly PropertyKey[]; message: string }[],
-  basePath: readonly PropertyKey[] = [],
-): string[] {
-  return issues.map((issue) => `${formatIssuePath([...basePath, ...issue.path]) || "(root)"}: ${issue.message}`);
+export function formatZodIssues(issues: readonly IssueLike[], basePath: readonly PropertyKey[] = []): string[] {
+  return flattenIssues(issues, basePath).map((issue) => `${formatIssuePath(issue.path) || "(root)"}: ${issue.message}`);
 }
 
 /** The Zod issues buried in an AI SDK error's cause chain (`NoObjectGenerated` → `TypeValidation` → `ZodError`). */
-function findZodIssues(err: unknown): { path: PropertyKey[]; message: string }[] | undefined {
+function findZodIssues(err: unknown): IssueLike[] | undefined {
   let current = err as { issues?: unknown; cause?: unknown } | undefined;
   for (let depth = 0; current && depth < 5; depth++) {
-    if (Array.isArray(current.issues)) return current.issues as { path: PropertyKey[]; message: string }[];
+    if (Array.isArray(current.issues)) return current.issues as IssueLike[];
     current = current.cause as typeof current;
   }
   return undefined;
@@ -217,10 +231,12 @@ function repairChannel(raw: unknown, issues: readonly { path: readonly PropertyK
   if (!issues.some((issue) => issue.path[0] === "callsign")) return null;
   const original = (raw as { callsign?: unknown }).callsign;
   const callsign = typeof original === "string" ? normalizeCallsign(original) || null : null;
-  return {
-    value: { ...(raw as Record<string, unknown>), callsign },
-    note: `callsign ${JSON.stringify(original) ?? "undefined"} → ${JSON.stringify(callsign)}`,
-  };
+  return { value: { ...(raw as Record<string, unknown>), callsign }, note: callsignNote(callsign) };
+}
+
+/** The repair note carries only the bounded (<=6 char) result, never the model's original value. */
+function callsignNote(callsign: string | null): string {
+  return callsign ? `callsign normalized to "${callsign}"` : "callsign cleared";
 }
 
 export type PlanValidationResult = {
@@ -273,7 +289,15 @@ export function validatePlanItems(raw: PlanEnvelope, log: (line: string) => void
       const where = `${formatIssuePath(channelPath)} ${itemLabel(rawChannel)}`;
       const first = plannedChannelSchema.safeParse(rawChannel);
       if (first.success) {
-        channels.push(first.data);
+        // Within the length limit but still malformed (lowercase, punctuation, nothing usable): normalize it
+        // to the same format an over-long one is repaired to, rather than passing it through.
+        const original = first.data.callsign;
+        const callsign = original === null ? null : normalizeCallsign(original) || null;
+        if (callsign !== original) {
+          repairedChannels++;
+          log(`[plan] repaired channel ${where} (${callsignNote(callsign)})`);
+        }
+        channels.push({ ...first.data, callsign });
         return;
       }
       const repair = repairChannel(rawChannel, first.error.issues);
