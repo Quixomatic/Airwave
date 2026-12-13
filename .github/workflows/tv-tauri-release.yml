@@ -79,13 +79,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # A `release_tag` dispatch builds the dispatch ref's code — refuse if its version isn't the tag's.
-      - name: Check version matches release_tag
+      # A `release_tag` dispatch builds the dispatch ref's code and only ever adds to an EXISTING release —
+      # refuse if the release is missing (the attach action would create one) or the version isn't the tag's.
+      - name: Check release_tag (existing release, matching version)
         if: inputs.release_tag != ''
         shell: bash
         env:
           TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json tagName >/dev/null || { echo "::error::no existing release for $TAG"; exit 1; }
           VER="$(node -p "require('./apps/tv-tauri/package.json').version")"
           [ "v$VER" = "$TAG" ] || { echo "::error::apps/tv-tauri is $VER but release_tag is $TAG — dispatch from a ref at $TAG"; exit 1; }
 

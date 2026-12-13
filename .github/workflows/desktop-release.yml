@@ -86,13 +86,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # A `release_tag` dispatch builds the dispatch ref's code — refuse if its version isn't the tag's.
-      - name: Check version matches release_tag
+      # A `release_tag` dispatch builds the dispatch ref's code and only ever adds to an EXISTING release —
+      # refuse if the release is missing (the attach action would create one) or the version isn't the tag's.
+      - name: Check release_tag (existing release, matching version)
         if: inputs.release_tag != ''
         shell: bash
         env:
           TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json tagName >/dev/null || { echo "::error::no existing release for $TAG"; exit 1; }
           VER="$(node -p "require('./apps/desktop/package.json').version")"
           [ "v$VER" = "$TAG" ] || { echo "::error::apps/desktop is $VER but release_tag is $TAG — dispatch from a ref at $TAG"; exit 1; }
 
@@ -151,10 +154,14 @@ jobs:
       - name: Determine build channel
         id: ch
         shell: bash
+        env:
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          # A release_tag dispatch derives the channel from the tag like a tag push does, so a repair never
+          # flips the existing release's prerelease flag.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -z "${{ inputs.release_tag }}" ]; then
             echo "channel=${{ github.event.inputs.channel }}" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.ref_name }}" == *"-canary"* ]]; then
+          elif [[ "$TAG" == *"-canary"* ]]; then
             echo "channel=canary" >> "$GITHUB_OUTPUT"
           else
             echo "channel=stable" >> "$GITHUB_OUTPUT"
@@ -326,7 +333,7 @@ jobs:
       # every matrix job attaches its own files, but only this one carries the body (others append empty).
       # Attaching happens on a v* tag push, or on a `release_tag` dispatch for the runners `release_os` selects.
       - name: Compose server release notes
-        if: matrix.os == 'macos-15' && (startsWith(github.ref, 'refs/tags/v') || (inputs.release_tag != '' && (inputs.release_os == 'all' || inputs.release_os == runner.os)))
+        if: matrix.os == 'macos-15' && ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.release_tag != '' && (inputs.release_os == 'all' || inputs.release_os == runner.os)))
         id: notes
         shell: bash
         env:
@@ -345,7 +352,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Attach to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || (inputs.release_tag != '' && (inputs.release_os == 'all' || inputs.release_os == runner.os))
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.release_tag != '' && (inputs.release_os == 'all' || inputs.release_os == runner.os))
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag || github.ref_name }}
