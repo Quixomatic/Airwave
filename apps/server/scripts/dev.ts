@@ -43,8 +43,11 @@ if (bundleMtime > sourceMtime) {
   // bundle of the server, carrying its top-level awaits + an `undici` import) makes the build fail with
   // "Top-level await is not supported with cjs" / "Could not resolve undici". Clean dist/ first — it's
   // gitignored build output that regenerates, and `build:standalone` already clears it for this exact reason.
+  // Absolute path, resolved from this file: since Bun 1.4.0, a recursive rmSync on Windows throws ENOENT for a path
+  // with a "./" or "../" segment, and `force` swallows it, so rmSync("./dist") silently left a stale dist/ in place.
   const { rmSync } = await import("node:fs");
-  rmSync("./dist", { recursive: true, force: true });
+  const { join } = await import("node:path");
+  rmSync(join(import.meta.dir, "..", "dist"), { recursive: true, force: true });
   const build = Bun.spawn(["bunx", "workflow", "build"], { stdio: ["ignore", "inherit", "inherit"] });
   if ((await build.exited) !== 0) {
     console.error("[dev] workflow build failed");
