@@ -1,0 +1,204 @@
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+
+import { MockLanguageModelV4 } from "ai/test";
+
+process.env.SKIP_ENV_VALIDATION = "1";
+
+let modelText = "";
+const model = new MockLanguageModelV4({
+  doGenerate: async () => ({
+    content: [{ type: "text", text: modelText }],
+    finishReason: { unified: "stop", raw: "stop" },
+    usage: {
+      inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+      outputTokens: { total: 1, text: 1, reasoning: 0 },
+    },
+    warnings: [],
+  }),
+});
+mock.module("./config", () => ({
+  getConnectionForRole: async () => ({ model: "mock" }),
+  getModel: () => model,
+}));
+
+const { formatZodIssues, planLineup, PlanFatalError, validatePlanItems } = await import("./lineup-plan");
+
+const channel = (over: Record<string, unknown> = {}) => ({
+  key: "saturday-morning",
+  name: "Saturday Morning",
+  description: "Cartoons.",
+  theme: "Classic cartoons.",
+  targetPoolSize: 200,
+  sortField: null,
+  sortDir: null,
+  ordering: "SHUFFLE",
+  callsign: "TOONS",
+  icon: "lucide:Tv",
+  mediaTypes: ["show"],
+  filter: { type: "condition", field: "genre", op: "is", value: "Animation" },
+  ...over,
+});
+
+const pkg = (channels: unknown[], over: Record<string, unknown> = {}) => ({
+  key: "kids",
+  existingKey: null,
+  name: "Kids",
+  description: "For kids.",
+  icon: "lucide:Baby",
+  accent: "red",
+  channels,
+  ...over,
+});
+
+function run(raw: { packages: unknown[] }) {
+  const lines: string[] = [];
+  const result = validatePlanItems(raw, (line) => lines.push(line));
+  return { result, lines, log: lines.join("\n") };
+}
+
+describe("validatePlanItems (#81)", () => {
+  test("a valid lineup passes untouched and logs nothing", () => {
+    const { result, lines } = run({ packages: [pkg([channel(), channel({ key: "b", name: "B" })])] });
+    expect(result.packages).toHaveLength(1);
+    expect(result.packages[0]!.channels).toHaveLength(2);
+    expect(lines).toEqual([]);
+  });
+
+  test("one unrepairable channel is dropped and the rest of the lineup survives", () => {
+    const bad = channel({ key: "bad", name: "Broken Channel", mediaTypes: [] });
+    const { result, log } = run({
+      packages: [
+        pkg([channel({ key: "a", name: "A" }), bad, channel({ key: "c", name: "C" })]),
+        pkg([channel({ key: "d", name: "D" })], { key: "movies", name: "Movies" }),
+      ],
+    });
+    expect(result.packages.map((p) => p.channels.map((c) => c.key))).toEqual([["a", "c"], ["d"]]);
+    expect(result).toMatchObject({ channelsIn: 4, droppedChannels: 1, repairedChannels: 0, droppedPackages: 0 });
+    expect(log).toContain('dropped channel packages[0].channels[1] "Broken Channel"');
+    expect(log).toContain("packages[0].channels[1].mediaTypes: Too small");
+  });
+
+  test("an over-long callsign is repaired, not dropped, and stays within the 6-char contract", () => {
+    const { result, log } = run({ packages: [pkg([channel({ name: "Kaiju Theatre", callsign: "kaiju-tv!" })])] });
+    const repaired = result.packages[0]!.channels[0]!;
+    expect(repaired.callsign).toBe("KAIJUT");
+    expect(result.repairedChannels).toBe(1);
+    expect(result.droppedChannels).toBe(0);
+    expect(log).toContain('repaired channel packages[0].channels[0] "Kaiju Theatre" (callsign "kaiju-tv!" → "KAIJUT")');
+    expect(log).toContain("packages[0].channels[0].callsign: Too big: expected string to have <=6 characters");
+  });
+
+  test("a callsign that normalizes to nothing becomes null", () => {
+    const { result } = run({ packages: [pkg([channel({ callsign: "!!!!!!!!" })])] });
+    expect(result.packages[0]!.channels[0]!.callsign).toBeNull();
+  });
+
+  test("a channel with a bad callsign AND another bad field is still dropped", () => {
+    const { result, log } = run({
+      packages: [pkg([channel({ key: "ok" }), channel({ key: "x", callsign: "TOOLONGX", ordering: "RANDOM" })])],
+    });
+    expect(result.packages[0]!.channels.map((c) => c.key)).toEqual(["ok"]);
+    expect(log).toContain("packages[0].channels[1].ordering:");
+    expect(log).toContain("packages[0].channels[1].callsign:");
+  });
+
+  test("the log carries every issue's full nested path, untruncated", () => {
+    const deep = channel({
+      name: "Deep",
+      filter: { type: "group", combinator: "or", children: [{ type: "condition", field: "genre", op: "is" }] },
+      description: "x".repeat(5_000),
+      targetPoolSize: "lots",
+    });
+    const { log, lines } = run({ packages: [pkg([channel({ key: "ok" }), deep])] });
+    expect(log).toContain("packages[0].channels[1].targetPoolSize:");
+    expect(log).toMatch(/packages\[0\]\.channels\[1\]\.filter(\.children\[0\]\.value)?:/);
+    // Issue lines carry paths and messages, never the echoed value.
+    expect(lines.every((l) => l.length < 400)).toBe(true);
+  });
+
+  test("a package with invalid fields is dropped with its channels; others survive", () => {
+    const { result, log } = run({
+      packages: [pkg([channel()], { key: "bad-pkg", name: "Bad", accent: "not-a-colour" }), pkg([channel({ key: "z" })], { key: "good" })],
+    });
+    expect(result.packages.map((p) => p.key)).toEqual(["good"]);
+    expect(result).toMatchObject({ droppedPackages: 1, droppedChannels: 1 });
+    expect(log).toContain('dropped package packages[0] "Bad" with its 1 channel(s):');
+    expect(log).toContain("packages[0].accent:");
+  });
+
+  test("a package left with no valid channels is dropped", () => {
+    const { result, log } = run({
+      packages: [pkg([channel({ mediaTypes: [] })], { name: "Empty" }), pkg([channel({ key: "z" })], { key: "good" })],
+    });
+    expect(result.packages.map((p) => p.key)).toEqual(["good"]);
+    expect(log).toContain('dropped package packages[0] "Empty": none of its channels passed validation');
+  });
+
+  test("when everything is dropped the result is empty (planLineup turns this into a PlanFatalError)", () => {
+    const { result } = run({ packages: [pkg([channel({ mediaTypes: [] }), "not even an object"])] });
+    expect(result.packages).toEqual([]);
+    expect(result.channelsIn).toBe(2);
+    expect(result.droppedChannels).toBe(2);
+  });
+});
+
+describe("formatZodIssues", () => {
+  test("joins the base path and issue path in bracket notation", () => {
+    expect(formatZodIssues([{ path: ["filter", "children", 2, "value"], message: "Required" }], ["packages", 1, "channels", 3])).toEqual([
+      "packages[1].channels[3].filter.children[2].value: Required",
+    ]);
+    expect(formatZodIssues([{ path: [], message: "Expected object" }])).toEqual(["(root): Expected object"]);
+  });
+});
+
+describe("planLineup with a model returning a partly invalid lineup", () => {
+  const prisma = {} as never;
+  afterEach(() => {
+    mock.restore();
+  });
+
+  test("keeps the valid rest, repairs the callsign, and still sends the strict schema to the model", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    spyOn(console, "log").mockImplementation(() => {});
+    modelText = JSON.stringify({
+      packages: [
+        pkg([
+          channel({ key: "a", name: "A", callsign: "KAIJUTV" }),
+          channel({ key: "b", name: "Bad", ordering: "RANDOM" }),
+          channel({ key: "c", name: "C" }),
+        ]),
+      ],
+    });
+    const draft = await planLineup(prisma, "ctx");
+    expect(draft.packages[0]!.channels.map((c) => [c.key, c.callsign])).toEqual([
+      ["a", "KAIJUT"],
+      ["c", "TOONS"],
+    ]);
+    const logged = warn.mock.calls.map((c) => c.join(" ")).join("\n");
+    expect(logged).toContain("packages[0].channels[1].ordering:");
+    expect(logged).toContain("packages[0].channels[0].callsign: Too big");
+
+    const sent = model.doGenerateCalls.at(-1)!.responseFormat as { schema: any };
+    const callsign = sent.schema.properties.packages.items.properties.channels.items.properties.callsign;
+    expect(JSON.stringify(callsign)).toContain('"maxLength":6');
+  });
+
+  test("an all-invalid lineup surfaces a clear PlanFatalError", async () => {
+    spyOn(console, "warn").mockImplementation(() => {});
+    spyOn(console, "log").mockImplementation(() => {});
+    modelText = JSON.stringify({ packages: [pkg([channel({ mediaTypes: [] })])] });
+    const err = await planLineup(prisma, "ctx").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PlanFatalError);
+    expect((err as Error).message).toContain("Planner returned no usable channels: all 1 failed validation");
+  });
+
+  test("an envelope failure logs the Zod issues instead of the truncated echoed value", async () => {
+    const error = spyOn(console, "error").mockImplementation(() => {});
+    modelText = JSON.stringify({ lineup: [] });
+    const err = await planLineup(prisma, "ctx").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PlanFatalError);
+    const logged = error.mock.calls.map((c) => c.join(" ")).join("\n");
+    expect(logged).toContain("[plan] schema issue: packages:");
+    expect(logged).not.toContain("[plan] cause:");
+  });
+});
