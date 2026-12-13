@@ -4,7 +4,7 @@
   re-expression of tv-web/tv-native FullChrome+FeaturePanel. PlayerHost owns the effectiveTime clock and
   pushes its status here each tick (`playerStatus`); this component renders it and, on a key, fires a
   one-word `command` (+ `commandArg`) back to PlayerHost. It owns the player keys while `active`:
-  closed → OK/▲/▼ opens the panel, Back → guide, ◄► → surf; open → row 0 scrubber (◄► seek, OK pause,
+  closed → OK/▲/▼ opens the panel, Back → guide, ◄► → surf; open → row 0 scrubber (◄► debounced scrub, OK pause,
   ▼ controls), row 1 controls (◄► move, OK activate, ▲ scrubber). Auto-hides after 8s. Nothing static is
   drawn on the live video (burn-in). Nodes are built in code (init) rather than XML — the scrubber is a
   variable-length pool. Increment C1: chip + scrubber + controls + nav; Info view + pickers = C2.

@@ -46,5 +46,7 @@
         <Timer id="timelineTimer" repeat="true" duration="120" />
         <!-- One-shot backstop: log a PlaybackLog row as "not_decoding" if a load never reaches playing/error. -->
         <Timer id="logTimer" repeat="false" duration="9" />
+        <!-- The ◄/► scrub debounce: restarted on every press; fires the single real seek 0.5s after the last. -->
+        <Timer id="scrubTimer" repeat="false" duration="0.5" />
     </children>
 </component>

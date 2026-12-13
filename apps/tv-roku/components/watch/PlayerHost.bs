@@ -6,6 +6,7 @@ import "pkg:/source/lib/registry.bs"
 import "pkg:/source/lib/guideLayout.bs"
 import "pkg:/source/lib/icon.bs"
 import "pkg:/source/input/keys.bs"
+import "pkg:/source/lib/scrub.bs"
 ' NOTE: the clock's core is named `seekTo` (not `goTo`) — `goTo` case-folds to the reserved `goto` keyword.
 ' Wall-clock/server-clock helpers are `wallMs`/`clockSec` — a plain `nowMs` collides with GuideLayout's param.
 
@@ -51,6 +52,7 @@ sub init()
     m.heartbeatTimer.observeField("fire", "onHeartbeat")
     m.timelineTimer.observeField("fire", "onTimelineRefresh")
     m.logTimer.observeField("fire", "onLogTimeout")
+    m.scrubTimer.observeField("fire", "onScrubCommit")
     Theme.setFont(m.status, Theme.FONT_REG, 22)
     m.status.visible = false   ' the chrome renders real state now; keep the label only as a silent scratch
     ' Per-channel playback options (the pickers drive these in Incr C2).
@@ -218,11 +220,17 @@ end sub
 sub onChromeCommand()
     cmd = m.chrome.command
     if cmd = "" then return
-    if cmd = "seekBack"
-        seekBy(-10.0)
-    else if cmd = "seekFwd"
-        seekBy(10.0)
-    else if cmd = "pause"
+    if cmd = "scrubBack"
+        scrubStep(-1)
+        return
+    else if cmd = "scrubFwd"
+        scrubStep(1)
+        return
+    end if
+    ' Any explicit action (live, restart, surf, back, a picker re-resolve, closing the panel, Info) drops a
+    ' pending scrub so its stale commit can't override it. Play/pause doesn't (tv-web/tv-native parity).
+    if cmd <> "pause" then cancelScrub()
+    if cmd = "pause"
         togglePause()
     else if cmd = "live"
         jumpToLive()
@@ -315,6 +323,7 @@ sub resetClock()
     m.pending = invalid        ' stashed load context for onMedia
     m.pendingBootstrap = false
     m.logCtx = invalid
+    cancelScrub()
 end sub
 
 ' Local wall-clock epoch ms (double — force past the 32-bit float quantization, the parseIso trap).
@@ -621,23 +630,36 @@ sub onTick()
     wallDt# = (nowWall# - m.lastTickMs) / 1000.0
     m.lastTickMs = nowWall#
     cur = m.current
-    if cur = invalid then return
+    if cur = invalid
+        Scrub.expire(m.scrub, nowWall#)   ' a commit that landed off air still releases its pinned preview
+        return
+    end if
 
+    ' While ◄/► presses are accumulating, hold the boundary auto-roll: a program/bumper ending under the
+    ' preview mustn't yank the user (and start a load that would swallow the commit) — the commit moves them.
+    scrubbing = Scrub.isScrubbing(m.scrub)
     effective# = 0.0
     if cur.kind = "PROGRAM"
         effective# = currentEffective()
-        if effective# >= cur.endS - 0.25
+        if effective# >= cur.endS - 0.25 and not scrubbing
             seekTo(cur.endS, false, 0)   ' ROLLOVER → next slot (may be a bumper → then next program)
+            return
+        end if
+        ' An EOF that onVideoState held back while scrubbing (then cancelled) would otherwise leave playback
+        ' stopped just shy of the 0.25s threshold — apply the same EOF backstop here once scrubbing ends.
+        if m.video.state = "finished" and effective# >= cur.endS - 2.0 and not scrubbing
+            seekTo(cur.endS, false, 0)
             return
         end if
     else
         if not m.paused then m.bumperEff = m.bumperEff + wallDt#
         effective# = m.bumperEff
-        if effective# >= cur.endS
+        if effective# >= cur.endS and not scrubbing
             seekTo(cur.endS, false, 0)
             return
         end if
     end if
+    Scrub.settle(m.scrub, effective#, nowWall#)   ' release the pinned preview once the committed seek lands
 
     publishStatus(cur, effective#, t#)
 end sub
@@ -716,7 +738,7 @@ sub onVideoState()
     else if st = "finished"
         ' keep-open EOF backstop: mpv/Video can stall on the last frame just shy of the slot boundary and
         ' never cross the 0.25s rollover threshold — roll to the next slot on EOF within 2s of the end.
-        if cur <> invalid and cur.kind = "PROGRAM" and currentEffective() >= cur.endS - 2.0 then seekTo(cur.endS, false, 0)
+        if cur <> invalid and cur.kind = "PROGRAM" and not Scrub.isScrubbing(m.scrub) and currentEffective() >= cur.endS - 2.0 then seekTo(cur.endS, false, 0)
     else if st = "error"
         m.status.text = "Video error"
         Log.warn("[player] video error code=" + Str(m.video.errorCode).Trim() + " msg=" + Log.trunc(m.video.errorMsg))
@@ -823,8 +845,37 @@ sub togglePause()
     onHeartbeat()   ' immediate beat so playback.paused/resumed lands in ~1s, not on the next 10s tick
 end sub
 
-sub seekBy(seconds as double)
-    seekTo(currentEffective() + seconds, false, 0)
+' ---- debounced ◄/► scrubbing (tv-web/tv-tauri/tv-native scrub-controller parity) --------------------
+' Each press moves a PREVIEW target (Scrub.press: flat 10s, clamped to [DVR floor, live]) that the scrubber
+' renders at once; the real seekTo fires ONCE, scrubTimer (0.5s) after the last press. Roku auto-repeats a held
+' ◄/►, so a hold is just a stream of presses. After the commit the thumb stays pinned at the target until the
+' real position lands (the settle, checked in onTick). seekTo itself is unchanged.
+sub scrubStep(dir as integer)
+    if m.slots.count() = 0 then return
+    target# = Scrub.press(m.scrub, dir, currentEffective(), m.slots[0].startS, clockSec())
+    Log.info("[scrub] dir=" + dir.toStr() + " target=" + isoOf(target#))
+    m.scrubTimer.control = "stop"
+    m.scrubTimer.control = "start"
+    if m.current <> invalid then publishStatus(m.current, currentEffective(), clockSec())
+end sub
+
+sub onScrubCommit()
+    r = Scrub.onTimer(m.scrub, m.transitioning, wallMs())
+    if r.action = "retry"
+        ' a seek/rollover load is in flight (seekTo would drop this) — try again on the next beat
+        m.scrubTimer.control = "start"
+    else if r.action = "abort"
+        Log.warn("[scrub] dropped: a load stayed in flight past the retry window")
+    else if r.action = "commit"
+        Log.info("[scrub] commit target=" + isoOf(r.target))
+        seekTo(r.target, false, 0)
+    end if
+end sub
+
+sub cancelScrub()
+    if m.scrub = invalid then m.scrub = Scrub.newState()
+    Scrub.cancel(m.scrub)
+    m.scrubTimer.control = "stop"
 end sub
 
 sub jumpToLive()
@@ -840,6 +891,7 @@ end sub
 ' ---- teardown ---------------------------------------------------------------
 
 sub teardown()
+    cancelScrub()
     m.tickTimer.control = "stop"
     m.heartbeatTimer.control = "stop"
     m.timelineTimer.control = "stop"
@@ -954,7 +1006,7 @@ sub publishStatus(cur as object, effective as double, t as double)
         canRestart: (cur.kind = "PROGRAM"),
         loading: false,
         bumperRemaining: -1,
-        scrubber: buildScrubber(effective, t)
+        scrubber: buildScrubber(scrubberTime(effective), t)
     }
     if isBumper
         rr = Int(cur.endS - effective + 0.999)
@@ -987,6 +1039,14 @@ sub publishStatus(cur as object, effective as double, t as double)
 
     m.chrome.playerStatus = status
 end sub
+
+' The instant the scrubber shows: the scrub preview while scrubbing/settling (thumb, fill, segments and
+' behind/LIVE all recomputed there), else the real effective time.
+function scrubberTime(effective as double) as double
+    pv = Scrub.displayTarget(m.scrub)
+    if pv <> invalid then return pv
+    return effective
+end function
 
 ' Map a timeline instant → a bar percentage (0–100): the focus program fills the wide middle; timeline
 ' before/after compresses into the fixed left/right peeks. Ported from tv-web buildScrubber's mapT.

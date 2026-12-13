@@ -1128,14 +1128,16 @@ function onKeyEvent(key as string, press as boolean) as boolean
 
     armHide()
     if key = Keys.BACK
+        fire("scrubCancel", "")   ' closing the panel drops a pending scrub (tv-web/tv-native parity)
         closePanel()
         return true
     end if
     if m.row = 0
+        ' ◄/► move the debounced scrub preview; Roku auto-repeats a held arrow, so a hold streams these.
         if key = Keys.LEFT
-            fire("seekBack", "")
+            fire("scrubBack", "")
         else if key = Keys.RIGHT
-            fire("seekFwd", "")
+            fire("scrubFwd", "")
         else if key = Keys.OK
             fire("pause", "")
         else if key = Keys.DOWN
@@ -1171,6 +1173,7 @@ sub activate(col as integer)
         closePanel()
         fire("surf", "")
     else if col = 3
+        fire("scrubCancel", "")
         setInfoMode(true)
     else if col = 4
         fire("live", "")
