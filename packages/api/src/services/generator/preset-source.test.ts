@@ -4,7 +4,8 @@ import type { PrismaClient } from "@airwave/db";
 
 import { ApiError } from "../errors";
 import { planPresetBuild } from "./plan";
-import { assertPresetLibraries, defaultPresetSourceId } from "./preset-source";
+import { failRunOnPrecondition } from "./preset-run";
+import { assertPresetLibraries, buildEachPresetSource, defaultPresetSourceId, NoPresetLibrariesError } from "./preset-source";
 
 type Source = { id: string; enabled: boolean; isDefault: boolean; createdAt: Date };
 type Library = { mediaSourceId: string; type: string; enabled: boolean };
@@ -130,5 +131,74 @@ describe("planPresetBuild", () => {
     const plan = await planPresetBuild(prisma, "s1", { selection: { channelKeys: [] } });
     expect(plan.delete.map((op) => op.channelId)).toEqual(["c1"]);
     expect(plan.create).toHaveLength(0);
+  });
+});
+
+describe("buildEachPresetSource", () => {
+  const sources = [
+    { id: "music", name: "Music Server" },
+    { id: "plex", name: "Main Plex" },
+  ];
+
+  test("a library-less source is skipped and later sources still build", async () => {
+    const built: string[] = [];
+    const r = await buildEachPresetSource(sources, async (id) => {
+      if (id === "music") throw new NoPresetLibrariesError();
+      built.push(id);
+    });
+    expect(built).toEqual(["plex"]);
+    expect(r.skipped).toEqual(["Music Server"]);
+  });
+
+  test("fails when every source was skipped", async () => {
+    const err = await buildEachPresetSource(sources, async () => {
+      throw new NoPresetLibrariesError();
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).message).toContain("Music Server, Main Plex");
+  });
+
+  test("any other error still aborts the loop", async () => {
+    const built: string[] = [];
+    const err = await buildEachPresetSource(sources, async (id) => {
+      if (id === "music") throw new Error("Plex down");
+      built.push(id);
+    }).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Plex down");
+    expect(built).toEqual([]);
+  });
+
+  test("runs the abort check before each source", async () => {
+    let checks = 0;
+    await buildEachPresetSource(sources, async () => {}, () => checks++);
+    expect(checks).toBe(2);
+  });
+});
+
+describe("failRunOnPrecondition", () => {
+  const makeRunPrisma = () => {
+    const updates: { id: string; status: string }[] = [];
+    const prisma = {
+      presetRun: {
+        update: ({ where, data }: { where: { id: string }; data: { status: string } }) => {
+          updates.push({ id: where.id, status: data.status });
+          return Promise.resolve({});
+        },
+      },
+    } as unknown as PrismaClient;
+    return { prisma, updates };
+  };
+
+  test("closes the run as failed on the no-library precondition", async () => {
+    const { prisma, updates } = makeRunPrisma();
+    expect(await failRunOnPrecondition(prisma, "run1", new NoPresetLibrariesError())).toBe(true);
+    expect(updates).toEqual([{ id: "run1", status: "failed" }]);
+  });
+
+  test("leaves other errors to the retry path", async () => {
+    const { prisma, updates } = makeRunPrisma();
+    expect(await failRunOnPrecondition(prisma, "run1", new Error("db blip"))).toBe(false);
+    expect(await failRunOnPrecondition(prisma, "run1", new ApiError(412, "other"))).toBe(false);
+    expect(updates).toEqual([]);
   });
 });

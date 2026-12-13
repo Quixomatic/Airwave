@@ -13,6 +13,7 @@
  * (retried, checkpointed). After editing this file you MUST re-run `bunx workflow build`.
  */
 import prisma from "@airwave/db";
+import { FatalError } from "workflow";
 
 import {
   loadPresetSource,
@@ -21,7 +22,12 @@ import {
   upsertPresetPackages,
 } from "@airwave/api/services/generator/generate";
 import { type PresetChannelOp, planPresetBuild } from "@airwave/api/services/generator/plan";
-import { finishPresetRun, startChannelTrace, updateChannelTrace } from "@airwave/api/services/generator/preset-run";
+import {
+  failRunOnPrecondition,
+  finishPresetRun,
+  startChannelTrace,
+  updateChannelTrace,
+} from "@airwave/api/services/generator/preset-run";
 import type { PresetRunArgs } from "@airwave/api/services/generator/preset-runner";
 import { getAppSettings } from "@airwave/api/services/settings/index";
 
@@ -65,7 +71,14 @@ export async function presetWorkflow(args: PresetRunArgs): Promise<PresetReport>
 async function prepareStep(args: PresetRunArgs): Promise<{ ops: PresetChannelOp[]; concurrency: number }> {
   "use step";
   await upsertPresetPackages(prisma, "all");
-  const plan = await planPresetBuild(prisma, args.sourceId, { selection: args.selection });
+  let plan: Awaited<ReturnType<typeof planPresetBuild>>;
+  try {
+    plan = await planPresetBuild(prisma, args.sourceId, { selection: args.selection });
+  } catch (err) {
+    // A library-less source fails identically on every retry: close the run and make it terminal.
+    if (await failRunOnPrecondition(prisma, args.runId, err)) throw new FatalError((err as Error).message);
+    throw err;
+  }
   const settings = await getAppSettings(prisma);
   const concurrency = settings.channelBuildConcurrency ?? DEFAULT_CONCURRENCY;
   // Deletes first (free numbers), then creates + updates.
