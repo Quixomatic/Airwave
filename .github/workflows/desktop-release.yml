@@ -26,6 +26,15 @@ on:
         type: choice
         options: [stable, canary]
         default: stable
+      release_tag:
+        description: "Attach the built artifacts to this EXISTING release tag (e.g. v0.16.18). Builds the DISPATCH ref's code, so its version must match the tag. Blank = build + upload workflow artifacts only."
+        type: string
+        default: ""
+      release_os:
+        description: "With release_tag: which runners' artifacts to attach (the others still build but upload only workflow artifacts)."
+        type: choice
+        options: [all, macOS, Windows, Linux]
+        default: all
 
 concurrency:
   group: desktop-release-${{ github.ref }}
@@ -76,6 +85,16 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # A `release_tag` dispatch builds the dispatch ref's code — refuse if its version isn't the tag's.
+      - name: Check version matches release_tag
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          VER="$(node -p "require('./apps/desktop/package.json').version")"
+          [ "v$VER" = "$TAG" ] || { echo "::error::apps/desktop is $VER but release_tag is $TAG — dispatch from a ref at $TAG"; exit 1; }
 
       # GitHub's macOS runners are near-full — the electrobun build + `hdiutil` DMG creation runs out of disk
       # ("No space left on device"). Free the big, SAFE-to-remove hogs (iOS/tvOS/watchOS simulator runtimes ~7GB
@@ -305,12 +324,15 @@ jobs:
 
       # Compose the "Airwave Server" section ONCE (on the arm64 mac job) so it's appended a single time —
       # every matrix job attaches its own files, but only this one carries the body (others append empty).
+      # Attaching happens on a v* tag push, or on a `release_tag` dispatch for the runners `release_os` selects.
       - name: Compose server release notes
-        if: startsWith(github.ref, 'refs/tags/v') && matrix.os == 'macos-15'
+        if: matrix.os == 'macos-15' && (startsWith(github.ref, 'refs/tags/v') || (inputs.release_tag != '' && (inputs.release_os == 'all' || inputs.release_os == runner.os)))
         id: notes
         shell: bash
+        env:
+          TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${TAG#v}"
           {
             echo 'body<<NOTES'
             echo '## 🖥️ Airwave Server (desktop app)'
@@ -323,9 +345,10 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Attach to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || (inputs.release_tag != '' && (inputs.release_os == 'all' || inputs.release_os == runner.os))
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: apps/desktop/artifacts/*
           draft: false
           prerelease: ${{ steps.ch.outputs.channel == 'canary' }}

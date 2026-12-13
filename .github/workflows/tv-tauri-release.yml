@@ -79,6 +79,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # A `release_tag` dispatch builds the dispatch ref's code — refuse if its version isn't the tag's.
+      - name: Check version matches release_tag
+        if: inputs.release_tag != ''
+        shell: bash
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          VER="$(node -p "require('./apps/tv-tauri/package.json').version")"
+          [ "v$VER" = "$TAG" ] || { echo "::error::apps/tv-tauri is $VER but release_tag is $TAG — dispatch from a ref at $TAG"; exit 1; }
+
       - name: Not yet supported (${{ matrix.os }})
         if: ${{ !matrix.supported }}
         shell: bash
