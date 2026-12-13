@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import * as RN from "react-native";
 
 import { tvEventToKey, type KeyEvent, type SemanticKey } from "./keys";
+import { recordTraceEvent, type RawTVEvent } from "./remote-trace";
 
 /**
  * The input dispatcher — the RN-TV port of tv-web's `lib/input/dispatcher.ts`. Same model: a single
@@ -76,7 +77,7 @@ export function useKeyLayer(opts: { id: string; priority: number; active?: boole
  */
 export function useTVInput() {
   const RNTV = RN as unknown as {
-    useTVEventHandler?: (cb: (e: { eventType: string; eventKeyAction?: number }) => void) => void;
+    useTVEventHandler?: (cb: (e: RawTVEvent) => void) => void;
     TVEventControl?: { enableTVMenuKey?: () => void; disableTVMenuKey?: () => void };
   };
   const useTVEventHandler = RNTV.useTVEventHandler;
@@ -98,6 +99,7 @@ export function useTVInput() {
       // keys and feed them into the zone stack like any other key — the *behavior* (a repeat interval while
       // held) is owned by whichever layer is on top (the feature-panel CHROME zone), NOT here. That keeps
       // this global source dumb and can never affect a zone that doesn't opt in (e.g. the guide).
+      recordTraceEvent(e, performance.now());
       const et = e.eventType;
       if (et === "longLeft" || et === "longRight") {
         dispatchKey(e.eventKeyAction === 1 ? "holdEnd" : et === "longLeft" ? "leftHold" : "rightHold");
