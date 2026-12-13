@@ -59,10 +59,10 @@ describe("lucideIconFrom", () => {
 describe("the classic rows' icon lookup", () => {
   const src = readFileSync(join(import.meta.dir, "layout.ts"), "utf8");
 
-  test("takes the rule from icon-id for channels and packages alike, and does not depend on the native path's extraction of lucide's internals", () => {
-    expect(src).toContain('import { lucideIconFrom } from "./icon-id"');
+  test("is unchanged by the native rows: it depends on neither icon-id nor the native path's extraction of lucide's internals", () => {
+    expect(src).not.toMatch(/from "\.\/icon-id"/);
     expect(src).not.toMatch(/from "\.\/lucide-nodes"/);
-    expect(src).toMatch(/export function channelIcon[\s\S]*?lucideIconFrom<IconCmp>\(LUCIDE, id\) \?\? LucideIcons\.Radio/);
-    expect(src).toMatch(/export function pkgIconCmp[\s\S]*?lucideIconFrom<IconCmp>\(LUCIDE, id\) \?\? LucideIcons\.Folder/);
+    expect(src).toMatch(/export function channelIcon[\s\S]*?return LUCIDE\[id\.slice\(7\)\] \?\? LucideIcons\.Radio;/);
+    expect(src).toMatch(/export function pkgIconCmp[\s\S]*?return LUCIDE\[id\.slice\(7\)\] \?\? LucideIcons\.Folder;/);
   });
 });

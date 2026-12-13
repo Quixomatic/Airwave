@@ -12,9 +12,9 @@ import { lucideIconExport, lucideIconName } from "./icon-id";
  * relies on the library's internals (verified for lucide-react-native 1.25), so lucide-nodes.test.ts checks the extraction
  * for every icon the app can name; a release that moves it fails there, and any icon that can't be read draws as Radio.
  *
- * Which icon a channel shows follows the React Native rows' `channelIcon()`, and the two read an id with one rule (`lucideIconName`, in
- * icon-id.ts): a `lucide:<Name>` id that names a lucide icon is that icon, and everything else (no id, an unknown name, an export
- * that is not an icon, every `phosphor:*` id) is Radio. Only this native path needs the icon's drawing instructions; `channelIcon()` does not.
+ * Which icon a channel shows follows the React Native rows' `channelIcon()`: a `lucide:<Name>` id that names a lucide icon is that icon
+ * (`lucideIconName`, in icon-id.ts), and everything else (no id, an unknown name, an export that is not an icon, every `phosphor:*` id) is
+ * Radio. Only this native path needs the icon's drawing instructions; `channelIcon()` does not.
  */
 export type IconNode = [tag: string, attrs: Record<string, string | number>][];
 

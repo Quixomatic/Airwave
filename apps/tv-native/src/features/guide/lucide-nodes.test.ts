@@ -87,9 +87,9 @@ describe("resolveIconId", () => {
 });
 
 describe("the classic and the native rows read the same icons", () => {
-  // The classic rows look an id up with `lucideIconFrom` (layout.ts `channelIcon` and `pkgIconCmp`, which fall back to Radio and Folder where it
-  // finds nothing); the native rows with `resolveIconId` (Radio where it finds nothing readable). An id one draws and the other does not is a
-  // channel that shows two different icons, or that crashes one of them.
+  // `lucideIconFrom` is the icon-id rule: for every real lucide icon it finds the same component layout.ts `channelIcon` does. The native rows
+  // read ids with `resolveIconId` (Radio where it finds nothing readable). An icon one draws and the other does not is a channel that shows two
+  // different icons.
   const NOT_ICONS = ["Icon", "createLucideIcon", "icons", "IconContext", "LucideProvider", "useLucideContext", "LucideIcon", "IconBase", "SSRBase", "NotAnIcon", "constructor", "toString", "__proto__", "hasOwnProperty", "default"];
 
   test("lucide:Icon, lucide:createLucideIcon and lucide:icons are no icon in either: the classic lookup finds nothing and the native one is Radio", () => {

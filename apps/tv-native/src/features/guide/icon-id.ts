@@ -1,11 +1,9 @@
 /**
- * How an icon id is read, for both renderers. A channel's icon is stored as an icon-set id (`lucide:Radio`); this is the one rule that
- * says which lucide icon NAME an id points at. What each renderer does with the name differs: the React Native rows look the icon up
- * as a component (layout.ts `channelIcon`), the native rows need its drawing instructions (lucide-nodes.ts, which reads them out of the
- * library's internals and so is only ever on the native path). Keeping the rule here, free of both, is what lets the classic rows on
- * every platform draw the icon without depending on that extraction.
+ * How the native rows read an icon id. A channel's icon is stored as an icon-set id (`lucide:Radio`); this says which lucide icon NAME an
+ * id points at, the same name the React Native rows look up as a component (layout.ts `channelIcon`, which this does not change). The
+ * native rows need the icon's drawing instructions (lucide-nodes.ts, which reads them out of the library's internals).
  *
- * It also says which of the library's exports are icons at all (`isLucideIcon`), so the two renderers accept exactly the same ids.
+ * It also says which of the library's exports are icons at all (`isLucideIcon`), so an id that names something else draws Radio natively.
  *
  * No react-native imports, so `bun test` can load it.
  */
