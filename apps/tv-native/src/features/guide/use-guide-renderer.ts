@@ -38,6 +38,8 @@ export function useGuideRenderer(): RendererDecision {
     sessionError,
   });
   useEffect(() => {
+    // Only Android has a choice to report: every other platform always draws the classic rows and logs nothing new.
+    if (Platform.OS !== "android") return;
     logGuideRenderer(decision, sessionError, logLine);
   }, [decision.renderer, decision.reason, sessionError]);
   return decision;

@@ -71,7 +71,8 @@ export default function RootLayout() {
   useAndroidBack();
 
   useEffect(() => {
-    void Promise.all([loadSession(), loadDevice(), hydrateNetwork(), hydrateAudioMode(), hydrateGuidePrefs()]).finally(() => {
+    // The guide prefs only hold the Android TV renderer choice: other platforms never read them.
+    void Promise.all([loadSession(), loadDevice(), hydrateNetwork(), hydrateAudioMode(), Platform.OS === "android" ? hydrateGuidePrefs() : undefined]).finally(() => {
       setReady(true);
       // Refresh which Plex connection this device can actually reach (local → remote → relay) so
       // off-network playback streams from the right URL. Non-blocking; the first media request uses

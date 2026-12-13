@@ -1,6 +1,6 @@
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import type { ComponentType } from "react";
-import type { NativeSyntheticEvent, ViewProps } from "react-native";
+import { type NativeSyntheticEvent, Platform, type ViewProps } from "react-native";
 
 /** One program as the native side reads it. `sub` is the cell's second line, built in JS. */
 export type PackedProgram = [id: string, startMs: number, durationSeconds: number, title: string, sub: string];
@@ -50,7 +50,8 @@ type NativeGuideModule = {
   setGlyphs(json: string): number;
 };
 
-export const nativeGuide: NativeGuideModule | null = requireOptionalNativeModule<NativeGuideModule>("NativeGuide");
+// Android only: every other platform never looks the module up, so nothing native is touched there.
+export const nativeGuide: NativeGuideModule | null = Platform.OS === "android" ? requireOptionalNativeModule<NativeGuideModule>("NativeGuide") : null;
 
 export type NativeGuideErrorEvent = NativeSyntheticEvent<{ message: string }>;
 
