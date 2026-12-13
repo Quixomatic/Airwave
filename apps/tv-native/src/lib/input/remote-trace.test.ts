@@ -33,12 +33,17 @@ describe("panGestures", () => {
     expect(g[0]).toMatchObject({ durationMs: 48, endX: 580, endY: 5, maxAbsX: 600, maxAbsY: 20, peakAbsVx: 1200, events: 4, ended: true });
   });
 
-  test("a pan that goes silent (cancelled, so no Ended) is closed by the gap", () => {
+  test("a cancelled pan (no Ended) is closed by the next touch", () => {
     const g = panGestures([pan(0, "Began", 0, 0), pan(16, "Changed", 40, 0), pan(1000, "Began", 0, 0), pan(1016, "Ended", 0, 90)]);
     expect(g.map((x) => [x.ended, x.maxDist])).toEqual([
       [false, 40],
       [true, 90],
     ]);
+  });
+
+  test("a thumb pausing mid-swipe stays one gesture", () => {
+    const g = panGestures([pan(0, "Began", 0, 0), pan(16, "Changed", 100, 0), pan(600, "Changed", 600, 0), pan(616, "Ended", 600, 0)]);
+    expect(g.map((x) => [x.ended, x.maxAbsX])).toEqual([[true, 600]]);
   });
 
   test("ignores everything that is not a pan", () => {

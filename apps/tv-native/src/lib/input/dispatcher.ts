@@ -87,7 +87,8 @@ export function useKeyLayer(opts: { id: string; priority: number; active?: boole
 export function swipeTarget(): SwipeTarget {
   for (const layer of layers) {
     const s = layer.swipe();
-    if (s !== undefined) return { id: layer, policy: s || null };
+    // The policy object stands for the area inside the layer (the guide's grid vs its sidebar, the panel's scrubber vs its buttons).
+    if (s !== undefined) return { id: layer, area: s, policy: s || null };
   }
   return { id: null, policy: null };
 }
@@ -127,7 +128,7 @@ const stepper = createSwipeStepper({
     const t = swipeTarget();
     if (!t.policy || getRemotePrefs().momentum) return t;
     const off = { momentum: 0 };
-    return { id: t.id, policy: { ...t.policy, ...off, horizontal: t.policy.horizontal && { ...t.policy.horizontal, ...off } } };
+    return { ...t, policy: { ...t.policy, ...off, horizontal: t.policy.horizontal && { ...t.policy.horizontal, ...off } } };
   },
   emit: (dir, fresh) => void dispatchKey(dir, undefined, { fresh }),
   now: () => performance.now(),

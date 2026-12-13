@@ -88,15 +88,15 @@ export type PanGesture = {
   peakAbsVx: number;
   peakAbsVy: number;
   events: number;
-  /** True when the gesture closed on an Ended event (false: it went silent). */
+  /** True when the gesture closed on an Ended event (false: it was cancelled, or the trace stopped first). */
   ended: boolean;
 };
 
-/** Group the pan events of a trace into gestures. `gapMs` closes a gesture that never sent Ended. */
-export function panGestures(trace: TraceEvent[], gapMs = 300): PanGesture[] {
+/** Group the pan events of a trace into gestures, by touch: Began opens one (closing a previous one that never sent Ended, i.e. was
+ *  cancelled) and Ended closes it. A thumb pausing on the surface stays one gesture however long it rests. */
+export function panGestures(trace: TraceEvent[]): PanGesture[] {
   const out: PanGesture[] = [];
   let cur: PanGesture | null = null;
-  let last = 0;
   const close = (ended: boolean) => {
     if (cur) {
       cur.ended = ended;
@@ -106,7 +106,7 @@ export function panGestures(trace: TraceEvent[], gapMs = 300): PanGesture[] {
   };
   for (const e of trace) {
     if (e.type !== "pan") continue;
-    if (cur && (e.state === "Began" || e.t - last > gapMs)) close(false);
+    if (cur && e.state === "Began") close(false);
     if (!cur) cur = { start: e.t, durationMs: 0, endX: 0, endY: 0, maxAbsX: 0, maxAbsY: 0, maxDist: 0, peakAbsVx: 0, peakAbsVy: 0, events: 0, ended: false };
     const g: PanGesture = cur;
     const x = e.x ?? 0;
@@ -120,7 +120,6 @@ export function panGestures(trace: TraceEvent[], gapMs = 300): PanGesture[] {
     g.maxDist = Math.max(g.maxDist, Math.hypot(x, y));
     g.peakAbsVx = Math.max(g.peakAbsVx, Math.abs(e.vx ?? 0));
     g.peakAbsVy = Math.max(g.peakAbsVy, Math.abs(e.vy ?? 0));
-    last = e.t;
     if (e.state === "Ended") close(true);
   }
   close(false);

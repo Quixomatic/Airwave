@@ -87,8 +87,11 @@ export type PanPhase = "begin" | "move" | "end";
 /** One pan sample: translation since touch-down (root-view points) and velocity (points/s). */
 export type PanSample = { phase: PanPhase; x: number; y: number; vx: number; vy: number };
 
-/** The zone in charge: its identity (a change mid-gesture stops the gesture) and its policy (null: swipes off). */
-export type SwipeTarget = { id: unknown; policy: SwipePolicy | null };
+/**
+ * The zone in charge: its identity, the area within it (a change of either mid-gesture stops the gesture and drops anything pending, so
+ * steps queued for one area never land in the next) and its policy (null: swipes off).
+ */
+export type SwipeTarget = { id: unknown; area?: unknown; policy: SwipePolicy | null };
 
 export type StepperDeps = {
   config: StepperConfig;
@@ -161,7 +164,10 @@ export function createSwipeStepper(deps: StepperDeps): SwipeStepper {
   };
 
   /** Still the same zone in charge? If not, the gesture and anything pending is dropped. */
-  const sameTarget = (gesture: Gesture) => deps.target().id === gesture.target.id;
+  const sameTarget = (gesture: Gesture) => {
+    const t = deps.target();
+    return t.id === gesture.target.id && t.area === gesture.target.area;
+  };
 
   const schedule = () => {
     if (drainTimer !== null) return;
@@ -211,8 +217,11 @@ export function createSwipeStepper(deps: StepperDeps): SwipeStepper {
   const armIdle = () => {
     clearIdle();
     idleTimer = deps.setTimer(() => {
+      // The pan went silent without a lift (a cancelled pan sends nothing): the gesture is over and nothing pending goes out.
       idleTimer = null;
       g = null;
+      current = null;
+      stopOutput();
     }, c.idleMs);
   };
 

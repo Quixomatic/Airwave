@@ -280,6 +280,29 @@ describe("buttons, holds and zone changes", () => {
     ]);
   });
 
+  test("a pan that goes silent drops the steps still queued", () => {
+    const r = rig({ policy: { ...LIST, stepDist: 0.1, minIntervalMs: 110 }, config: { gainMax: 1 } });
+    r.s.pan({ phase: "begin", x: 0, y: 0, vx: 0, vy: 0 });
+    r.advance(10);
+    r.s.pan({ phase: "move", x: 0, y: 450, vx: 0, vy: 0 });
+    r.advance(2000);
+    // One step at once, two more paced at 110 ms; the idle timeout (250 ms) drops the fourth.
+    expect(r.out.map((o) => o[2] - r.out[0]![2])).toEqual([0, 110, 220]);
+  });
+
+  test("steps queued for one area never land in the next (same layer, new area)", () => {
+    const r = rig({ config: { gainMax: 1 } });
+    const grid = { ...LIST };
+    r.setTarget({ id: "guide", area: LIST, policy: LIST });
+    r.s.pan({ phase: "begin", x: 0, y: 0, vx: 0, vy: 0 });
+    r.advance(10);
+    r.s.pan({ phase: "move", x: 700, y: 0, vx: 0, vy: 0 });
+    // The first step moved focus into another area of the same layer.
+    r.setTarget({ id: "guide", area: grid, policy: grid });
+    r.advance(2000);
+    expect(r.dirs()).toEqual(["right"]);
+  });
+
   test("reset drops anything queued", () => {
     const r = rig({ policy: { ...LIST, maxSteps: 10 }, config: { gainMax: 1 } });
     r.stroke(0, 800, { n: 1, dtMs: 10 });
