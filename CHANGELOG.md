@@ -2,6 +2,29 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.12] - 2026-12-13
+
+The AI lineup planner keeps the valid part of a plan instead of rejecting the whole lineup over one bad field (fixes #81).
+
+### Fixed
+- **Per-channel validation in the planner** (`packages/api/src/services/agent/lineup-plan.ts`). The model's output is
+  checked for its outer shape, then each package and channel is validated on its own against the existing strict
+  schemas. An over-long or malformed callsign is normalized (uppercase A–Z0–9, at most 6 characters, else cleared);
+  any other invalid channel is dropped, and a package with invalid fields or no valid channels is dropped with its
+  channels. The rest of the lineup survives. If nothing survives, the run fails immediately with `PlanFatalError`
+  instead of retrying.
+- **The log names the field that failed.** The old `String(e.cause).slice(0, 800)` truncation is gone: every repair
+  or drop logs one line per Zod issue with its full path (e.g. `packages[2].channels[5].callsign`), including nested
+  filter-union paths, plus a summary count. Model-generated names and values are escaped so a newline can't forge a
+  log line, and the model's raw callsign is no longer echoed.
+- **Clearing AI channels keeps hand-made channels in their package.** If an AI package also holds manually managed
+  channels, `clearAiGenerated` now keeps that package and converts it to a manual package (logged), so those channels
+  and the package's access grants stay. Purely AI packages are still deleted.
+
+### Added
+- **Dropped and repaired channels on the AI lineup run page.** Each repaired or dropped item is listed with its
+  position, name, note and failing field paths, for dry runs and apply runs (`LineupReport.validation`).
+
 ## [0.16.11] - 2026-12-13
 
 Preset channel generation no longer shows silent zeros: it picks a stable source and says why when it can't build (addresses #84).
