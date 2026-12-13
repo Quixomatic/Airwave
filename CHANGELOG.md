@@ -2,6 +2,19 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.17] - 2026-12-13
+
+`pnpm dev` clears stale server build output before rebuilding workflow handlers again, on every OS.
+
+### Fixed
+- **Stale `apps/server/dist` no longer breaks `pnpm dev`.** `apps/server/scripts/dev.ts` clears `dist/` before
+  `workflow build`, because workflow discovery otherwise bundles the old standalone server build and fails with
+  "Top-level await is currently not supported with the cjs output format" and "Could not resolve undici". Since Bun
+  1.4.0, a recursive `rmSync` on Windows throws ENOENT for a path with a `./` segment and `force` swallows it, so
+  `rmSync("./dist")` silently left a stale `dist/` in place. The path is now resolved from the script's own location
+  (`join(import.meta.dir, "..", "dist")`), which works on every OS and Bun version. It surfaced only when workflow
+  sources changed after a standalone build had left `dist/` behind.
+
 ## [0.16.16] - 2026-12-13
 
 Sources: catch Plex addresses your TVs can't reach, and change a source's connection safely (fixes #87).
