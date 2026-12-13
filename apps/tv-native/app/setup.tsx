@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, TextInput, type TextInputInstance, View } from "react-native";
 
 import { Logo } from "@/components/logo";
 
@@ -29,7 +29,7 @@ export default function Setup() {
   const [progress, setProgress] = useState(0);
   const [found, setFound] = useState<string[]>([]);
   const [sel, setSel] = useState(0); // D-pad selection (zone machine — native focus is starved by our key capture)
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<TextInputInstance>(null);
 
   const save = async (target: string) => {
     await setServerUrl(target);

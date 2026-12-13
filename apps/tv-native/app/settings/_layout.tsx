@@ -1,7 +1,7 @@
 import { Slot, usePathname, useRouter } from "expo-router";
 import { ArrowLeft, Cpu, Info, LayoutGrid, Server as ServerIcon, SlidersHorizontal, UserRound, Volume2 } from "lucide-react-native";
 import { useCallback, useRef, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, type ScrollViewInstance, View, type ViewInstance } from "react-native";
 
 import { TvPressable as Pressable } from "@/components/tv-pressable";
 
@@ -97,11 +97,11 @@ export default function SettingsShell() {
   // shell measures the row's position within the scroll content and snaps it into view ONLY when it's
   // off-screen (mirrors the guide grid + guide sidebar). measureLayout is used because rows are nested in
   // sections/columns, so a plain onLayout Y wouldn't be content-relative.
-  const scrollRef = useRef<ScrollView>(null);
-  const contentRef = useRef<View>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const contentRef = useRef<ViewInstance>(null);
   const viewHRef = useRef(0);
   const scrollYRef = useRef(0);
-  const ensureVisible = useCallback((node: View | null) => {
+  const ensureVisible = useCallback((node: ViewInstance | null) => {
     const content = contentRef.current;
     const sv = scrollRef.current;
     const h = viewHRef.current;

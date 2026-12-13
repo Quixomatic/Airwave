@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useContext, useEffect, useRef } from "react";
-import { Platform, Text, View } from "react-native";
+import { Platform, Text, View, type ViewInstance } from "react-native";
 
 import { TvPressable as Pressable } from "@/components/tv-pressable";
 import { scaled } from "@/features/guide/layout";
@@ -195,7 +195,7 @@ type RecentError = NonNullable<DeviceCapView["recentErrors"]>[number];
 /** A recent-playback-issue row — informational, but a D-pad focus stop so the list is reachable and
  *  snap-scrolls into view on a TV (mirrors the SettingRow ensureVisible-on-focus). OK does nothing. */
 function ErrorRow({ e, first, focused }: { e: RecentError; first: boolean; focused: boolean }) {
-  const ref = useRef<View>(null);
+  const ref = useRef<ViewInstance>(null);
   const { ensureVisible } = useContext(SettingsCtx);
   useEffect(() => {
     if (focused) ensureVisible(ref.current);

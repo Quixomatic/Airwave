@@ -2,7 +2,7 @@ import * as LucideIcons from "lucide-react-native";
 import { History, LayoutGrid, ListFilter, Menu, Settings as SettingsIcon, Star, User } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { memo, useEffect, useRef } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, type ScrollViewInstance, View } from "react-native";
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 
 import { TvPressable as Pressable } from "@/components/tv-pressable";
@@ -121,7 +121,7 @@ export const GuideSidebar = memo(function GuideSidebar({
   // only scrolls at the edges). The action circles above the divider aren't scrolled (sel < actions.length).
   // Driven by `sel`/`focused`, so it runs only during D-pad navigation (no-op on touch, where `focused` is
   // always false and the ScrollView scrolls natively).
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const viewHRef = useRef(0); // lens ScrollView viewport height
   const scrollYRef = useRef(0); // current content offset (kept live via onScroll)
   const offsetsRef = useRef<{ y: number; h: number }[]>([]); // each filter's [y, height] within the content
