@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from "@airwave/db";
 
 import type { GuideMeta } from "../plex/client";
+import { PROBLEM_OUTCOMES, sanitizeDiagnostics } from "./diagnostics";
 
 /**
  * Records one tune attempt's full diagnostics to `PlaybackLog` — so test results
@@ -25,7 +26,10 @@ export type PlaybackLogInput = {
   decodedHeight?: number | null;
   readyState?: number | null;
   error?: string | null;
+  /** Free-form client diagnostics (a JSON object) for a problem row — see `sanitizeDiagnostics`. */
+  diagnostics?: unknown;
 };
+
 
 /** A flat view of the Plex delivery decision — declared so the tRPC output type stays shallow (the raw
  *  Prisma JsonValue is deeply recursive and blows up client-side type inference — TS2589). */
@@ -39,8 +43,13 @@ type StreamDecision = {
 
 /** Recent play logs across all users — the admin "Recent sessions & play logs" view. Each row is one
  *  tune attempt with its full delivery diagnostics (mode/codecs/decision/connection/outcome). */
-export async function listRecentPlaybackLogs(prisma: PrismaClient, limit = 30) {
+export async function listRecentPlaybackLogs(
+  prisma: PrismaClient,
+  limit = 30,
+  opts: { problemsOnly?: boolean } = {},
+) {
   const rows = await prisma.playbackLog.findMany({
+    where: opts.problemsOnly ? { outcome: { in: [...PROBLEM_OUTCOMES] } } : undefined,
     orderBy: { createdAt: "desc" },
     take: Math.min(Math.max(limit, 1), 100),
     include: { user: { select: { name: true, email: true } } },
@@ -81,6 +90,7 @@ export async function listRecentPlaybackLogs(prisma: PrismaClient, limit = 30) {
     decodedWidth: r.decodedWidth,
     decodedHeight: r.decodedHeight,
     error: r.error,
+    hasDiagnostics: r.diagnostics != null,
     createdAt: r.createdAt,
     };
   });
@@ -107,6 +117,7 @@ export async function logPlayback(prisma: PrismaClient, userId: string, i: Playb
       decodedHeight: i.decodedHeight ?? null,
       readyState: i.readyState ?? null,
       error: i.error ?? null,
+      diagnostics: sanitizeDiagnostics(i.diagnostics) ?? Prisma.JsonNull,
     },
   });
   return { ok: true as const, id: row.id };

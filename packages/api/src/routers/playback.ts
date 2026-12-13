@@ -10,6 +10,7 @@ import {
   stopChannelTranscode,
 } from "../services/playback/broker";
 import { listRecentPlaybackLogs } from "../services/playback/log";
+import { buildPlaybackLogReport } from "../services/playback/report";
 import {
   endWatchSession,
   heartbeatSession,
@@ -109,6 +110,23 @@ export const playbackRouter = router({
 
   /** Recent play logs across all users — the admin "Recent sessions & play logs" view. */
   recentLogs: adminProcedure
-    .input(z.object({ limit: z.number().int().min(1).max(100).default(30) }).optional())
-    .query(({ ctx, input }) => listRecentPlaybackLogs(ctx.prisma, input?.limit ?? 30)),
+    .input(
+      z
+        .object({
+          limit: z.number().int().min(1).max(100).default(30),
+          problemsOnly: z.boolean().optional(),
+        })
+        .optional(),
+    )
+    .query(({ ctx, input }) =>
+      listRecentPlaybackLogs(ctx.prisma, input?.limit ?? 30, { problemsOnly: input?.problemsOnly }),
+    ),
+
+  /** One play-log row as a paste-ready Markdown block for a GitHub issue ("Copy for GitHub"). The admin UI
+   *  passes the server version it read from /api/identity (the api package can't see the app's version). */
+  logReport: adminProcedure
+    .input(z.object({ id: z.string(), serverVersion: z.string().max(32).nullish() }))
+    .query(({ ctx, input }) =>
+      buildPlaybackLogReport(ctx.prisma, input.id, { serverVersion: input.serverVersion }).catch(toTRPC),
+    ),
 });

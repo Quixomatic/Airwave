@@ -77,6 +77,16 @@ body:
       required: false
 
   - type: textarea
+    id: playback-report
+    attributes:
+      label: Playback report (freezes, playback errors)
+      description: |
+        For a freeze or playback error on a TV app: open the server admin → **Settings → Sessions**, turn on
+        **Problems only**, click **Copy for GitHub** on the matching row, and paste it here.
+    validations:
+      required: false
+
+  - type: textarea
     id: logs
     attributes:
       label: Logs / error output
@@ -87,7 +97,7 @@ body:
         - **Desktop app (Linux):** `~/.config/Airwave/desktop.log`
         - **Docker:** `docker logs <container>` (or `docker compose logs`)
         - **TV web player / browser:** the browser DevTools Console (F12 → Console)
-        - **Native TV apps:** describe the on-screen error / symptom (logs aren't easily accessible)
+        - **Native TV apps:** describe the on-screen error / symptom, and use the playback report field above
       render: shell
     validations:
       required: false

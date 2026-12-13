@@ -1,5 +1,6 @@
 import type { AppRouter } from "@airwave/api/routers/index";
 import { Badge } from "@airwave/ui/components/badge";
+import { Button } from "@airwave/ui/components/button";
 import {
   Frame,
   FrameDescription,
@@ -10,12 +11,16 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import type { inferRouterOutputs } from "@trpc/server";
-import { Circle, History, Loader, Monitor, Pause, Play, Radio, Tv, User } from "lucide-react";
+import { Check, Circle, Copy, History, Loader, Monitor, Pause, Play, Radio, Tv, User } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
 
 import { EmptyState } from "@/components/empty-state";
+import { SwitchField } from "@/components/switch-field";
 import { deviceBrand } from "@/lib/device-brand";
 import { channelImg } from "@/lib/img";
-import { trpc } from "@/utils/trpc";
+import { serverUrl } from "@/lib/runtime-env";
+import { queryClient, trpc } from "@/utils/trpc";
 
 export const Route = createFileRoute("/_auth/settings/sessions")({
   staticData: { breadcrumb: "Sessions" },
@@ -32,7 +37,8 @@ function SettingsSessions() {
     ...trpc.playback.sessions.queryOptions(),
     refetchInterval: 5000,
   });
-  const logs = useQuery(trpc.playback.recentLogs.queryOptions({ limit: 40 }));
+  const [problemsOnly, setProblemsOnly] = useState(false);
+  const logs = useQuery(trpc.playback.recentLogs.queryOptions({ limit: 40, problemsOnly }));
 
   const active = sessions.data ?? [];
   const recent = logs.data ?? [];
@@ -73,13 +79,25 @@ function SettingsSessions() {
             The last tunes across all devices — what played, how Plex decided to deliver it, and whether
             the panel actually decoded frames.
           </FrameDescription>
+          <div className="pt-2">
+            <SwitchField
+              checked={problemsOnly}
+              onCheckedChange={setProblemsOnly}
+              label="Problems only"
+              description="Show only freezes, errors, and loads that never decoded a frame. Use Copy for GitHub on a row to paste its details into a bug report."
+            />
+          </div>
         </FrameHeader>
         <FramePanel className="divide-border max-h-[32rem] divide-y overflow-y-auto p-0">
           {recent.length === 0 ? (
             <EmptyState
               icon={History}
-              title="No play logs yet"
-              description="Playback attempts across devices will appear here."
+              title={problemsOnly ? "No playback problems" : "No play logs yet"}
+              description={
+                problemsOnly
+                  ? "Freezes and playback errors reported by devices will appear here."
+                  : "Playback attempts across devices will appear here."
+              }
             />
           ) : (
             recent.map((l) => <LogRow key={l.id} l={l} />)
@@ -307,6 +325,7 @@ function OutcomeBadge({ outcome }: { outcome: string | null }) {
     playing: { label: "Playing", cls: "border-emerald-500/30 bg-emerald-500/15 text-emerald-600" },
     not_decoding: { label: "No frames", cls: "border-amber-500/30 bg-amber-500/15 text-amber-600" },
     error: { label: "Error", cls: "border-red-500/30 bg-red-500/15 text-red-600" },
+    stalled: { label: "Froze", cls: "border-red-500/30 bg-red-500/15 text-red-600" },
   };
   const m = map[outcome] ?? { label: outcome, cls: "border-muted bg-muted text-muted-foreground" };
   return (
@@ -341,13 +360,58 @@ function LogRow({ l }: { l: RecentLog }) {
           <StreamBadge decision={decision?.audioDecision ?? null} codec={l.sourceAudioCodec} />
           <ConnectionBadge connection={l.connection} />
         </div>
-        {l.error ? <p className="mt-1 truncate text-xs text-red-500">{l.error}</p> : null}
+        {l.error ? <p className="mt-1 text-xs break-words text-red-500">{l.error}</p> : null}
       </div>
-      <div className="text-muted-foreground shrink-0 text-right text-xs">
+      <div className="text-muted-foreground flex shrink-0 flex-col items-end gap-1 text-right text-xs">
         <p className="font-medium text-foreground">{l.user}</p>
         <p>{relTime(l.createdAt)}</p>
+        {l.outcome && PROBLEM_OUTCOMES.has(l.outcome) ? <CopyReportButton id={l.id} /> : null}
       </div>
     </div>
+  );
+}
+
+const PROBLEM_OUTCOMES = new Set(["stalled", "error", "not_decoding"]);
+
+/** The server's own version, from the public identity endpoint — stamped into the GitHub report. */
+async function fetchServerVersion(): Promise<string | null> {
+  try {
+    const res = await fetch(`${serverUrl().replace(/\/$/, "")}/api/identity`);
+    if (!res.ok) return null;
+    const body = (await res.json()) as { version?: unknown };
+    return typeof body.version === "string" ? body.version : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Copies one play-log row as a paste-ready Markdown block for a GitHub issue. */
+function CopyReportButton({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const copy = async () => {
+    setBusy(true);
+    try {
+      const serverVersion = await fetchServerVersion();
+      const { markdown } = await queryClient.fetchQuery({
+        ...trpc.playback.logReport.queryOptions({ id, serverVersion }),
+        staleTime: 0,
+      });
+      await navigator.clipboard.writeText(markdown);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+      toast.success("Copied. Paste it into your GitHub issue.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't copy the report");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button variant="outline" size="xs" onClick={copy} disabled={busy}>
+      {copied ? <Check /> : <Copy />}
+      {copied ? "Copied" : "Copy for GitHub"}
+    </Button>
   );
 }
 

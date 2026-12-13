@@ -25,11 +25,14 @@ model PlaybackLog {
   connection String? // "local" | "remote" | "relay"
 
   // How it actually went on the panel
-  outcome       String? // "playing" | "not_decoding" | "error"
+  outcome       String? // "playing" | "not_decoding" | "error" | "stalled"
   decodedWidth  Int? // video.videoWidth (0 = never decoded)
   decodedHeight Int?
   readyState    Int?
   error         String?
+  // Free-form client diagnostics for a problem row (freeze/error): player event timeline, position vs
+  // program end, app version, … Optional so older clients keep working; newer clients add more over time.
+  diagnostics   Json?
 
   createdAt DateTime @default(now())
 
