@@ -2,6 +2,25 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.11] - 2026-12-13
+
+Preset channel generation no longer shows silent zeros: it picks a stable source and says why when it can't build (addresses #84).
+
+### Fixed
+- **Preset preview, plan and build pick a deterministic source.** `routers/preset.ts` and `routers/generator.ts`
+  resolved the target source with an unordered `findFirst`, so with more than one source row the pick could vary
+  between requests. They now use the default enabled source, then the oldest, matching `rest.ts`.
+- **A clear error instead of every preset resolving to 0 items.** Preview, plan and build now run a preflight: a
+  missing or unconnected source returns 404, and a source with no enabled movie/TV library returns 412 ("rescan or
+  enable its libraries under Sources"). Plan and build only block when the plan creates or updates channels, so a
+  delete-only selection still goes through. The workflow and job runners are unchanged.
+- **Preset page:** a failed preview card shows the server's reason instead of a loading skeleton that never
+  resolves (`apps/web/src/routes/_auth/channels/preset.tsx`).
+
+### Internal
+- The `ApiError` → `TRPCError` mapper moved from `routers/playback.ts` into a shared `packages/api/src/lib/to-trpc.ts`.
+- New `preset-source.test.ts` covers source ordering, the library preflight, and delete-only plans.
+
 ## [0.16.10] - 2026-10-23
 
 ### Internal
