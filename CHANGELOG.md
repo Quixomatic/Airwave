@@ -2,6 +2,38 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.23] - 2026-12-14
+
+tv-native moves to Expo SDK 58 and react-native-tvos 0.88: the UIScene life cycle and Xcode 27 / the tvOS and iOS 27 SDKs, ahead of Apple's April 2027 requirement (App Store warning 90994).
+
+### Changed
+- **Expo SDK 55 → 58, react-native-tvos 0.83.6 → 0.88.1, React 19.2 → 19.3, Reanimated 4.2 → 4.7.** Apple builds now
+  use the UIScene life cycle (prebuild generates `SceneDelegate`; our native modules were already scene-safe) and the
+  minimum iOS/tvOS rises from 15.1 to 16.4. EAS release profiles build on the `sdk-58` image (Xcode 27.1).
+- **Fully prebuilt React Native core and Hermes V1 on Apple.** react-native-tvos 0.88 ships a prebuilt core with tvOS
+  slices built for Hermes V1, so the release profiles drop `buildReactNativeFromSource`, `RCT_BUILD_HERMES_FROM_SOURCE`
+  and `EXPO_USE_PRECOMPILED_MODULES=0` (Hermes-from-source is a no-op on 0.88). The prebuilt Hermes tvOS framework
+  carries MinimumOSVersion, so the old ITMS-90360 rejection stays covered. Release builds are faster (~8 min).
+- **Android release builds use R8 minification**, with keep rules for libmpv's JNI classes and our three native
+  modules (`mpv-player`, `key-input`, `native-guide`).
+- The react-native-tvos patch is trimmed to its three Hermes hunks (now inert, removal planned); the stray
+  `react-native@0.83.6` devDependency in mpv-player is gone; RN 0.88 ref types (`ScrollViewInstance`, `ViewInstance`,
+  `TextInputInstance`) in 8 files.
+
+### Internal
+- Root `.npmrc` hoists the Babel toolchain so native JS bundling resolves its plugins under pnpm; `babel-preset-expo`
+  is a direct devDependency. The EAS pre-install hook fixes CocoaPods 1.17's trunk repo on the Xcode 27 image and now
+  fails loudly if `brew install` fails.
+- New simulator profiles (`preview-ios-simulator`, `preview-tvos-simulator`) for Expo Simulators smoke tests.
+
+### Verification
+- Proven on hardware before merge: Apple TV 4K (TestFlight build 27), iPad (build 29), and Google TV Streamer (R8
+  release APK: clean logs, hardware 4K decode, 5.1 audio, the native guide rows).
+
+### Notes
+- tvOS and iPad share one EAS App Store profile slot for `com.airwave.tv`; switching platforms needs an interactive
+  `eas build` (Apple sign-in) to regenerate the profile. On iPadOS 27 the app can open in portrait.
+
 ## [0.16.22] - 2026-12-14
 
 Apple TV: touchpad swipes are now on by default, with calmer vertical swipes.
