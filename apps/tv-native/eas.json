@@ -85,6 +85,10 @@
         "RCT_HERMES_V1_ENABLED": "1"
       }
     },
+    "preview-tvos-simulator": {
+      "extends": "preview-tvos",
+      "ios": { "simulator": true, "image": "sdk-58" }
+    },
     "production": {
       "ios": { "image": "sdk-58" },
       "autoIncrement": true,
