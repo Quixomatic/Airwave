@@ -7,7 +7,7 @@
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ProgramBuilder, WalkMode, createVisitor, isConstStatement } from "brighterscript";
+import { ParseMode, ProgramBuilder, WalkMode, createVisitor, isConstStatement } from "brighterscript";
 
 /**
  * Inside a namespace, bsc resolves a bare identifier that matches a function or const of the SAME namespace to
@@ -16,7 +16,7 @@ import { ProgramBuilder, WalkMode, createVisitor, isConstStatement } from "brigh
  * flags every parameter, assignment, and loop variable inside a namespaced function that shares a name with a
  * member of its namespace.
  */
-export function findNamespaceShadows(program) {
+function findNamespaceShadows(program) {
   const findings = new Set();
   // Per compiler scope (source, or a component's xml + its imports), so a member of one component's scope can't
   // flag a name in another scope that can't see it.
@@ -37,7 +37,7 @@ export function findNamespaceShadows(program) {
       const refs = file.parser?.references;
       if (!refs) continue;
       for (const fe of refs.functionExpressions ?? []) {
-        const ns = fe.namespaceName?.getName?.(0);
+        const ns = fe.namespaceName?.getName?.(ParseMode.BrighterScript);
         const nsMembers = ns && membersOf(ns);
         if (!nsMembers || nsMembers.size === 0) continue;
         const fnName = fe.functionStatement?.name?.text ?? "(anonymous)";
@@ -56,6 +56,7 @@ export function findNamespaceShadows(program) {
             AssignmentStatement: (st) => check(st.name),
             ForEachStatement: (st) => check(st.item),
             ForStatement: (st) => check(st.counterDeclaration?.name),
+            CatchStatement: (st) => check(st.exceptionVariable),
           }),
           { walkMode: WalkMode.visitStatements },
         );
@@ -65,28 +66,25 @@ export function findNamespaceShadows(program) {
   return [...findings];
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
-if (isMain) {
-  const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-  let total = 0;
-  for (const project of ["bsconfig.json", "bsconfig.test.json"]) {
-    const builder = new ProgramBuilder();
-    await builder.run({
-      cwd: root,
-      project: join(root, project),
-      copyToStaging: false,
-      createPackage: false,
-      watch: false,
-      logLevel: "warn",
-    });
-    const diagnostics = builder.getDiagnostics();
-    const shadows = findNamespaceShadows(builder.program);
-    for (const s of shadows) console.error(s);
-    total += diagnostics.length + shadows.length;
-    console.log(`${project}: ${diagnostics.length} diagnostic(s), ${shadows.length} namespace shadow(s)`);
-  }
-  if (total > 0) {
-    console.error(`bsc check failed: ${total} problem(s)`);
-    process.exit(1);
-  }
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+let total = 0;
+for (const project of ["bsconfig.json", "bsconfig.test.json"]) {
+  const builder = new ProgramBuilder();
+  await builder.run({
+    cwd: root,
+    project: join(root, project),
+    copyToStaging: false,
+    createPackage: false,
+    watch: false,
+    logLevel: "warn",
+  });
+  const diagnostics = builder.getDiagnostics();
+  const shadows = findNamespaceShadows(builder.program);
+  for (const s of shadows) console.error(s);
+  total += diagnostics.length + shadows.length;
+  console.log(`${project}: ${diagnostics.length} diagnostic(s), ${shadows.length} namespace shadow(s)`);
+}
+if (total > 0) {
+  console.error(`bsc check failed: ${total} problem(s)`);
+  process.exit(1);
 }
