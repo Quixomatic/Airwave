@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.24] - 2026-12-14
+
+Android TV: the native guide rows are now the default.
+
+### Changed
+- **Native guide rows on by default on Android TV** (`DEFAULT_GUIDE_PREFS.rows = "native"`). Proven on hardware (Google
+  TV Streamer). A device that already chose Classic keeps it, and the crash protection is unchanged: a crash, or an
+  unreadable crash marker, keeps the guide on Classic until Native is picked again. Settings → Guide lists Native first
+  as "The default." (no longer "experimental") and Classic as "The original rows."
+- Other platforms are unchanged: the renderer gate still gives Classic to tvOS, iOS/iPad, Android tablets, web, and
+  builds without the native module.
+
 ## [0.16.23] - 2026-12-14
 
 tv-native moves to Expo SDK 58 and react-native-tvos 0.88: the UIScene life cycle and Xcode 27 / the tvOS and iOS 27 SDKs, ahead of Apple's April 2027 requirement (App Store warning 90994).
