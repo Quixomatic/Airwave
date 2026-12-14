@@ -178,6 +178,12 @@ class MpvCore(private val appContext: Context) {
           setOption("cache", "yes")
           setOption("demuxer-max-bytes", "150MiB")
           setOption("demuxer-max-back-bytes", "50MiB")
+          // Ride out a dropped connection to Plex (Wi-Fi blip, sleeping server, Plex restart) — GitHub #106.
+          // mpv's own HTTP reconnect gives up after ~11s and never retries a refused connect; these retry with
+          // backoff for ~26s, and a dead socket is noticed after 15s instead of 60s. FFmpeg http keys are applied
+          // at open; an unknown one is only logged (never fails playback).
+          setOption("network-timeout", "15")
+          setOption("stream-lavf-o", "reconnect=1,reconnect_on_network_error=1,reconnect_delay_max=30")
           // Don't init the VO until a surface exists — mpv-android sets this to avoid a premature VO init
           // before surfaceCreated(); attachSurface() flips it back to "yes".
           setOption("force-window", "no")

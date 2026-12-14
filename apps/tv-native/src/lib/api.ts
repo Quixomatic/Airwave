@@ -1,4 +1,5 @@
 import { getServerUrl, getToken } from "./auth";
+import { withTimeout } from "./fetch-timeout";
 import { getNetwork } from "./plex-connection";
 
 /**
@@ -19,22 +20,30 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, init: RequestInit = {}, timeoutMs?: number): Promise<T> {
   const token = getToken();
-  const res = await fetch(`${getServerUrl()}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init.headers,
-    },
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new ApiError(res.status, body?.error ?? `Request failed (${res.status})`);
-  }
-  return (await res.json()) as T;
+  const run = async (signal?: AbortSignal) => {
+    const res = await fetch(`${getServerUrl()}${path}`, {
+      ...init,
+      ...(signal ? { signal } : {}),
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      throw new ApiError(res.status, body?.error ?? `Request failed (${res.status})`);
+    }
+    return (await res.json()) as T;
+  };
+  return timeoutMs ? withTimeout(timeoutMs, run, init.signal) : run();
 }
+
+/** Budget for resolving a program's stream URL. The player's program change waits on it (and blocks further
+ *  changes meanwhile), so a hung server must fail it instead of freezing the channel. */
+const MEDIA_TIMEOUT_MS = 15_000;
 
 /** Validate a candidate server address during onboarding (mirrors tv-web's setup check). */
 export async function checkHealth(baseUrl: string): Promise<boolean> {
@@ -258,7 +267,7 @@ export const api = {
     // server default). The server maps this to the source's stored remote/relay URL.
     const net = getNetwork();
     if (net === "remote" || net === "relay") p.set("network", net);
-    return request<MediaInfo>(`/api/v1/channels/${channelId}/media?${p.toString()}`);
+    return request<MediaInfo>(`/api/v1/channels/${channelId}/media?${p.toString()}`, {}, MEDIA_TIMEOUT_MS);
   },
 
   qualities: () => request<{ qualities: { id: string; label: string }[] }>("/api/v1/qualities"),
