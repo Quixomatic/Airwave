@@ -18,28 +18,39 @@ export function parseIdentityVersion(body: unknown): string | null {
   return v === "" ? null : v;
 }
 
-/** Ask the server at `base` for its version. Never throws. */
+/** Ask the server at `base` for its version. Never throws. The deadline covers the whole lookup (headers and
+ *  body) and aborts the request when it expires. */
 export async function fetchServerVersion(
   base: string,
-  fetchImpl: (url: string) => Promise<Response> = (url) => fetch(url),
+  fetchImpl: (url: string, init: { signal: AbortSignal }) => Promise<Response> = (url, init) => fetch(url, init),
   timeoutMs = 7000,
 ): Promise<ServerVersion> {
   if (!base) return { status: "disconnected" };
+  const ctrl = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      ctrl.abort();
+      reject(new Error("timeout"));
+    }, timeoutMs);
   });
-  let res: Response;
   try {
-    res = await Promise.race([fetchImpl(`${base}/api/identity`), timeout]);
+    const res = await Promise.race([fetchImpl(`${base}/api/identity`, { signal: ctrl.signal }), deadline]);
+    if (!res.ok) return { status: "unknown" };
+    const text = await Promise.race([res.text(), deadline]);
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return { status: "unknown" };
+    }
+    const version = parseIdentityVersion(body);
+    return version ? { status: "known", version } : { status: "unknown" };
   } catch {
     return { status: "disconnected" };
   } finally {
     clearTimeout(timer);
   }
-  if (!res.ok) return { status: "unknown" };
-  const version = parseIdentityVersion(await res.json().catch(() => null));
-  return version ? { status: "known", version } : { status: "unknown" };
 }
 
 /** The value for the Server page's "Server version" stat. `undefined` = still asking. */

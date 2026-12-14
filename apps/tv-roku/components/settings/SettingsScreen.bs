@@ -338,7 +338,8 @@ function cachedServerVersion() as dynamic
 end function
 
 ' Ask the server for its version once per session (an unreachable server is asked again next visit), then
-' fill whichever of the About line / Server stat is on screen.
+' fill whichever of the About line / Server stat is on screen. While a request is in flight, a page switch
+' waits for it instead of starting another.
 sub requestServerVersion()
     cached = cachedServerVersion()
     if cached <> invalid
@@ -349,6 +350,8 @@ sub requestServerVersion()
         showServerVersion(ServerVersion.disconnected())
         return
     end if
+    if m.svPending = true then return
+    m.svPending = true
     p = Api.identity()
     onThen(p, onIdentity, m)
     onCatch(p, onIdentityError, m)
@@ -363,6 +366,7 @@ sub onIdentityError(err as dynamic, _m as object)
 end sub
 
 sub keepServerVersion(st as object)
+    m.svPending = false
     if ServerVersion.isFinal(st)
         if not m.global.hasField("serverVersion") then m.global.addFields({ serverVersion: {} })
         m.global.serverVersion = { base: ServerUrl.get(), state: st }

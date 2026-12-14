@@ -43,6 +43,21 @@ describe("fetchServerVersion", () => {
     expect(await fetchServerVersion("http://x", () => Promise.reject(new Error("offline")))).toEqual({ status: "disconnected" });
     expect(await fetchServerVersion("http://x", () => new Promise<Response>(() => {}), 10)).toEqual({ status: "disconnected" });
   });
+  test("a body that drops or stalls → disconnected, and the stalled request is aborted", async () => {
+    const dropped = new Response(new ReadableStream({ start: (c) => c.error(new TypeError("connection reset")) }), { status: 200 });
+    expect(await fetchServerVersion("http://x", async () => dropped)).toEqual({ status: "disconnected" });
+    let signal: AbortSignal | undefined;
+    const stalled = await fetchServerVersion(
+      "http://x",
+      async (_url, init) => {
+        signal = init.signal;
+        return new Response(new ReadableStream({ start: () => {} }), { status: 200 });
+      },
+      10,
+    );
+    expect(stalled).toEqual({ status: "disconnected" });
+    expect(signal?.aborted).toBe(true);
+  });
   test("an older server without /api/identity → unknown", async () => {
     expect(await fetchServerVersion("http://x", async () => json({ error: "Not found" }, 404))).toEqual({ status: "unknown" });
     // The single-container build's SPA fallback answers unknown paths with index.html.

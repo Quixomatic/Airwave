@@ -7,11 +7,14 @@ import { fetchServerVersion, type ServerVersion } from "../lib/server-version";
  *  server isn't cached, so the next visit to the page asks again. */
 export function useServerVersion(): ServerVersion | undefined {
   const base = SERVER_URL;
-  return useQuery({
+  const q = useQuery({
     queryKey: ["server-version", base],
     queryFn: () => fetchServerVersion(base),
-    staleTime: (q) => (q.state.data?.status === "disconnected" ? 0 : Infinity),
+    staleTime: (query) => (query.state.data?.status === "disconnected" ? 0 : Infinity),
     gcTime: Infinity,
     retry: false,
-  }).data;
+    networkMode: "always",
+  });
+  // A retry of an unreachable server shows "Checking…" again rather than the previous "Not connected".
+  return q.isFetching ? undefined : q.data;
 }
