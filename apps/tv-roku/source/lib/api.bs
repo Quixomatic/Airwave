@@ -281,8 +281,10 @@ namespace Api
         return Api.get("/api/v1/channels/" + channelId + "/media", q)
     end function
 
-    function stop(channelId as string, session as string) as object
-        return Api.post("/api/v1/channels/" + channelId + "/stop", Api.jsonBody([["session", session]]))
+    ' NB: not a param named `session` — inside the namespace bsc resolves that to the Api.session FUNCTION, so the
+    ' body carried a function, FormatJson failed and every stop 400'd (old Plex transcodes were never stopped).
+    function stop(channelId as string, sessionId as string) as object
+        return Api.post("/api/v1/channels/" + channelId + "/stop", Api.jsonBody([["session", sessionId]]))
     end function
 
     ' Watch-session lifecycle. `pairs` = [[key,value]…] (e.g. channelId/state/ratingKey/title/

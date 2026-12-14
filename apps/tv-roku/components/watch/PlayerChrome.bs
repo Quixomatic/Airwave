@@ -71,6 +71,8 @@ sub init()
     m.selAudio = ""
     m.selSub = "off"
     m.hideTimer.observeField("fire", "onHideFire")
+    m.holdKey = ""
+    m.holdTimer.observeField("fire", "onHoldFire")
     buildChip()
     buildPanel()
     buildPicker()
@@ -377,6 +379,7 @@ sub openPanel(loading as boolean)
 end sub
 
 sub closePanel()
+    stopHold()
     m.open = false
     ' Clear Info/picker state so a closed panel's stale mode-branches don't eat OK/▲ on reopen.
     m.infoMode = false
@@ -1079,7 +1082,20 @@ end function
 ' ---- keys --------------------------------------------------------------------
 
 function onKeyEvent(key as string, press as boolean) as boolean
-    if not press then return false
+    if not press
+        ' Release of a held ◄/► ends the press-and-hold scrub.
+        if m.holdKey <> "" and key = m.holdKey
+            stopHold()
+            return true
+        end if
+        return false
+    end if
+    ' Roku doesn't auto-repeat a held arrow in onKeyEvent, so a hold is synthesized with holdTimer. If a device
+    ' DOES repeat, swallow the repeats of the held key so they don't double the timer's steps.
+    if m.holdKey <> ""
+        if key = m.holdKey then return true
+        stopHold()   ' any other key ends the hold
+    end if
     if not m.top.active then return false
 
     ' Dedicated Play/Pause button toggles playback in EVERY chrome state (closed, open panel, picker, info) —
@@ -1136,8 +1152,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
         ' ◄/► move the debounced scrub preview; Roku auto-repeats a held arrow, so a hold streams these.
         if key = Keys.LEFT
             fire("scrubBack", "")
+            startHold(key)
         else if key = Keys.RIGHT
             fire("scrubFwd", "")
+            startHold(key)
         else if key = Keys.OK
             fire("pause", "")
         else if key = Keys.DOWN
@@ -1183,6 +1201,41 @@ sub activate(col as integer)
         openPicker("subtitle")
     else if col = 7
         openPicker("quality")
+    end if
+end sub
+
+' ---- press-and-hold scrub (row 0) ----------------------------------------------
+' A held ◄/► repeats its scrub step: first repeat after HOLD_DELAY_S, then every HOLD_REPEAT_S, until the key is
+' released (press=false), another key is pressed, or the panel closes. PlayerHost's debounce turns the stream
+' into one seek after release.
+const HOLD_DELAY_S = 0.4
+const HOLD_REPEAT_S = 0.13
+
+sub startHold(key as string)
+    m.holdKey = key
+    m.holdTimer.control = "stop"
+    m.holdTimer.repeat = false
+    m.holdTimer.duration = HOLD_DELAY_S
+    m.holdTimer.control = "start"
+end sub
+
+sub stopHold()
+    m.holdKey = ""
+    m.holdTimer.control = "stop"
+end sub
+
+sub onHoldFire()
+    if m.holdKey = "" or not m.open or m.row <> 0 or not m.top.active
+        stopHold()
+        return
+    end if
+    armHide()
+    if m.holdKey = Keys.LEFT then fire("scrubBack", "") else fire("scrubFwd", "")
+    if not m.holdTimer.repeat
+        m.holdTimer.control = "stop"
+        m.holdTimer.repeat = true
+        m.holdTimer.duration = HOLD_REPEAT_S
+        m.holdTimer.control = "start"
     end if
 end sub
 

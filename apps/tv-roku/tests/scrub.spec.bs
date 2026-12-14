@@ -130,8 +130,23 @@ sub main()
     eq(t, "cancel drops the pinned preview", Scrub.displayTarget(s) = invalid, true)
 
     serverVersionTests(t)
+    playClockTests(t)
 
     print "SCRUB TESTS: " + t.passed.toStr() + " passed, " + t.failed.toStr() + " failed"
+end sub
+
+' PlayClock.baselineFor — anchoring a transcode's clock (absolute MPEG-TS positions vs 0-based streams).
+sub playClockTests(t as object)
+    eq(t, "position 0 isn't known yet", PlayClock.baselineFor(0#, 3108#) = invalid, true)
+    ' the on-device case: opened at offset 3108, position reads 3100.03 (fastSeek keyframe snap) → absolute
+    eqn(t, "absolute position anchors at the offset", PlayClock.baselineFor(3100.033#, 3108#), 3108#)
+    eqn(t, "absolute position exactly at the offset", PlayClock.baselineFor(3452.5#, 3452#), 3452#)
+    ' a 0-based stream that started at the offset anchors at its first real position
+    eqn(t, "0-based stream anchors at its position", PlayClock.baselineFor(0.033#, 3108#), 0.033#)
+    eqn(t, "0-based stream a little in", PlayClock.baselineFor(1.5#, 600#), 1.5#)
+    ' a tiny offset can't be told apart, and the two readings differ by under 4s — treat as 0-based
+    eqn(t, "tiny offset → 0-based", PlayClock.baselineFor(3.1#, 3#), 3.1#)
+    eqn(t, "offset 0 → 0-based", PlayClock.baselineFor(0.5#, 0#), 0.5#)
 end sub
 
 sub eq(t as object, name as string, actual as dynamic, expected as dynamic)
