@@ -1,9 +1,10 @@
 import { Slot, usePathname, useRouter } from "expo-router";
-import { ArrowLeft, Cpu, Gamepad2, Info, LayoutGrid, Server as ServerIcon, SlidersHorizontal, UserRound, Volume2 } from "lucide-react-native";
+import { ArrowLeft, Cpu, Info, LayoutGrid, Server as ServerIcon, SlidersHorizontal, UserRound, Volume2 } from "lucide-react-native";
 import { useCallback, useRef, useState } from "react";
 import { Platform, ScrollView, type ScrollViewInstance, View, type ViewInstance } from "react-native";
 
 import { TvPressable as Pressable } from "@/components/tv-pressable";
+import { TvRemote } from "@/components/tv-remote-icon";
 
 import { SettingsSidebar } from "@/features/settings/settings-sidebar";
 import { SettingsCtx } from "@/features/settings/settings-ui";
@@ -30,7 +31,7 @@ const NAV = [
   ...(GUIDE_ROWS_SETTING ? [{ key: "guide-look", label: "Guide", icon: ic(LayoutGrid), to: "/settings/guide" as const }] : []),
   { key: "audio", label: "Audio", icon: ic(Volume2), to: "/settings/audio" as const },
   // The touch-surface settings: only the Apple TV remotes have a touch surface.
-  ...(Platform.OS === "ios" && Platform.isTV ? [{ key: "remote", label: "Remote", icon: ic(Gamepad2), to: "/settings/remote" as const }] : []),
+  ...(Platform.OS === "ios" && Platform.isTV ? [{ key: "remote", label: "Remote", icon: ic(TvRemote), to: "/settings/remote" as const }] : []),
   { key: "about", label: "About", icon: ic(Info), to: "/settings/about" as const },
 ];
 
