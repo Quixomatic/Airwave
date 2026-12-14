@@ -129,6 +129,8 @@ sub main()
     Scrub.cancel(s)
     eq(t, "cancel drops the pinned preview", Scrub.displayTarget(s) = invalid, true)
 
+    serverVersionTests(t)
+
     print "SCRUB TESTS: " + t.passed.toStr() + " passed, " + t.failed.toStr() + " failed"
 end sub
 

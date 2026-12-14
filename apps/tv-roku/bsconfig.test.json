@@ -6,6 +6,10 @@
       "dest": "source/scrub.bs"
     },
     {
+      "src": "source/lib/serverVersion.bs",
+      "dest": "source/serverVersion.bs"
+    },
+    {
       "src": "tests/**/*.bs",
       "dest": "source"
     }

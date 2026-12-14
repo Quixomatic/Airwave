@@ -198,6 +198,11 @@ namespace Api
         return Api.get("/api/auth/get-session")
     end function
 
+    ' The public identity handshake ({ product, version, instanceId, name }; servers since v0.14.63). 7s timeout.
+    function identity() as object
+        return Api.requestAbs("GET", Api.url("/api/identity"), invalid, 7000)
+    end function
+
     ' Probe an arbitrary base (onboarding, before a server URL is stored). 7s timeout, like tv-web.
     function healthAt(base as string) as object
         return Api.requestAbs("GET", base + "/api/health", invalid, 7000)

@@ -4,8 +4,10 @@ import { Text, View } from "react-native";
 
 import { scaled } from "@/features/guide/layout";
 import { PageHeader, Pill, SectionLabel, SettingRow, useSettingsPage } from "@/features/settings/settings-ui";
+import { useServerVersion } from "@/hooks/use-server-version";
 import { clearServerUrl, getServerUrl, setToken } from "@/lib/auth";
 import { getNetwork, getNetworkOverride, probeConnection, setNetworkOverride, type Network } from "@/lib/plex-connection";
+import { serverVersionValue } from "@/lib/server-version";
 
 const NETWORK_LABEL: Record<Network, string> = {
   local: "Local network",
@@ -27,6 +29,7 @@ export default function ServerSettings() {
     void Promise.all([setToken(null), clearServerUrl()]).then(() => router.replace("/"));
   };
 
+  const serverVersion = useServerVersion();
   const [network, setNetwork] = useState<Network | null>(getNetwork());
   const [override, setOverride] = useState<Network | null>(getNetworkOverride());
   const [checking, setChecking] = useState(false);
@@ -70,6 +73,7 @@ export default function ServerSettings() {
         <Info label="Address" value={getServerUrl() || "Not connected"} />
         <Info label="Media connection" value={network ? NETWORK_LABEL[network] : "Not determined"} />
         <Info label="Connection mode" value={override ? "Forced" : "Auto"} />
+        <Info label="Server version" value={serverVersionValue(serverVersion)} />
       </View>
 
       <SectionLabel>Plex connection</SectionLabel>

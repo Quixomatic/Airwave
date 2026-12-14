@@ -8,6 +8,7 @@ import type React from "react";
 import { FaApple, FaLinux, FaWindows } from "react-icons/fa";
 import { useState } from "react";
 
+import { useServerVersion } from "../../hooks/use-server-version";
 import { api, type CapKind, type CapTokenState, type DeviceCapView } from "../../lib/api";
 import { APP_NAME, APP_VERSION } from "../../lib/app-info";
 import { authClient, setToken } from "../../lib/auth-client";
@@ -21,6 +22,7 @@ import {
   type Network,
 } from "../../lib/plex-connection";
 import { clearStoredServerUrl, getStoredServerUrl, hasBakedServer } from "../../lib/server-url";
+import { serverVersionLine, serverVersionValue } from "../../lib/server-version";
 import { checkForUpdates, type UpdateStatus } from "../../lib/updater";
 import {
   InfoStat,
@@ -162,6 +164,7 @@ export function ServerPage() {
     window.location.reload();
   };
   const { armed, trigger: triggerChange } = useArmedAction(changeServer);
+  const serverVersion = useServerVersion();
 
   const [network, setNetwork] = useState<Network | null>(getNetwork());
   const [override, setOverride] = useState<Network | null>(getNetworkOverride());
@@ -198,6 +201,7 @@ export function ServerPage() {
           <InfoStat label="Address" value={getStoredServerUrl() || "Not connected"} />
           <InfoStat label="Media connection" value={network ? NETWORK_LABEL[network] : "Not determined"} />
           <InfoStat label="Connection mode" value={override ? "Forced" : "Auto"} />
+          <InfoStat label="Server version" value={serverVersionValue(serverVersion)} />
         </div>
 
         <SectionLabel>Plex connection</SectionLabel>
@@ -443,6 +447,7 @@ function TokenRow({ t, focused, onClick }: { t: CapTokenState; focused: boolean;
 // ── About ────────────────────────────────────────────────────────────────────
 export function AboutPage() {
   useSettingsPage(0, () => {});
+  const serverLine = serverVersionLine(useServerVersion());
 
   return (
     <>
@@ -454,6 +459,7 @@ export function AboutPage() {
           <div className="mt-3 self-start rounded-full bg-[rgba(74,159,224,0.16)] px-3.5 py-1.5 text-sm font-bold tracking-[0.5px] text-[#4a9fe0]">
             Version {APP_VERSION}
           </div>
+          {serverLine && <div className="text-sm text-[#64748b]">{serverLine}</div>}
         </div>
 
         <p className="mt-6 max-w-[640px] text-base leading-[1.6] text-muted-foreground">

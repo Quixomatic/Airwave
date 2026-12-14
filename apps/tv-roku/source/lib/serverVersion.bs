@@ -1,0 +1,62 @@
+' ServerVersion — the connected Airwave server's version, read from its public /api/identity handshake
+' ({ product: "airwave", version, instanceId, name }; unauthenticated, served since v0.14.63). Pure helpers,
+' unit-tested off-device; SettingsScreen asks once per session per server and caches the answer on m.global.
+' A state is { status, version }: "known" (version set), "unknown" (a server answered without a version — an
+' older server), or "disconnected" (no server configured, or it couldn't be reached).
+namespace ServerVersion
+
+    function known(ver as string) as object
+        return { status: "known", version: ver }
+    end function
+
+    function unknown() as object
+        return { status: "unknown", version: "" }
+    end function
+
+    function disconnected() as object
+        return { status: "disconnected", version: "" }
+    end function
+
+    function isText(x as dynamic) as boolean
+        t = type(x)
+        return t = "String" or t = "roString"
+    end function
+
+    ' A resolved /api/identity body → known, or unknown when it isn't an Airwave identity (e.g. an older
+    ' server's SPA fallback answering with index.html, which parses to invalid).
+    function fromIdentity(body as dynamic) as object
+        if type(body) <> "roAssociativeArray" then return ServerVersion.unknown()
+        if not ServerVersion.isText(body.product) or not ServerVersion.isText(body.version) then return ServerVersion.unknown()
+        if body.product <> "airwave" then return ServerVersion.unknown()
+        ver = body.version.Trim()
+        if ver = "" then return ServerVersion.unknown()
+        return ServerVersion.known(ver)
+    end function
+
+    ' A rejected request ({ status, message, body }) → unknown when a server answered with an HTTP error
+    ' (an older server without /api/identity 404s), disconnected when nothing answered (status 0).
+    function fromError(err as dynamic) as object
+        if type(err) = "roAssociativeArray" and err.status <> invalid and err.status > 0 then return ServerVersion.unknown()
+        return ServerVersion.disconnected()
+    end function
+
+    ' Whether a state is worth keeping for the session (an unreachable server is asked again next time).
+    function isFinal(st as dynamic) as boolean
+        return st <> invalid and st.status <> "disconnected"
+    end function
+
+    ' The Server page's "Server version" stat. invalid = still asking.
+    function statValue(st as dynamic) as string
+        if st = invalid then return "Checking…"
+        if st.status = "known" then return st.version
+        if st.status = "unknown" then return "Unknown"
+        return "Not connected"
+    end function
+
+    ' The About page's line under the app version — "" (show nothing) until connected.
+    function aboutLine(st as dynamic) as string
+        if st = invalid or st.status = "disconnected" then return ""
+        if st.status = "known" then return "Server version " + st.version
+        return "Server version unknown"
+    end function
+end namespace

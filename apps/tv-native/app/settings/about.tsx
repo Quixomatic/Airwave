@@ -3,11 +3,14 @@ import { Text, View } from "react-native";
 import { Logo } from "@/components/logo";
 import { scaled } from "@/features/guide/layout";
 import { PageHeader, useSettingsPage } from "@/features/settings/settings-ui";
+import { useServerVersion } from "@/hooks/use-server-version";
 import { APP_NAME, APP_VERSION } from "@/lib/app-info";
+import { serverVersionLine } from "@/lib/server-version";
 
 /** /settings/about — app identity + version, ported from tv-web. No focusable rows. */
 export default function About() {
   useSettingsPage(0, () => {});
+  const serverLine = serverVersionLine(useServerVersion());
 
   return (
     <View>
@@ -19,6 +22,7 @@ export default function About() {
         <View style={scaled({ marginTop: 12, alignSelf: "flex-start", backgroundColor: "rgba(74,159,224,0.16)", borderRadius: 999, paddingVertical: 6, paddingHorizontal: 14 })}>
           <Text style={scaled({ fontSize: 14, fontWeight: "700", letterSpacing: 0.5, color: "#4a9fe0" })}>Version {APP_VERSION}</Text>
         </View>
+        {serverLine && <Text style={scaled({ fontSize: 14, color: "#64748b" })}>{serverLine}</Text>}
       </View>
 
       <Text style={scaled({ marginTop: 24, fontSize: 16, lineHeight: 26, color: "#94a3b8", maxWidth: 640 })}>

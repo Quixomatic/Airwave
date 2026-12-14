@@ -8,6 +8,7 @@ import "pkg:/source/lib/serverUrl.bs"
 import "pkg:/source/lib/plexConnection.bs"
 import "pkg:/source/lib/auth.bs"
 import "pkg:/source/lib/device.bs"
+import "pkg:/source/lib/serverVersion.bs"
 
 ' SettingsScreen code-behind — the master-detail shell + all subpages, built in code (like PlayerChrome).
 ' Shared primitives (mkHeader/mkRow/mkSectionLabel/mkInfoCard/mkParagraph) mirror tv-web/native settings-ui.
@@ -195,6 +196,8 @@ sub buildPage(category as string)
     m.y = 0
     m.contentY = 0
     m.content.translation = [0, 0]
+    m.svValue = invalid
+    m.svLine = invalid
     if category = "general"
         pageGeneral()
     else if category = "about"
@@ -292,7 +295,9 @@ sub onRecheckDone()
 end sub
 
 ' A flexible info card — label/value columns laid out horizontally (mirrors settings-ui's Info row).
-sub mkInfoCard(fields as object)
+' Returns the value Labels in field order (the last one can be filled in later without overlapping).
+function mkInfoCard(fields as object) as object
+    vals = []
     card = m.content.createChild("Poster")
     card.uri = "pkg:/images/np/fill-14.9.png"
     card.translation = [0, m.y]
@@ -311,6 +316,7 @@ sub mkInfoCard(fields as object)
         val.color = Theme.FG
         val.translation = [x, m.y + 38]
         val.text = f.value
+        vals.push(val)
         w1 = Int(lab.boundingRect().width)
         w2 = Int(val.boundingRect().width)
         cw = w1
@@ -318,6 +324,55 @@ sub mkInfoCard(fields as object)
         x = x + cw + 44
     end for
     m.y = m.y + 72 + 8
+    return vals
+end function
+
+' ---- connected server version (About + Server) --------------------------------
+
+' This session's answer for the current server, or invalid when we haven't asked it yet.
+function cachedServerVersion() as dynamic
+    if not m.global.hasField("serverVersion") then return invalid
+    c = m.global.serverVersion
+    if c = invalid or c.base = invalid or c.base <> ServerUrl.get() then return invalid
+    return c.state
+end function
+
+' Ask the server for its version once per session (an unreachable server is asked again next visit), then
+' fill whichever of the About line / Server stat is on screen.
+sub requestServerVersion()
+    cached = cachedServerVersion()
+    if cached <> invalid
+        showServerVersion(cached)
+        return
+    end if
+    if ServerUrl.get() = ""
+        showServerVersion(ServerVersion.disconnected())
+        return
+    end if
+    p = Api.identity()
+    onThen(p, onIdentity, m)
+    onCatch(p, onIdentityError, m)
+end sub
+
+sub onIdentity(body as dynamic, _m as object)
+    keepServerVersion(ServerVersion.fromIdentity(body))
+end sub
+
+sub onIdentityError(err as dynamic, _m as object)
+    keepServerVersion(ServerVersion.fromError(err))
+end sub
+
+sub keepServerVersion(st as object)
+    if ServerVersion.isFinal(st)
+        if not m.global.hasField("serverVersion") then m.global.addFields({ serverVersion: {} })
+        m.global.serverVersion = { base: ServerUrl.get(), state: st }
+    end if
+    showServerVersion(st)
+end sub
+
+sub showServerVersion(st as object)
+    if m.svValue <> invalid then m.svValue.text = ServerVersion.statValue(st)
+    if m.svLine <> invalid then m.svLine.text = ServerVersion.aboutLine(st)
 end sub
 
 ' App version from the manifest (major.minor.build), e.g. "0.10.56".
@@ -333,7 +388,7 @@ sub pageAbout()
     card.uri = "pkg:/images/np/fill-16.9.png"
     card.translation = [0, m.y]
     card.width = 640
-    card.height = 168
+    card.height = 196
     card.blendColor = S_ROW_BG
     ' Logo lockup (mark + wordmark), left-aligned — same proportions as LogoLockup / tv-native <Logo>.
     mw = 68
@@ -368,7 +423,13 @@ sub pageAbout()
     vlbl.text = "Version " + appVersion()
     r = vlbl.boundingRect()
     ver.width = Int(r.width) + 24
-    m.y = m.y + 168 + 24
+    m.svLine = m.content.createChild("Label")
+    Theme.setFont(m.svLine, Theme.FONT_REG, 14)
+    m.svLine.color = Theme.HINT
+    m.svLine.translation = [34, m.y + 160]
+    m.svLine.text = ""
+    m.y = m.y + 196 + 24
+    requestServerVersion()
     mkParagraph("Airwave turns your own media-server library into curated, always-on TV channels — a broadcast-style guide with live tune-in, DVR, and deterministic scheduling, playing straight from your server.")
     mkParagraph("Looking for the connected server, the Plex connection, or how to sign out? Those live under Server and User.")
 end sub
@@ -453,11 +514,14 @@ sub pageServer()
     override = PlexConnection.getOverride()
     modeStr = "Auto"
     if override <> "" then modeStr = "Forced"
-    mkInfoCard([
+    vals = mkInfoCard([
         { label: "Address", value: serverAddr() },
         { label: "Media connection", value: netLabel(net) },
-        { label: "Connection mode", value: modeStr }
+        { label: "Connection mode", value: modeStr },
+        { label: "Server version", value: ServerVersion.statValue(invalid) }
     ])
+    m.svValue = vals[3]
+    requestServerVersion()
     mkSectionLabel("Plex connection", false)
     mkParagraph("Video streams straight from your media server, so this TV picks the address it can actually reach — the local network at home, or the remote/relay address when it's away.")
     m.netRow = mkRow({ label: "Media connection", sublabel: netLabel(net) + " — press OK to recheck", cmd: "recheckNet" })

@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { useServerVersion } from "../../../hooks/use-server-version";
 import { APP_NAME, APP_VERSION } from "../../../lib/app-info";
 import { Logo } from "../../../lib/logo";
+import { serverVersionLine } from "../../../lib/server-version";
 import { PageHeader, useSettingsPage } from "../../../features/settings/settings-ui";
 
 /**
@@ -15,6 +17,7 @@ export const Route = createFileRoute("/_auth/settings/about")({
 
 function About() {
   useSettingsPage(0, () => {});
+  const serverLine = serverVersionLine(useServerVersion());
 
   return (
     <div>
@@ -38,6 +41,7 @@ function About() {
         >
           Version {APP_VERSION}
         </div>
+        {serverLine && <div style={{ fontSize: 14, color: "#64748b" }}>{serverLine}</div>}
       </div>
 
       <p style={{ marginTop: 24, fontSize: 16, lineHeight: 1.6, color: "#94a3b8", maxWidth: 640 }}>
