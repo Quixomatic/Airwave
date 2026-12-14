@@ -94,7 +94,7 @@ export function AuroraGrid({
   const [sidebarSel, setSidebarSel] = useState(0);
   const sidebarExpanded = zone === "sidebar";
   const player = usePlayer();
-  // The native rows (opt-in on Android TV) or the FlashList of React Native rows (everywhere else, and the fallback): see `useGuideRenderer`.
+  // The native rows (the default on Android TV) or the FlashList of React Native rows (everywhere else, and the fallback): see `useGuideRenderer`.
   const nativeRows = useGuideRenderer().renderer === "native";
 
   // Recents/favorites lenses filter the channel list (favorites via the passed set). These are the raw channel objects

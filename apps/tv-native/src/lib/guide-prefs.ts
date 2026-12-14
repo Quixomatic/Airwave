@@ -6,10 +6,10 @@ import { useSyncExternalStore } from "react";
  * AsyncStorage and hydrated once at launch into a module variable so `getGuidePrefs()` is synchronous (the same pattern as
  * `audio-pref.ts`). A small external store notifies the guide and the settings page when it changes.
  *
- *  - `rows`: "classic" (the default) draws the guide's rows as React Native views, which is what every other platform
- *    always does. "native" (opt-in) draws them in one native view, on Android TV and only when the app build has the
- *    native module; the guide falls back to classic by itself when anything goes wrong (see
- *    `features/guide/guide-renderer.ts`). Settings -> Guide -> Guide rendering shows them as Native and Classic.
+ *  - `rows`: "native" (the default) draws the guide's rows in one native view, on Android TV and only when the app build
+ *    has the native module; the guide falls back to classic by itself when anything goes wrong (see
+ *    `features/guide/guide-renderer.ts`). "classic" draws them as React Native views, which is what every other platform
+ *    always does whatever the pref says. Settings -> Guide -> Guide rendering shows them as Native and Classic.
  */
 export type GuideRows = "classic" | "native";
 
@@ -17,7 +17,7 @@ export type GuidePrefs = {
   rows: GuideRows;
 };
 
-export const DEFAULT_GUIDE_PREFS: GuidePrefs = { rows: "classic" };
+export const DEFAULT_GUIDE_PREFS: GuidePrefs = { rows: "native" };
 
 const KEY = "cg-guide-prefs";
 /** Present while the native rows are in their first seconds on screen. Found at launch, it means the app died while they were drawing. */
