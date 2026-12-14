@@ -84,7 +84,7 @@ describe("touchpad swipes", () => {
     prefs.setRemotePrefs({ swipes: true });
     const base = layer("base", input.LAYER.BASE, SWIPE.list);
     const media = layer("media", input.LAYER.MODAL + 1, undefined, ["playPause"]); // like the player's Play/Pause layer: no swipe policy, so it is skipped for pacing
-    await strokeDown(250);
+    await strokeDown(350);
     expect(base).toEqual([{ key: "down", digit: undefined, source: "swipe", fresh: true }]);
     expect(media.map((e) => e.key)).toEqual(["down"]); // offered first, passes it on
   });
@@ -104,7 +104,7 @@ describe("touchpad swipes", () => {
   test("an edge click the same way right after a swipe step is swallowed", async () => {
     prefs.setRemotePrefs({ swipes: true });
     const base = layer("base", input.LAYER.BASE, SWIPE.list);
-    await strokeDown(250);
+    await strokeDown(350);
     remote({ eventType: "down", eventKeyAction: 1 });
     remote({ eventType: "up", eventKeyAction: 1 });
     expect(base.map((e) => [e.key, e.source])).toEqual([

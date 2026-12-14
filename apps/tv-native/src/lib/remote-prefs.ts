@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
  * How the Apple TV remote's touch surface behaves on this device. A per-device preference, stored as one JSON value in AsyncStorage
  * and hydrated once at launch into a module variable so reads are synchronous (the same pattern as `guide-prefs.ts`).
  *
- *  - `swipes`: whether swiping on the touch surface navigates. Off by default; clicking the clickpad edges always works.
+ *  - `swipes`: whether swiping on the touch surface navigates. On by default; clicking the clickpad edges always works too.
  *  - `sensitivity`: how far a swipe travels per step. "high" steps sooner, "low" needs more travel.
  *  - `momentum`: whether a fast swipe keeps going for a few steps after the thumb lifts (in long lists only).
  */
@@ -17,7 +17,7 @@ export type RemotePrefs = {
   momentum: boolean;
 };
 
-export const DEFAULT_REMOTE_PREFS: RemotePrefs = { swipes: false, sensitivity: "medium", momentum: true };
+export const DEFAULT_REMOTE_PREFS: RemotePrefs = { swipes: true, sensitivity: "medium", momentum: true };
 
 const KEY = "cg-remote-prefs";
 
