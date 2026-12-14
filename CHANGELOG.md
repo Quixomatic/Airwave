@@ -2,6 +2,29 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.27] - 2026-12-14
+
+Playback recovers from a dropped direct-play stream instead of freezing (addresses #106 / #78).
+
+### Fixed
+- **Freeze recovery (tv-native).** When the 12 s freeze detector fires, the app still logs the "stalled" row and now
+  reopens the stream at the current position through a new native `reload(startTime)` (iOS/tvOS and Android); a plain
+  seek can't reopen a stream that mpv already ended early. Two tries, each given a full 12 s after its request settles,
+  then the existing "Press Play to retry". Retries return after 30 s of steady playback. A Pause or give-up made in the
+  meantime wins; a user seek, Restart or Jump to Live starts detection afresh; the Play resume watchdog also reopens. The
+  decision logic is a pure, unit-tested helper (`freeze-recovery`).
+- **mpv keeps reconnecting longer.** `network-timeout=15` and
+  `stream-lavf-o=reconnect=1,reconnect_on_network_error=1,reconnect_delay_max=30` (`MpvCore.swift`, `MpvCore.kt`);
+  mpv 0.41's own HTTP reconnect gave up after ~11 s. Unknown options are only logged by mpv, so they can't break playback.
+- **The next-program `/media` request times out after 15 s**, and the server passes the request's abort signal into its
+  Plex calls, so an abandoned request stops before the stream-selection write and the transcode decision.
+- **Copy for GitHub shows the channel name** (looked up from the channel ID) instead of "—".
+
+### Notes
+- Reproduced #106 with a desktop mpv behind a proxy that cuts the connection: a 20 s outage ended the stream early with
+  the old settings; with the new ones 20 s and 45 s outages recover and play to the end. Needs a new app build to reach
+  users. Not yet exercised on an Apple TV.
+
 ## [0.16.26] - 2026-12-14
 
 TV apps show which Airwave server version they're connected to.
