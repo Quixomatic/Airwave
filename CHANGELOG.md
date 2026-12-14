@@ -2,6 +2,16 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.25] - 2026-12-14
+
+Apple TV: the Remote settings page gets a remote-control icon.
+
+### Changed
+- **Settings → Remote uses a Siri Remote icon** instead of the gamepad. Lucide has no remote-control glyph, so a new
+  `TvRemote` icon (`apps/tv-native/src/components/tv-remote-icon.ts`) is drawn with lucide's `createLucideIcon` (same
+  grid, size, color and stroke as the other sidebar icons): a tall rounded body, a clickpad circle and button dots.
+  No new dependency.
+
 ## [0.16.24] - 2026-12-14
 
 Android TV: the native guide rows are now the default.
