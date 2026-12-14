@@ -164,6 +164,7 @@ const LOG_SELECT = {
   outcome: true,
   error: true,
   createdAt: true,
+  channelId: true,
   channelName: true,
   title: true,
   ratingKey: true,
@@ -186,7 +187,11 @@ export async function buildPlaybackLogReport(
 ) {
   const log = await prisma.playbackLog.findUnique({ where: { id }, select: LOG_SELECT });
   if (!log) throw notFound("Play log not found.");
-  const [device, recentDesc] = await Promise.all([
+  const [channel, device, recentDesc] = await Promise.all([
+    // Clients send the channel id but not always its name (tv-native never does), so resolve it here.
+    !log.channelName && log.channelId
+      ? prisma.channel.findUnique({ where: { id: log.channelId }, select: { name: true, number: true } })
+      : null,
     log.deviceId
       ? prisma.tvDevice.findUnique({
           where: { deviceId: log.deviceId },
@@ -215,7 +220,7 @@ export async function buildPlaybackLogReport(
   ]);
   const markdown = formatPlaybackReport({
     serverVersion: opts.serverVersion,
-    log,
+    log: channel ? { ...log, channelName: `${channel.name} (ch ${channel.number})` } : log,
     deviceId: log.deviceId,
     device,
     recent: recentDesc.reverse(),

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import { MAX_DIAGNOSTICS_BYTES, sanitizeDiagnostics } from "./diagnostics";
-import { type ReportLog, formatPlaybackReport } from "./report";
+import type { PrismaClient } from "@airwave/db";
+
+import { buildPlaybackLogReport, type ReportLog, formatPlaybackReport } from "./report";
 
 const at = (iso: string) => new Date(iso);
 
@@ -124,5 +126,43 @@ describe("formatPlaybackReport", () => {
     const md = formatPlaybackReport({ log: problem, deviceId: null, device: null, recent: [earlier, problem] });
     expect(md).toContain("| -22m 03s | playing | A \\| B | direct · local |  |");
     expect(md).toContain("| 0s | **stalled** |");
+  });
+});
+
+describe("buildPlaybackLogReport", () => {
+  /** A fake Prisma with one stored row, its channel, and no registered device. */
+  const fake = (over: Record<string, unknown> = {}) => {
+    const stored = { ...row({ outcome: "stalled", channelName: null }), id: "log1", channelId: "ch1", deviceId: null, ...over };
+    const channelLookups: string[] = [];
+    const prisma = {
+      playbackLog: { findUnique: async () => stored, findMany: async () => [] },
+      tvDevice: { findUnique: async () => null },
+      channel: {
+        findUnique: async ({ where }: { where: { id: string } }) => {
+          channelLookups.push(where.id);
+          return where.id === "ch1" ? { name: "Sitcoms", number: 12 } : null;
+        },
+      },
+    } as unknown as PrismaClient;
+    return { prisma, channelLookups };
+  };
+
+  test("resolves the channel name from channelId when the client didn't send one", async () => {
+    const { prisma } = fake();
+    const { markdown } = await buildPlaybackLogReport(prisma, "log1");
+    expect(markdown).toContain("- Channel: Sitcoms (ch 12)");
+  });
+
+  test("keeps a client-sent channel name without a lookup", async () => {
+    const { prisma, channelLookups } = fake({ channelName: "Cartoons" });
+    const { markdown } = await buildPlaybackLogReport(prisma, "log1");
+    expect(markdown).toContain("- Channel: Cartoons");
+    expect(channelLookups).toEqual([]);
+  });
+
+  test("a deleted channel still renders the dash", async () => {
+    const { prisma } = fake({ channelId: "gone" });
+    const { markdown } = await buildPlaybackLogReport(prisma, "log1");
+    expect(markdown).toContain("- Channel: —");
   });
 });

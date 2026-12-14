@@ -112,6 +112,9 @@ export interface MpvPlayerViewRef {
   pause: () => Promise<void>;
   /** Absolute seek in **seconds**. mpv estimates the byte position → fast even on un-indexed MKV. */
   seek: (seconds: number) => Promise<void>;
+  /** Reopen the current source at `startTime` seconds (a fresh load of the same URL). Use it to replace a dead
+   *  network input — after a stream ended early, a `seek` alone doesn't reconnect. */
+  reload: (startTime: number) => Promise<void>;
   /** Smoothly ramp the volume to 0..1 over `durationMs` — a native 60fps fade (one bridge call). For the
    *  bumper music bed's fade in/out. Audio-only loads start silent, so this is how they become audible. */
   fadeVolume: (target: number, durationMs: number) => Promise<void>;

@@ -104,6 +104,13 @@ final class MpvCore {
       "cache": "yes",
       "demuxer-max-bytes": "150MiB",
       "demuxer-max-back-bytes": "50MiB",
+      // Ride out a dropped connection to Plex (Wi-Fi blip, sleeping server, Plex restart) — GitHub #106. mpv's
+      // own HTTP reconnect gives up after ~11s and never retries a refused connect, so a longer outage ended the
+      // stream early (a keep-open EOF = a frozen picture). These retry with backoff for ~26s and treat connect
+      // errors as retryable; a dead socket is noticed after 15s instead of 60s. Keys are passed to FFmpeg's http
+      // protocol at open; one it doesn't know is only logged (never fails playback).
+      "network-timeout": "15",
+      "stream-lavf-o": "reconnect=1,reconnect_on_network_error=1,reconnect_delay_max=30",
       // Audio-only capability (bumper music bed + future radio) folded into this ONE engine — harmless to
       // single-file video (there's no playlist to prefetch). `append` + these make radio handoffs gapless.
       "gapless-audio": "weak",

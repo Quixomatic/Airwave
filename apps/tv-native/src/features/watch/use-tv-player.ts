@@ -8,6 +8,7 @@ import { getServerUrl, getToken } from "@/lib/auth";
 import { APP_VERSION } from "@/lib/app-info";
 import { deviceId } from "@/lib/device";
 
+import { initialFreezeState, stepFreeze } from "./freeze-recovery";
 import { buildDiagnostics, EventLog, PROBLEM_OUTCOMES, sessionKey } from "./playback-diagnostics";
 
 /**
@@ -102,10 +103,6 @@ const LOOKAHEAD_S = 6 * 60;
 // reloads (reset on any real progress) so a permanently-dead stream can't loop.
 const RESUME_STALL_MS = 5000;
 const RESUME_MAX_RETRIES = 2;
-// Freeze detector (GitHub #31): once a program is playing, if NO progress event arrives for this long while
-// we're meant to be playing (not paused/buffering), the native player has frozen mid-stream (e.g. the tvOS
-// mpv main-thread deadlock) — post one PlaybackLog so an otherwise-invisible freeze is recorded.
-const FREEZE_MS = 12000;
 
 const titleOf = (g?: GuideMeta | null) => (!g ? "" : g.showTitle ? `${g.showTitle} — ${g.title}` : g.title);
 
@@ -174,7 +171,14 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const programDurRef = useRef(0); // the loaded PROGRAM file's reported duration (mpv), for the report
   const diagnosticsRef = useRef<() => Record<string, unknown>>(() => ({}));
   const loggedRef = useRef(false); // already logged this load (onLoad/onError)? the watchdog skips if so
-  const frozeLoggedRef = useRef(false); // #31: already posted a freeze row for the CURRENT stall episode? (re-arms on progress)
+  // Mid-program freeze detection + recovery (#31 logging, #106 reload) — see freeze-recovery.ts.
+  const freezeRef = useRef(initialFreezeState());
+  // A params (track/quality) change rejected mid-transition, replayed when it finishes (see goTo's finally).
+  const paramsDirtyRef = useRef(false);
+  // Start of the current freeze observation (a user/rollover move restarts it). Kept apart from
+  // lastProgressAtRef, which must stay REAL mpv progress — the resume watchdog reads it as playback evidence.
+  const freezeObserveFromRef = useRef(0);
+  const goToRef = useRef<(target: number) => Promise<void>>(async () => {});
   // Resume-stall watchdog state (see RESUME_STALL_MS): armed on unpause; the tick reloads if mpv's clock
   // hasn't produced a progress event within the window; capped by resumeAttemptsRef (reset on progress).
   const lastProgressAtRef = useRef(0); // Date.now() of the last onProgress — the liveness signal
@@ -218,11 +222,22 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     return bumperEffRef.current;
   }, [now]);
 
+  // `reopen`: an automatic recovery (freeze / resume-stall). Forces a fresh open of the stream even when the
+  // resolved URL is the one already loaded — a dead direct-play input doesn't reconnect on a seek — and never
+  // overrides a Pause (or a give-up) that happened while its /media request was in flight.
+  // `keepFreezeBudget`: a freeze-recovery reload keeps its bounded retry budget; any other move (a user seek,
+  // Jump to Live, Restart, a program rollover) starts freeze detection afresh.
   const goTo = useCallback(
-    async (target: number) => {
+    async (target: number, opts: { reopen?: boolean; keepFreezeBudget?: boolean } = {}) => {
       const slots = slotsRef.current;
       if (!channelId || slots.length === 0 || transitioning.current) return;
       transitioning.current = true;
+      if (!opts.keepFreezeBudget) {
+        // A new user/rollover move starts a fresh freeze observation: reset the retry state AND the liveness
+        // clock, so time spent paused before (say) a Restart isn't mistaken for a freeze of the new position.
+        freezeRef.current = initialFreezeState();
+        freezeObserveFromRef.current = Date.now();
+      }
       try {
         const clamped = Math.min(now(), Math.max(slots[0]!.startS, target));
         const entry = slots.find((s) => clamped >= s.startS && clamped < s.endS);
@@ -291,6 +306,12 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           return;
         }
         if (gen !== genRef.current) return;
+        if (opts.reopen && pausedRef.current) {
+          // Paused (or gave up) while this automatic recovery resolved — leave the player as the viewer left it.
+          note("recovery result dropped (paused)");
+          setStatus((s) => ({ ...s, loading: false, buffering: false }));
+          return;
+        }
         const delivery: Delivery = {
           mode: info.mode,
           container: info.decision?.container ?? info.container ?? null,
@@ -327,7 +348,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         loadStartRef.current = Date.now();
         const sameMedia = info.url === currentUrlRef.current;
         currentUrlRef.current = info.url;
-        if (sameMedia) {
+        // A recovery of the stream that's already loaded must REOPEN it (native reload), not seek within it.
+        const reopenInPlace = sameMedia && !!opts.reopen;
+        if (sameMedia && !reopenInPlace) {
           // The target program is ALREADY the loaded file/stream — a DVR seek within it, or rolling back
           // out of a bumper into the program we paused for it. No reload happens (an unchanged URL is a
           // no-op in both React state and the native view), so we RESUME IN PLACE. mpv `pause` is a
@@ -366,12 +389,16 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           baselineArmedRef.current = false;
           bufferingRef.current = false;
           loggedRef.current = false;
-          frozeLoggedRef.current = false; // #31: fresh load → re-arm the freeze detector
-          note(`load ${info.mode} @${offset}s ${info.connection ?? "?"}`);
+          note(`${reopenInPlace ? "reopen" : "load"} ${info.mode} @${offset}s ${info.connection ?? "?"}`);
           programDurRef.current = 0;
-          console.log(`[mpv] LOAD mode=${info.mode} offset=${offset}s conn=${info.connection ?? "?"} ${info.container ?? "?"}/${info.videoCodec ?? "?"}/${info.audioCodec ?? "?"} ${info.url.slice(0, 90)}`);
-          setStartTime(info.mode === "direct" ? offset : 0);
-          setSource(info.url);
+          console.log(`[mpv] ${reopenInPlace ? "REOPEN" : "LOAD"} mode=${info.mode} offset=${offset}s conn=${info.connection ?? "?"} ${info.container ?? "?"}/${info.videoCodec ?? "?"}/${info.audioCodec ?? "?"} ${info.url.slice(0, 90)}`);
+          if (reopenInPlace) {
+            // Same URL → the `source` prop wouldn't change, so ask the native view to reload it explicitly.
+            void viewRef.current?.reload(info.mode === "direct" ? offset : 0);
+          } else {
+            setStartTime(info.mode === "direct" ? offset : 0);
+            setSource(info.url);
+          }
           // Proactively clear mpv's pause here — do NOT rely solely on onLoad to un-pause. mpv's `pause`
           // is PERSISTENT across loadfile, so entering a bumper (which pauses) leaves the next program
           // loading paused. The fast path above already plays explicitly; this reload path used to depend
@@ -390,10 +417,18 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         }
       } finally {
         transitioning.current = false;
+        // A track/quality change that arrived mid-transition was rejected by the guard above — replay it now so
+        // the viewer's newer choice wins over whatever the finished transition installed.
+        // While paused it stays deferred until Play (togglePause replays it), so the replay can't undo a Pause.
+        if (paramsDirtyRef.current && !pausedRef.current) {
+          paramsDirtyRef.current = false;
+          if (currentRef.current?.kind === "PROGRAM") void goToRef.current(currentEffective());
+        }
       }
     },
-    [channelId, now],
+    [channelId, now, currentEffective],
   );
+  goToRef.current = goTo;
 
   // mpv view events — returned as `videoEvents`, spread onto <MpvPlayerView>. currentTime is in SECONDS
   // (mpv `time-pos` — absolute media time, exactly like an HTML <video>, so the tv-web clock maps 1:1).
@@ -556,6 +591,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
       // is dead (reaped Plex session); re-establish at the same spot. Bounded: at most RESUME_MAX_RETRIES
       // consecutive reloads, reset by any real progress; then give up in a retryable paused state (never a
       // reload loop). A progress event within the window OR a re-pause = healthy → disarm.
+      // While a program change (e.g. this watchdog's own reload) is still resolving, the new input hasn't had a
+      // chance to play — push the deadline so each attempt gets a full window once it lands.
+      if (resumeWatchRef.current && transitioning.current) resumeDeadlineRef.current = Date.now() + RESUME_STALL_MS;
       if (resumeWatchRef.current && Date.now() >= resumeDeadlineRef.current) {
         const stalledMs = Date.now() - lastProgressAtRef.current;
         if (pausedRef.current || stalledMs < RESUME_STALL_MS) {
@@ -566,7 +604,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           resumeDeadlineRef.current = Date.now() + RESUME_STALL_MS; // re-arm for the reload
           console.log(`[mpv] resume stalled — reload ${resumeAttemptsRef.current}/${RESUME_MAX_RETRIES}`);
           note(`resume stalled, reload ${resumeAttemptsRef.current}/${RESUME_MAX_RETRIES}`);
-          void goTo(currentEffective());
+          void goTo(currentEffective(), { reopen: true });
           return;
         } else {
           // Give up, but leave it retryable: model as paused so Play re-arms the watchdog with a fresh budget.
@@ -604,23 +642,41 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           stallTicksRef.current = 0;
           lastPosSampleRef.current = positionSecRef.current;
         }
-        // Freeze detector (GitHub #31). A native player can freeze mid-stream with NO event — onProgress just
-        // stops (e.g. the tvOS mpv main-thread deadlock, where the delegate's DispatchQueue.main.async never
-        // drains). The JS thread + this tick keep running, and networking still works during a native
-        // main-thread wedge (the heartbeat kept flowing in the #30 crash), so JS is the ONLY layer that can see
-        // and report it. If we're meant to be playing (baseline anchored, not paused, not buffering) but no
-        // progress event has arrived for FREEZE_MS, post ONE PlaybackLog. Re-arms once progress resumes.
-        if (cur.baselineReady && firstProgressRef.current && !pausedRef.current && !bufferingRef.current) {
-          const sinceProgress = Date.now() - lastProgressAtRef.current;
-          if (sinceProgress >= FREEZE_MS) {
-            if (!frozeLoggedRef.current) {
-              frozeLoggedRef.current = true;
-              console.log(`[mpv] FREEZE detected — no progress for ${Math.round(sinceProgress / 1000)}s`);
-              note(`freeze: no progress for ${Math.round(sinceProgress / 1000)}s`);
-              recordLog("stalled", `frozen: no progress for ${Math.round(sinceProgress / 1000)}s (pos=${positionSecRef.current.toFixed(1)}s buffering=${bufferingRef.current})`);
-            }
-          } else {
-            frozeLoggedRef.current = false;
+        // Freeze detection + recovery (GitHub #31, #106). A native player can freeze mid-stream with NO event —
+        // onProgress just stops: the direct-play HTTP stream dropped and mpv played out its cache into a
+        // keep-open EOF, or (#30) a main-thread wedge. The JS thread + this tick keep running, so JS is the layer
+        // that sees it. The first freeze posts the `stalled` PlaybackLog, then the stream is re-established at
+        // the current position (bounded retries; then the retryable "Press Play" state). The resume watchdog
+        // owns the window right after a manual Play, so this stands down while it's armed.
+        if (!resumeWatchRef.current) {
+          const now = Date.now();
+          const sinceProgress = now - Math.max(lastProgressAtRef.current, freezeObserveFromRef.current);
+          const step = stepFreeze(freezeRef.current, {
+            now,
+            busy: transitioning.current,
+            sinceProgressMs: sinceProgress,
+            paused: pausedRef.current,
+            buffering: bufferingRef.current,
+            started: cur.baselineReady && firstProgressRef.current,
+          });
+          freezeRef.current = step.state;
+          if (step.action.log) {
+            console.log(`[mpv] FREEZE detected — no progress for ${Math.round(sinceProgress / 1000)}s`);
+            note(`freeze: no progress for ${Math.round(sinceProgress / 1000)}s`);
+            recordLog("stalled", `frozen: no progress for ${Math.round(sinceProgress / 1000)}s (pos=${positionSecRef.current.toFixed(1)}s buffering=${bufferingRef.current})`);
+          }
+          if (step.action.reload) {
+            console.log(`[mpv] freeze — reload ${step.state.attempts} at the current position`);
+            note(`freeze reload ${step.state.attempts}`);
+            void goTo(currentEffective(), { reopen: true, keepFreezeBudget: true });
+            return;
+          }
+          if (step.action.giveUp) {
+            note("freeze: gave up");
+            pausedRef.current = true;
+            void viewRef.current?.pause();
+            setStatus((s) => ({ ...s, loading: false, buffering: false, paused: true, error: "Playback stopped. Press Play to retry." }));
+            return;
           }
         }
       } else {
@@ -752,6 +808,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     positionSecRef.current = 0;
     transitioning.current = false;
     resumeWatchRef.current = false; // disarm the resume-stall watchdog across channel change / Close
+    freezeRef.current = initialFreezeState();
+    paramsDirtyRef.current = false; // a deferred track change belonged to the old channel's transition
     bumperMusicActiveRef.current = false; // no bumper bed carries across a channel change / Close
     if (!channelId) {
       eventsRef.current.clear(); // Close: a later session never inherits this one's player events
@@ -779,9 +837,12 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     if (currentRef.current === null && slotsRef.current.length > 0) void goTo(now());
   }, [timeline.data, goTo, now]);
 
-  // Re-resolve the current program at the same spot on a quality/audio/subtitle change.
+  // Re-resolve the current program at the same spot on a quality/audio/subtitle change. If a transition (e.g. a
+  // freeze recovery) is in flight, goTo would reject it — mark it so goTo replays it once that finishes.
   useEffect(() => {
-    if (currentRef.current?.kind === "PROGRAM") void goTo(currentEffective());
+    if (currentRef.current?.kind !== "PROGRAM") return;
+    if (transitioning.current) paramsDirtyRef.current = true;
+    else void goTo(currentEffective());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramsKey]);
 
@@ -802,6 +863,12 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
             resumeWatchRef.current = true;
             resumeDeadlineRef.current = Date.now() + RESUME_STALL_MS;
             resumeAttemptsRef.current = 0;
+            freezeRef.current = initialFreezeState(); // a manual Play also restores the freeze-reload budget
+            if (paramsDirtyRef.current && !transitioning.current) {
+              // A track/quality change deferred while paused mid-transition — apply it now that we play again.
+              paramsDirtyRef.current = false;
+              void goTo(currentEffective());
+            }
           } else {
             note("pause");
             void viewRef.current?.pause();

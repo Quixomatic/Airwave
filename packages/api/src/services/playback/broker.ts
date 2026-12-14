@@ -57,6 +57,8 @@ export type ResolveMediaOptions = {
    * the returned URL, for a TV that's away from home. A remote/relay with no stored URL falls
    * back to local. Default "local". See [[remote-playback]]. */
   connection?: "local" | "remote" | "relay";
+  /** The client's request signal — aborts the Plex work if the client gave up (see PlaybackOptions.signal). */
+  signal?: AbortSignal;
 };
 
 /** Resolve a playable URL for one item at one offset (client-driven). */
@@ -95,6 +97,7 @@ export async function resolveMedia(
       forceHls: opts.forceHls,
       hlsContainer: opts.hlsContainer,
       clientBaseUrl,
+      signal: opts.signal,
     },
   );
   if (!info) throw notFound("No playable media part.");

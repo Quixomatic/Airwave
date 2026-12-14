@@ -212,6 +212,7 @@ api.get("/channels/:id/media", async (c) => {
         forceHls: c.req.query("forceHls") === "1",
         hlsContainer,
         connection: network === "remote" || network === "relay" ? network : undefined,
+        signal: c.req.raw.signal,
       }),
     );
   } catch (err) {

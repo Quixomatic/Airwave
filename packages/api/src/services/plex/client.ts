@@ -900,6 +900,10 @@ export type PlaybackOptions = {
    * the base the CLIENT hits — set to the source's remote/relay URL for an off-network TV.
    * Defaults to `baseUrl`. See broker.resolveMedia + [[remote-playback]]. */
   clientBaseUrl?: string;
+  /** Aborted when the requesting client gave up (e.g. a TV whose /media request timed out): stops the Plex
+   *  calls, and in particular the shared stream-selection PUT, so an abandoned resolve can't commit a stale
+   *  audio/subtitle choice after a newer request. */
+  signal?: AbortSignal;
 };
 
 // Formats a browser can play from the original file (so we can direct-play + client-seek).
@@ -968,6 +972,7 @@ export async function getPlaybackInfo(
 ): Promise<PlaybackInfo | null> {
   const res = await fetch(`${baseUrl}/library/metadata/${ratingKey}`, {
     headers: pmsHeaders(token),
+    signal: opts.signal,
   });
   if (!res.ok) return null;
   const data = (await res.json()) as {
@@ -1157,6 +1162,7 @@ export async function getPlaybackInfo(
   // revisit for multi-user. See .docs/plex-subtitles-findings.md + the Plex OpenAPI.
   const partId = String(part.id ?? (part.key ?? "").split("/")[3] ?? "");
   if (partId && (audioStreamId != null || subStreamId != null || opts.subtitleStreamId === "off")) {
+    opts.signal?.throwIfAborted();
     const sel = new URLSearchParams({ allParts: "1" });
     if (audioStreamId != null) sel.set("audioStreamID", String(audioStreamId));
     if (subStreamId != null) sel.set("subtitleStreamID", String(subStreamId));
@@ -1164,7 +1170,10 @@ export async function getPlaybackInfo(
     await fetch(`${baseUrl}/library/parts/${partId}?${sel.toString()}`, {
       method: "PUT",
       headers: pmsHeaders(token),
+      signal: opts.signal,
     }).catch(() => {});
+    // The PUT itself is best-effort, but a client that gave up must stop the resolve here.
+    opts.signal?.throwIfAborted();
   }
   // Burn the selected subtitle (re-encodes the video with it painted in → renders anywhere).
   if (subStreamId != null) {
@@ -1181,6 +1190,7 @@ export async function getPlaybackInfo(
   try {
     const res2 = await fetch(`${baseUrl}/video/:/transcode/universal/decision?${qs}`, {
       headers: { ...pmsHeaders(token), Accept: "application/json" },
+      signal: opts.signal,
     });
     if (!res2.ok) {
       console.warn(`[plex] transcode decision ${res2.status} for ratingKey ${ratingKey}`);
@@ -1198,6 +1208,8 @@ export async function getPlaybackInfo(
           }>;
         };
       } | null;
+      // A body read cut short by the client giving up is swallowed above — don't carry on with the resolve.
+      opts.signal?.throwIfAborted();
       const m = dj?.MediaContainer?.Metadata?.[0]?.Media?.[0];
       if (m) {
         decision = {
@@ -1210,6 +1222,8 @@ export async function getPlaybackInfo(
       }
     }
   } catch (err) {
+    // Best-effort, except when the client gave up: then abandon the resolve instead of continuing.
+    opts.signal?.throwIfAborted();
     console.warn(`[plex] transcode decision failed for ratingKey ${ratingKey}:`, err);
   }
 
