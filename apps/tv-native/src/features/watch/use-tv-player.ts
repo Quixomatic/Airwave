@@ -175,6 +175,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const freezeRef = useRef(initialFreezeState());
   // A params (track/quality) change rejected mid-transition, replayed when it finishes (see goTo's finally).
   const paramsDirtyRef = useRef(false);
+  // Start of the current freeze observation (a user/rollover move restarts it). Kept apart from
+  // lastProgressAtRef, which must stay REAL mpv progress — the resume watchdog reads it as playback evidence.
+  const freezeObserveFromRef = useRef(0);
   const goToRef = useRef<(target: number) => Promise<void>>(async () => {});
   // Resume-stall watchdog state (see RESUME_STALL_MS): armed on unpause; the tick reloads if mpv's clock
   // hasn't produced a progress event within the window; capped by resumeAttemptsRef (reset on progress).
@@ -233,7 +236,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         // A new user/rollover move starts a fresh freeze observation: reset the retry state AND the liveness
         // clock, so time spent paused before (say) a Restart isn't mistaken for a freeze of the new position.
         freezeRef.current = initialFreezeState();
-        lastProgressAtRef.current = Date.now();
+        freezeObserveFromRef.current = Date.now();
       }
       try {
         const clamped = Math.min(now(), Math.max(slots[0]!.startS, target));
@@ -416,7 +419,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         transitioning.current = false;
         // A track/quality change that arrived mid-transition was rejected by the guard above — replay it now so
         // the viewer's newer choice wins over whatever the finished transition installed.
-        if (paramsDirtyRef.current) {
+        // While paused it stays deferred until Play (togglePause replays it), so the replay can't undo a Pause.
+        if (paramsDirtyRef.current && !pausedRef.current) {
           paramsDirtyRef.current = false;
           if (currentRef.current?.kind === "PROGRAM") void goToRef.current(currentEffective());
         }
@@ -646,7 +650,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         // owns the window right after a manual Play, so this stands down while it's armed.
         if (!resumeWatchRef.current) {
           const now = Date.now();
-          const sinceProgress = now - lastProgressAtRef.current;
+          const sinceProgress = now - Math.max(lastProgressAtRef.current, freezeObserveFromRef.current);
           const step = stepFreeze(freezeRef.current, {
             now,
             busy: transitioning.current,
@@ -805,6 +809,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     transitioning.current = false;
     resumeWatchRef.current = false; // disarm the resume-stall watchdog across channel change / Close
     freezeRef.current = initialFreezeState();
+    paramsDirtyRef.current = false; // a deferred track change belonged to the old channel's transition
     bumperMusicActiveRef.current = false; // no bumper bed carries across a channel change / Close
     if (!channelId) {
       eventsRef.current.clear(); // Close: a later session never inherits this one's player events
@@ -859,6 +864,11 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
             resumeDeadlineRef.current = Date.now() + RESUME_STALL_MS;
             resumeAttemptsRef.current = 0;
             freezeRef.current = initialFreezeState(); // a manual Play also restores the freeze-reload budget
+            if (paramsDirtyRef.current && !transitioning.current) {
+              // A track/quality change deferred while paused mid-transition — apply it now that we play again.
+              paramsDirtyRef.current = false;
+              void goTo(currentEffective());
+            }
           } else {
             note("pause");
             void viewRef.current?.pause();

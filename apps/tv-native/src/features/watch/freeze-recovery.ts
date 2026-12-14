@@ -73,6 +73,11 @@ export function stepFreeze(
   const watching = recovering || (input.started && !input.buffering);
   if (!watching) return { state, action: NONE };
 
+  // While the previous reload's program change is still resolving, its new input hasn't had a chance to play
+  // (any progress now is the OUTGOING stream's): wait, and restart its window from when it settles so each
+  // reload gets a full `freezeMs`.
+  if (input.busy) return { state: recovering ? { ...state, lastAttemptAt: input.now, healthySince: 0 } : state, action: NONE };
+
   if (input.sinceProgressMs < freezeMs) {
     if (!recovering) return { state: state.logged ? { ...state, logged: false } : state, action: NONE };
     // Recovering: restore the budget only after sustained progress.
@@ -84,9 +89,7 @@ export function stepFreeze(
     return { state: healthySince === state.healthySince ? state : { ...state, healthySince }, action: NONE };
   }
 
-  // Frozen. While the previous reload's program change is still resolving, its new input hasn't had a chance to
-  // play: wait, and restart its window from when it settles so each reload gets a full `freezeMs`.
-  if (input.busy) return { state: recovering ? { ...state, lastAttemptAt: input.now } : state, action: NONE };
+  // Frozen: give each reload a full window before the next.
   if (recovering && input.now - state.lastAttemptAt < freezeMs) return { state, action: NONE };
 
   if (state.attempts >= maxAttempts) {

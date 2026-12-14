@@ -67,6 +67,14 @@ describe("stepFreeze", () => {
     expect(s.attempts).toBe(1);
   });
 
+  test("progress from the outgoing stream during a slow resolve doesn't shorten the new input's window", () => {
+    const first = run(initialFreezeState(), span(0, FREEZE_MS, 0));
+    // The resolve is pending until t=26s; the outgoing stream emits progress at t=20s meanwhile.
+    const busy = run(first.state, span(FREEZE_MS + 500, 26_000, 0, { busy: true }).map((t) => ({ ...t, lastProgressAt: t.now >= 20_000 ? 20_000 : 0 })));
+    const after = run(busy.state, span(26_500, 60_000, 20_000));
+    expect(after.actions[0]).toBe(`${26_000 + FREEZE_MS}:reload`);
+  });
+
   test("a slow program change doesn't eat the next reload's window, nor count extra attempts", () => {
     const first = run(initialFreezeState(), span(0, FREEZE_MS, 0));
     // The first reload's /media request is still pending until t=26s.

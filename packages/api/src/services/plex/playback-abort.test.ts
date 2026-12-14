@@ -60,6 +60,30 @@ describe("getPlaybackInfo abort", () => {
     expect(calls.some((c) => c.startsWith("PUT"))).toBe(false);
   });
 
+  test("a client that gives up while the decision body is being read ends the resolve", async () => {
+    const ctrl = new AbortController();
+    globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/library/metadata/")) return new Response(JSON.stringify(metadata));
+      if (url.includes("/transcode/universal/decision")) {
+        // Headers arrive, then the client gives up mid-body: the body read rejects.
+        const body = new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode('{"MediaContainer":'));
+            ctrl.abort();
+            c.error(new DOMException("aborted", "AbortError"));
+          },
+        });
+        return new Response(body);
+      }
+      if (init?.signal?.aborted) throw new DOMException("aborted", "AbortError");
+      return new Response("{}");
+    }) as typeof fetch;
+    await expect(
+      getPlaybackInfo("http://plex", "tok", "cid", "1", 0, { audioStreamId: "5", signal: ctrl.signal }),
+    ).rejects.toThrow();
+  });
+
   test("a client that gives up during the PUT never starts the transcode decision", async () => {
     const ctrl = new AbortController();
     const calls = fakePlex(undefined, () => ctrl.abort());

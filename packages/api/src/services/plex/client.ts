@@ -1208,6 +1208,8 @@ export async function getPlaybackInfo(
           }>;
         };
       } | null;
+      // A body read cut short by the client giving up is swallowed above — don't carry on with the resolve.
+      opts.signal?.throwIfAborted();
       const m = dj?.MediaContainer?.Metadata?.[0]?.Media?.[0];
       if (m) {
         decision = {
