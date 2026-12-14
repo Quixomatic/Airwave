@@ -12,10 +12,10 @@ mock.module("@react-native-async-storage/async-storage", () => ({
 const prefs = await import("./remote-prefs");
 
 describe("remote prefs", () => {
-  test("swipes are off by default, and bad stored values fall back per field", () => {
-    expect(prefs.parseRemotePrefs(null)).toEqual({ swipes: false, sensitivity: "medium", momentum: true });
+  test("swipes are on by default, and bad stored values fall back per field", () => {
+    expect(prefs.parseRemotePrefs(null)).toEqual({ swipes: true, sensitivity: "medium", momentum: true });
     expect(prefs.parseRemotePrefs("not json")).toEqual(prefs.DEFAULT_REMOTE_PREFS);
-    expect(prefs.parseRemotePrefs(JSON.stringify({ swipes: true, sensitivity: "max", momentum: "yes" }))).toEqual({ swipes: true, sensitivity: "medium", momentum: true });
+    expect(prefs.parseRemotePrefs(JSON.stringify({ swipes: false, sensitivity: "max", momentum: "yes" }))).toEqual({ swipes: false, sensitivity: "medium", momentum: true });
   });
 
   test("a change persists, notifies, and survives a reload", async () => {

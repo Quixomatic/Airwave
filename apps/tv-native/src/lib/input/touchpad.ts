@@ -34,7 +34,8 @@ export type SwipePolicy = {
 };
 
 export type StepperConfig = {
-  /** Root-view points a full-width / full-height swipe covers on the remote (measured on hardware). */
+  /** Root-view points per unit of travel. The height is a measured full-height swipe on a Siri Remote (about 1555); the width is
+   *  kept above the measured full width (about 1473), which makes horizontal steps a little less sensitive by choice. */
   pointsPerWidth: number;
   pointsPerHeight: number;
   /** Travel before anything happens, in units. */
@@ -66,7 +67,7 @@ export type StepperConfig = {
 
 export const DEFAULT_STEPPER_CONFIG: StepperConfig = {
   pointsPerWidth: 1920,
-  pointsPerHeight: 1080,
+  pointsPerHeight: 1555,
   deadzone: 0.08,
   lockRatio: 1.6,
   reverseFactor: 1.5,

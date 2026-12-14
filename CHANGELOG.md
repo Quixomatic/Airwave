@@ -2,6 +2,17 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.22] - 2026-12-14
+
+Apple TV: touchpad swipes are now on by default, with calmer vertical swipes.
+
+### Changed
+- **Swipes on by default** (tvOS). Settings → Remote still turns them off, and a saved "off" is respected.
+- **Vertical swipes are less sensitive.** Hardware calibration with the Remote input trace measured the touchpad at
+  about 1555 pts tall, not the 1080 assumed, so vertical travel counted about 1.44× too much (a resting thumb could
+  cross a row step). `pointsPerHeight` is now 1555, which moves the vertical dead zone to ~124 pts and a guide-row step
+  to ~187 pts. Horizontal (`pointsPerWidth` 1920) is unchanged, since it already felt right on hardware.
+
 ## [0.16.21] - 2026-12-14
 
 Apple TV: Siri Remote touchpad swipes are back, paced through the input system. Opt-in for now (Settings → Remote).
