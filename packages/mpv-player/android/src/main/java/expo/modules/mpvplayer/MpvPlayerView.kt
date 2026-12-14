@@ -200,6 +200,15 @@ class MpvPlayerView(context: Context, appContext: AppContext) :
   fun play() = core.setPaused(false)
   fun pause() = core.setPaused(true)
   fun seek(seconds: Double) = core.seek(seconds)
+
+  /** Reopen the CURRENT source at [startTime] (a fresh `loadfile … start=`). Unlike [seek], this replaces a dead
+   *  input: once a network stream has ended early (keep-open EOF), mpv won't reconnect on a seek. */
+  fun reload(startTime: Double) {
+    if (disposed || !didSetup) return
+    val src = lastLoadedSource
+    if (src.isNullOrEmpty()) return
+    core.load(src, startTime, pendingMode, pendingDynamicRange)
+  }
   // Audio-only capabilities (bumper bed + radio) on the same single engine.
   fun fadeVolume(target: Double, durationMs: Double) = core.fadeVolume(target, durationMs)
   fun setLoop(loop: Boolean) = core.setLoop(loop)

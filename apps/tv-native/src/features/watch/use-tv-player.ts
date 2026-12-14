@@ -216,11 +216,17 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     return bumperEffRef.current;
   }, [now]);
 
+  // `reopen`: an automatic recovery (freeze / resume-stall). Forces a fresh open of the stream even when the
+  // resolved URL is the one already loaded — a dead direct-play input doesn't reconnect on a seek — and never
+  // overrides a Pause (or a give-up) that happened while its /media request was in flight.
+  // `keepFreezeBudget`: a freeze-recovery reload keeps its bounded retry budget; any other move (a user seek,
+  // Jump to Live, Restart, a program rollover) starts freeze detection afresh.
   const goTo = useCallback(
-    async (target: number) => {
+    async (target: number, opts: { reopen?: boolean; keepFreezeBudget?: boolean } = {}) => {
       const slots = slotsRef.current;
       if (!channelId || slots.length === 0 || transitioning.current) return;
       transitioning.current = true;
+      if (!opts.keepFreezeBudget) freezeRef.current = initialFreezeState();
       try {
         const clamped = Math.min(now(), Math.max(slots[0]!.startS, target));
         const entry = slots.find((s) => clamped >= s.startS && clamped < s.endS);
@@ -289,6 +295,12 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           return;
         }
         if (gen !== genRef.current) return;
+        if (opts.reopen && pausedRef.current) {
+          // Paused (or gave up) while this automatic recovery resolved — leave the player as the viewer left it.
+          note("recovery result dropped (paused)");
+          setStatus((s) => ({ ...s, loading: false, buffering: false }));
+          return;
+        }
         const delivery: Delivery = {
           mode: info.mode,
           container: info.decision?.container ?? info.container ?? null,
@@ -325,7 +337,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         loadStartRef.current = Date.now();
         const sameMedia = info.url === currentUrlRef.current;
         currentUrlRef.current = info.url;
-        if (sameMedia) {
+        // A recovery of the stream that's already loaded must REOPEN it (native reload), not seek within it.
+        const reopenInPlace = sameMedia && !!opts.reopen;
+        if (sameMedia && !reopenInPlace) {
           // The target program is ALREADY the loaded file/stream — a DVR seek within it, or rolling back
           // out of a bumper into the program we paused for it. No reload happens (an unchanged URL is a
           // no-op in both React state and the native view), so we RESUME IN PLACE. mpv `pause` is a
@@ -364,14 +378,16 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           baselineArmedRef.current = false;
           bufferingRef.current = false;
           loggedRef.current = false;
-          // A fresh load re-arms freeze LOGGING, but keeps the reload budget while a recovery is in progress
-          // (a recovery reload of a new URL lands here — resetting it would allow endless reloads).
-          if (freezeRef.current.attempts === 0) freezeRef.current = initialFreezeState();
-          note(`load ${info.mode} @${offset}s ${info.connection ?? "?"}`);
+          note(`${reopenInPlace ? "reopen" : "load"} ${info.mode} @${offset}s ${info.connection ?? "?"}`);
           programDurRef.current = 0;
-          console.log(`[mpv] LOAD mode=${info.mode} offset=${offset}s conn=${info.connection ?? "?"} ${info.container ?? "?"}/${info.videoCodec ?? "?"}/${info.audioCodec ?? "?"} ${info.url.slice(0, 90)}`);
-          setStartTime(info.mode === "direct" ? offset : 0);
-          setSource(info.url);
+          console.log(`[mpv] ${reopenInPlace ? "REOPEN" : "LOAD"} mode=${info.mode} offset=${offset}s conn=${info.connection ?? "?"} ${info.container ?? "?"}/${info.videoCodec ?? "?"}/${info.audioCodec ?? "?"} ${info.url.slice(0, 90)}`);
+          if (reopenInPlace) {
+            // Same URL → the `source` prop wouldn't change, so ask the native view to reload it explicitly.
+            void viewRef.current?.reload(info.mode === "direct" ? offset : 0);
+          } else {
+            setStartTime(info.mode === "direct" ? offset : 0);
+            setSource(info.url);
+          }
           // Proactively clear mpv's pause here — do NOT rely solely on onLoad to un-pause. mpv's `pause`
           // is PERSISTENT across loadfile, so entering a bumper (which pauses) leaves the next program
           // loading paused. The fast path above already plays explicitly; this reload path used to depend
@@ -566,7 +582,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           resumeDeadlineRef.current = Date.now() + RESUME_STALL_MS; // re-arm for the reload
           console.log(`[mpv] resume stalled — reload ${resumeAttemptsRef.current}/${RESUME_MAX_RETRIES}`);
           note(`resume stalled, reload ${resumeAttemptsRef.current}/${RESUME_MAX_RETRIES}`);
-          void goTo(currentEffective());
+          void goTo(currentEffective(), { reopen: true });
           return;
         } else {
           // Give up, but leave it retryable: model as paused so Play re-arms the watchdog with a fresh budget.
@@ -615,6 +631,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           const sinceProgress = now - lastProgressAtRef.current;
           const step = stepFreeze(freezeRef.current, {
             now,
+            busy: transitioning.current,
             sinceProgressMs: sinceProgress,
             paused: pausedRef.current,
             buffering: bufferingRef.current,
@@ -629,7 +646,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           if (step.action.reload) {
             console.log(`[mpv] freeze — reload ${step.state.attempts} at the current position`);
             note(`freeze reload ${step.state.attempts}`);
-            void goTo(currentEffective());
+            void goTo(currentEffective(), { reopen: true, keepFreezeBudget: true });
             return;
           }
           if (step.action.giveUp) {

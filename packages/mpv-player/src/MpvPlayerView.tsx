@@ -9,6 +9,7 @@ type NativeRef = {
   play: () => Promise<void>;
   pause: () => Promise<void>;
   seek: (seconds: number) => Promise<void>;
+  reload: (startTime: number) => Promise<void>;
   fadeVolume: (target: number, durationMs: number) => Promise<void>;
   setLoop: (loop: boolean) => Promise<void>;
   setRate: (rate: number) => Promise<void>;
@@ -34,6 +35,9 @@ export const MpvPlayerView = forwardRef<MpvPlayerViewRef, MpvPlayerViewProps>((p
       },
       seek: async (seconds: number) => {
         await nativeRef.current?.seek(seconds);
+      },
+      reload: async (startTime: number) => {
+        await nativeRef.current?.reload(startTime);
       },
       fadeVolume: async (target: number, durationMs: number) => {
         await nativeRef.current?.fadeVolume(target, durationMs);

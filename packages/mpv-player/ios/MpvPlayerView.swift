@@ -107,6 +107,12 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
   func play() { core.setPaused(false) }
   func pause() { core.setPaused(true) }
   func seek(_ seconds: Double) { core.seek(seconds) }
+  /// Reopen the CURRENT source at `startTime` (a fresh `loadfile … start=`). Unlike `seek`, this replaces a
+  /// dead input: once a network stream has ended early (keep-open EOF), mpv won't reconnect on a seek.
+  func reload(_ startTime: Double) {
+    guard didSetup, let src = lastLoadedSource, !src.isEmpty else { return }
+    core.load(url: src, startTime: startTime, mode: currentMode)
+  }
   // Audio-only capabilities (bumper bed + radio) on the same single engine.
   func fadeVolume(_ target: Double, _ durationMs: Double) { core.fadeVolume(to: target, durationMs: durationMs) }
   func setLoop(_ loop: Bool) { core.setLoop(loop) }

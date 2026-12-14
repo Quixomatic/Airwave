@@ -16,6 +16,7 @@ function run(
       paused: t.paused ?? false,
       buffering: t.buffering ?? false,
       started: t.started ?? true,
+      busy: t.busy ?? false,
     };
     const r = stepFreeze(state, input);
     state = r.state;
@@ -44,14 +45,36 @@ describe("stepFreeze", () => {
     expect(state.gaveUp).toBe(true);
   });
 
-  test("a reload that brings playback back clears the budget after it stays healthy", () => {
+  test("the budget comes back only after 30s of SUSTAINED progress (the frozen gap doesn't count)", () => {
     const frozen = run(initialFreezeState(), span(0, FREEZE_MS, 0));
     expect(frozen.actions).toEqual([`${FREEZE_MS}:log+reload`]);
-    // Progress resumes right after the reload and keeps flowing.
-    const healthy = span(FREEZE_MS + 500, FREEZE_MS + RECOVERED_MS + 500, 0).map((t) => ({ ...t, lastProgressAt: t.now - 250 }));
-    const after = run(frozen.state, healthy);
-    expect(after.actions).toEqual([]);
-    expect(after.state).toEqual(initialFreezeState());
+    // The reload stalls a while; progress resumes at t=23s and keeps flowing.
+    const resumeAt = 23_000;
+    const stalled = run(frozen.state, span(FREEZE_MS + 500, resumeAt - 500, FREEZE_MS));
+    const flowing = (from: number, to: number) => span(from, to, 0).map((t) => ({ ...t, lastProgressAt: t.now - 250 }));
+    const at42 = run(stalled.state, flowing(resumeAt, 42_000));
+    expect(at42.state.attempts).toBe(1); // only 19s of healthy playback so far
+    const at53 = run(at42.state, flowing(42_500, resumeAt + RECOVERED_MS));
+    expect(at53.state).toEqual(initialFreezeState());
+  });
+
+  test("a progress gap during recovery restarts the healthy clock", () => {
+    const frozen = run(initialFreezeState(), span(0, FREEZE_MS, 0));
+    const flowing = (from: number, to: number) => span(from, to, 0).map((t) => ({ ...t, lastProgressAt: t.now - 250 }));
+    let s = run(frozen.state, flowing(13_000, 33_000)).state; // 20s healthy
+    s = run(s, span(33_500, 37_000, 33_000)).state; // a 4s gap (not yet a freeze)
+    s = run(s, flowing(37_500, 60_000)).state; // 22.5s healthy since the gap
+    expect(s.attempts).toBe(1);
+  });
+
+  test("a reload isn't attempted (or counted) while the previous program change is still in flight", () => {
+    const first = run(initialFreezeState(), span(0, FREEZE_MS, 0));
+    // The first reload's /media request is still pending until t=26s.
+    const busy = run(first.state, span(FREEZE_MS + 500, 26_000, 0, { busy: true }));
+    expect(busy.actions).toEqual([]);
+    expect(busy.state.attempts).toBe(1);
+    const after = run(busy.state, span(26_500, 60_000, 0));
+    expect(after.actions).toEqual(["26500:reload", `${26_500 + FREEZE_MS}:give-up`]);
   });
 
   test("a lone progress event after a reload (e.g. seeking onto a truncated file's end) doesn't reset the budget", () => {

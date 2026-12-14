@@ -80,6 +80,7 @@ public class MpvPlayerModule: Module {
       AsyncFunction("play") { (view: MpvPlayerView) in view.play() }
       AsyncFunction("pause") { (view: MpvPlayerView) in view.pause() }
       AsyncFunction("seek") { (view: MpvPlayerView, seconds: Double) in view.seek(seconds) }
+      AsyncFunction("reload") { (view: MpvPlayerView, startTime: Double) in view.reload(startTime) }
       // Audio-only controls (bumper music bed + radio) on the same single engine.
       AsyncFunction("fadeVolume") { (view: MpvPlayerView, target: Double, durationMs: Double) in view.fadeVolume(target, durationMs) }
       AsyncFunction("setLoop") { (view: MpvPlayerView, loop: Bool) in view.setLoop(loop) }
