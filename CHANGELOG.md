@@ -2,6 +2,21 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.26] - 2026-12-14
+
+TV apps show which Airwave server version they're connected to.
+
+### Added
+- **Server version on Settings → Server and Settings → About** in tv-native (Apple TV, Android TV, iPad), tv-web
+  (webOS), tv-tauri and tv-roku. Server shows a "Server version" stat (`0.16.26`, `Unknown`, `Not connected`, or
+  `Checking…`); About shows "Server version X" (or "unknown") under the app's own version. Same wording everywhere.
+- It comes from the server's existing unauthenticated `GET /api/identity` (no server change), fetched once per server
+  per session and cached, with no polling. The 7 s limit covers the whole reply. An older server without the endpoint
+  shows "unknown" (kept for the session); a dropped connection shows "Not connected" and retries on the next visit.
+  Requests go without credentials: no sign-in token on Roku, no cookies on tv-web.
+- Roku: new `Api.identity()` and `source/lib/serverVersion.bs`, cached on `m.global`; the About card is a little taller
+  (168 → 196 px) to fit the line.
+
 ## [0.16.25] - 2026-12-14
 
 Apple TV: the Remote settings page gets a remote-control icon.
