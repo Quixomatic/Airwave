@@ -181,10 +181,11 @@ namespace Api
         return Api.post("/api/auth/device/code", Api.jsonBody([["client_id", "channelguide-tv"]]))
     end function
 
-    function deviceToken(deviceCode as string) as object
+    ' NB: the param can't be `deviceCode` — bsc would rewrite it to the Api.deviceCode function (scripts/check.mjs).
+    function deviceToken(code as string) as object
         return Api.post("/api/auth/device/token", Api.jsonBody([
             ["grant_type", "urn:ietf:params:oauth:grant-type:device_code"],
-            ["device_code", deviceCode],
+            ["device_code", code],
             ["client_id", "channelguide-tv"]
         ]))
     end function
