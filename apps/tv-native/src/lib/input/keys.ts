@@ -27,7 +27,18 @@ export type SemanticKey =
 /** `digit` carries 0–9 in `digit`. (Number/channel keys don't arrive via `useTVEventHandler` on the
  *  current RN-TV targets — the on-screen keypad / CH buttons drive that logic directly; these types
  *  exist so a future native key path or a webOS build can feed the same handlers.) */
-export type KeyEvent = { key: SemanticKey; digit?: number };
+export type KeyEvent = {
+  key: SemanticKey;
+  digit?: number;
+  /** "swipe" when the key is a step from the touchpad swipe stepper (absent for button presses). */
+  source?: "swipe";
+  /** On a swipe step: true only for the first step of the gesture. Zones act on a transition (into another area) only when this is
+   *  true, so one long swipe stops at the edge of a list. */
+  fresh?: boolean;
+};
+
+/** True for a swipe step after the first of its gesture: such a step moves within the current area but never into another. */
+export const isSwipeContinuation = (e: KeyEvent): boolean => e.source === "swipe" && !e.fresh;
 
 /** react-native-tvos `useTVEventHandler` eventType → SemanticKey.
  *  We map ONLY the reliable inputs: the discrete clickpad-edge presses (`up/down/left/right`), select,
@@ -37,9 +48,8 @@ export type KeyEvent = { key: SemanticKey; digit?: number };
  *  — the touchpad is imprecise, so a stray thumb-brush fires a spurious direction, and since every
  *  direction here is a real transition (open panel / channel-surf / mini / sidebar), that read as the
  *  UI "randomly" jumping. The clickpad edges are the true d-pad (physical, reliable — unlike an LG
- *  wheel's detents, a swipe has none). If we want swipe-to-scroll back, the correct way is
- *  `TVEventControl.enableTVPanGesture()` + a pan-distance THRESHOLD (so micro/stray swipes are ignored),
- *  not raw swipe events — a separate, deliberate follow-up. */
+ *  wheel's detents, a swipe has none). Swipes come back the deliberate way instead: the touchpad's continuous
+ *  pan feeds the swipe stepper (`touchpad.ts`), which paces steps per zone and dispatches them itself. */
 export function tvEventToKey(eventType: string): SemanticKey {
   switch (eventType) {
     case "up":

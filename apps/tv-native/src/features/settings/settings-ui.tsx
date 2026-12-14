@@ -4,7 +4,7 @@ import { Text, View, type ViewInstance } from "react-native";
 import { TvPressable as Pressable } from "@/components/tv-pressable";
 
 import { scaled } from "@/features/guide/layout";
-import { LAYER, useKeyLayer } from "@/lib/input";
+import { isSwipeContinuation, LAYER, SWIPE, useKeyLayer } from "@/lib/input";
 
 /**
  * Settings primitives + the per-subpage D-pad hook, ported from tv-web's `settings-ui.tsx`. The
@@ -48,6 +48,7 @@ export function useSettingsPage(count: number, onActivate: (i: number) => void) 
     id: "settings-page",
     priority: LAYER.BASE,
     active,
+    swipe: SWIPE.list,
     onKey(e) {
       switch (e.key) {
         case "up":
@@ -60,6 +61,8 @@ export function useSettingsPage(count: number, onActivate: (i: number) => void) 
           cbRef.current(selRef.current);
           return true;
         case "left":
+          if (!isSwipeContinuation(e)) returnToRail();
+          return true;
         case "back":
           returnToRail();
           return true;

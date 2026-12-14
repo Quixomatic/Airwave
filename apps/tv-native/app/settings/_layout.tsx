@@ -1,7 +1,7 @@
 import { Slot, usePathname, useRouter } from "expo-router";
-import { ArrowLeft, Cpu, Info, LayoutGrid, Server as ServerIcon, SlidersHorizontal, UserRound, Volume2 } from "lucide-react-native";
+import { ArrowLeft, Cpu, Gamepad2, Info, LayoutGrid, Server as ServerIcon, SlidersHorizontal, UserRound, Volume2 } from "lucide-react-native";
 import { useCallback, useRef, useState } from "react";
-import { ScrollView, type ScrollViewInstance, View, type ViewInstance } from "react-native";
+import { Platform, ScrollView, type ScrollViewInstance, View, type ViewInstance } from "react-native";
 
 import { TvPressable as Pressable } from "@/components/tv-pressable";
 
@@ -9,7 +9,7 @@ import { SettingsSidebar } from "@/features/settings/settings-sidebar";
 import { SettingsCtx } from "@/features/settings/settings-ui";
 import { cs, scaled, SIDEBAR_SLIVER_W } from "@/features/guide/layout";
 import { GUIDE_ROWS_SETTING } from "@/features/guide/use-guide-renderer";
-import { LAYER, useKeyLayer } from "@/lib/input";
+import { isSwipeContinuation, LAYER, SWIPE, useKeyLayer } from "@/lib/input";
 import { StatusBarBand } from "@/lib/ipad-status-bar";
 import { C } from "@/lib/theme";
 
@@ -29,6 +29,8 @@ const NAV = [
   // The Guide page has a single setting for now (Guide rendering, Android TV only): no page where there is nothing to choose.
   ...(GUIDE_ROWS_SETTING ? [{ key: "guide-look", label: "Guide", icon: ic(LayoutGrid), to: "/settings/guide" as const }] : []),
   { key: "audio", label: "Audio", icon: ic(Volume2), to: "/settings/audio" as const },
+  // The touch-surface settings: only the Apple TV remotes have a touch surface.
+  ...(Platform.OS === "ios" && Platform.isTV ? [{ key: "remote", label: "Remote", icon: ic(Gamepad2), to: "/settings/remote" as const }] : []),
   { key: "about", label: "About", icon: ic(Info), to: "/settings/about" as const },
 ];
 
@@ -39,6 +41,7 @@ const KEY_BY_PATH: Record<string, string> = {
   "/settings/device": "device",
   "/settings/guide": "guide-look",
   "/settings/audio": "audio",
+  "/settings/remote": "remote",
   "/settings/about": "about",
 };
 
@@ -69,6 +72,7 @@ export default function SettingsShell() {
     id: "settings-rail",
     priority: LAYER.BASE,
     active: zone === "rail",
+    swipe: SWIPE.list,
     onKey(e) {
       switch (e.key) {
         case "up":
@@ -81,7 +85,7 @@ export default function SettingsShell() {
           activate(sel);
           return true;
         case "right":
-          setZone("content");
+          if (!isSwipeContinuation(e)) setZone("content");
           return true;
         case "back":
           router.replace("/guide");

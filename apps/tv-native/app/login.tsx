@@ -10,7 +10,7 @@ import { clearServerUrl, getServerUrl, setToken } from "@/lib/auth";
 import { probeConnection } from "@/lib/plex-connection";
 import { authClient } from "@/lib/auth-client";
 import { cs, scaled } from "@/features/guide/layout";
-import { LAYER, useKeyLayer } from "@/lib/input";
+import { LAYER, SWIPE, useKeyLayer } from "@/lib/input";
 import { C } from "@/lib/theme";
 
 /**
@@ -119,6 +119,7 @@ export default function Login() {
   useKeyLayer({
     id: "login",
     priority: LAYER.BASE,
+    swipe: SWIPE.list,
     onKey(e) {
       if (e.key === "up") return setSel((s) => Math.max(0, s - 1)), true;
       if (e.key === "down") return setSel((s) => Math.min(count - 1, s + 1)), true;

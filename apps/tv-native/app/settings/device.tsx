@@ -42,7 +42,13 @@ export default function DeviceSettings() {
   const key = ["deviceCaps", dev];
   const { data } = useQuery({ queryKey: key, queryFn: () => api.deviceCaps(dev) });
 
-  const tools = [{ label: "Run capability diagnostic", sublabel: "Re-measure what this device plays natively", onPress: () => router.push("/diagnostic") }];
+  const tools = [
+    { label: "Run capability diagnostic", sublabel: "Re-measure what this device plays natively", onPress: () => router.push("/diagnostic") },
+    // The touch-surface measurement tool: only the Apple TV remotes have a touch surface.
+    ...(Platform.OS === "ios" && Platform.isTV
+      ? [{ label: "Remote input trace", sublabel: "Measure your remote's touch surface (for swipe tuning)", onPress: () => router.push("/remote-trace") }]
+      : []),
+  ];
   const groups = data?.groups ?? [];
   const flatTokens = groups.flatMap((g) => g.tokens.map((t) => ({ kind: g.kind, t })));
   const hasOverrides = data?.hasOverrides ?? false;

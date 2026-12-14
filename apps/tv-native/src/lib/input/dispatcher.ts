@@ -2,7 +2,11 @@ import { addHardwareKeyListener } from "@airwave/key-input";
 import { useEffect, useRef } from "react";
 import * as RN from "react-native";
 
+import { getRemotePrefs, SENSITIVITY_SCALE, subscribeRemotePrefs } from "@/lib/remote-prefs";
+
 import { tvEventToKey, type KeyEvent, type SemanticKey } from "./keys";
+import { recordTraceEvent, type RawTVEvent } from "./remote-trace";
+import { createSwipeStepper, DEFAULT_STEPPER_CONFIG, type PanPhase, type SwipePolicy, type SwipeTarget } from "./touchpad";
 
 /**
  * The input dispatcher — the RN-TV port of tv-web's `lib/input/dispatcher.ts`. Same model: a single
@@ -15,7 +19,10 @@ export const LAYER = { BASE: 0, CHROME: 100, OVERLAY: 200, MODAL: 300 } as const
 
 export type KeyHandler = (e: KeyEvent) => boolean | void;
 
-type Layer = { id: string; priority: number; seq: number; onKey?: KeyHandler };
+/** A layer's touchpad swipe policy: a policy, `false` for no swipes, or undefined when the layer doesn't take part (it is skipped). */
+type SwipeOpt = SwipePolicy | false | undefined;
+
+type Layer = { id: string; priority: number; seq: number; onKey?: KeyHandler; swipe: () => SwipeOpt };
 
 const layers: Layer[] = [];
 let seqCounter = 0;
@@ -40,32 +47,111 @@ export function onInputActivity(cb: () => void): () => void {
 }
 
 /** Run a key through the stack top→bottom until a layer claims it (returns true). `digit` carries 0–9
- *  for a `digit` key (from the hardware-keyboard source / a future number-remote). */
-export function dispatchKey(key: SemanticKey, digit?: number): boolean {
+ *  for a `digit` key (from the hardware-keyboard source / a future number-remote). `swipe` marks a step from the touchpad. */
+export function dispatchKey(key: SemanticKey, digit?: number, swipe?: { fresh: boolean }): boolean {
   if (key === "unknown") return false;
   notifyInputActivity();
-  const e: KeyEvent = { key, digit };
+  const e: KeyEvent = swipe ? { key, digit, source: "swipe", fresh: swipe.fresh } : { key, digit };
   for (const layer of [...layers]) {
     if (layer.onKey?.(e) === true) return true;
   }
   return false;
 }
 
-/** Register a key layer for as long as this component is mounted and `active`. */
-export function useKeyLayer(opts: { id: string; priority: number; active?: boolean; onKey?: KeyHandler }) {
+/**
+ * Register a key layer for as long as this component is mounted and `active`. `swipe` opts the layer into touchpad swipes: the
+ * top-most layer that declares one paces the swipe steps (`false` turns swipes off while it is on top). It is read when a swipe
+ * starts, so it can follow the layer's current zone.
+ */
+export function useKeyLayer(opts: { id: string; priority: number; active?: boolean; onKey?: KeyHandler; swipe?: SwipePolicy | false }) {
   const { id, priority, active = true } = opts;
   const ref = useRef(opts.onKey);
   ref.current = opts.onKey;
+  const swipeRef = useRef<SwipeOpt>(opts.swipe);
+  swipeRef.current = opts.swipe;
   useEffect(() => {
     if (!active) return;
-    const layer: Layer = { id, priority, seq: seqCounter++, onKey: (e) => ref.current?.(e) };
+    const layer: Layer = { id, priority, seq: seqCounter++, onKey: (e) => ref.current?.(e), swipe: () => swipeRef.current };
     layers.push(layer);
     sortLayers();
+    syncPanGesture();
     return () => {
       const i = layers.indexOf(layer);
       if (i >= 0) layers.splice(i, 1);
+      syncPanGesture();
     };
   }, [id, priority, active]);
+}
+
+/** The zone that paces swipes right now: the top-most layer declaring a swipe policy. */
+export function swipeTarget(): SwipeTarget {
+  for (const layer of layers) {
+    const s = layer.swipe();
+    // The policy object stands for the area inside the layer (the guide's grid vs its sidebar, the panel's scrubber vs its buttons).
+    if (s !== undefined) return { id: layer, area: s, policy: s || null };
+  }
+  return { id: null, policy: null };
+}
+
+// The tvOS pan recognizer (react-native-tvos `enableTVPanGesture`). On while touchpad swipes are on and the zone in charge takes
+// them, or while a tool holds it (the remote input trace); off otherwise, so screens that don't use swipes keep the stock remote.
+const TV_PAN_CTL = (RN as unknown as {
+  TVEventControl?: { enableTVPanGesture?: () => void; disableTVPanGesture?: () => void };
+}).TVEventControl;
+let panHolds = 0;
+let panOn = false;
+function syncPanGesture(): void {
+  const want = panHolds > 0 || (getRemotePrefs().swipes && swipeTarget().policy !== null);
+  if (want === panOn || !TV_PAN_CTL) return;
+  panOn = want;
+  if (want) TV_PAN_CTL.enableTVPanGesture?.();
+  else TV_PAN_CTL.disableTVPanGesture?.();
+}
+/** Keep the pan recognizer on (for a measuring tool) until the returned release is called. */
+export function holdPanGesture(): () => void {
+  panHolds += 1;
+  syncPanGesture();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    panHolds -= 1;
+    syncPanGesture();
+  };
+}
+
+const stepperConfig = { ...DEFAULT_STEPPER_CONFIG };
+/** The touchpad source: pan samples in, paced directional steps out through `dispatchKey`. */
+const stepper = createSwipeStepper({
+  config: stepperConfig,
+  target: () => {
+    const t = swipeTarget();
+    if (!t.policy || getRemotePrefs().momentum) return t;
+    const off = { momentum: 0 };
+    return { ...t, policy: { ...t.policy, ...off, horizontal: t.policy.horizontal && { ...t.policy.horizontal, ...off } } };
+  },
+  emit: (dir, fresh) => void dispatchKey(dir, undefined, { fresh }),
+  now: () => performance.now(),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+});
+function applyRemotePrefs() {
+  const p = getRemotePrefs();
+  stepperConfig.distanceScale = SENSITIVITY_SCALE[p.sensitivity];
+  if (!p.swipes) stepper.reset();
+  syncPanGesture();
+}
+applyRemotePrefs();
+subscribeRemotePrefs(applyRemotePrefs);
+
+const PAN_PHASE: Record<string, PanPhase> = { Began: "begin", Changed: "move", Ended: "end" };
+
+/** Feed one raw pan event to the stepper (when swipes are on). */
+function onPan(e: RawTVEvent): void {
+  const b = e.body;
+  const phase = b?.state ? PAN_PHASE[b.state] : undefined;
+  if (!b || !phase || !getRemotePrefs().swipes) return;
+  stepper.pan({ phase, x: b.x ?? 0, y: b.y ?? 0, vx: b.velocityX ?? 0, vy: b.velocityY ?? 0 });
 }
 
 /**
@@ -76,7 +162,7 @@ export function useKeyLayer(opts: { id: string; priority: number; active?: boole
  */
 export function useTVInput() {
   const RNTV = RN as unknown as {
-    useTVEventHandler?: (cb: (e: { eventType: string; eventKeyAction?: number }) => void) => void;
+    useTVEventHandler?: (cb: (e: RawTVEvent) => void) => void;
     TVEventControl?: { enableTVMenuKey?: () => void; disableTVMenuKey?: () => void };
   };
   const useTVEventHandler = RNTV.useTVEventHandler;
@@ -98,12 +184,23 @@ export function useTVInput() {
       // keys and feed them into the zone stack like any other key — the *behavior* (a repeat interval while
       // held) is owned by whichever layer is on top (the feature-panel CHROME zone), NOT here. That keeps
       // this global source dumb and can never affect a zone that doesn't opt in (e.g. the guide).
+      recordTraceEvent(e, performance.now());
       const et = e.eventType;
-      if (et === "longLeft" || et === "longRight") {
-        dispatchKey(e.eventKeyAction === 1 ? "holdEnd" : et === "longLeft" ? "leftHold" : "rightHold");
+      // Touchpad pans go to the swipe stepper, which dispatches paced steps of its own. Nothing else changes path.
+      if (et === "pan") {
+        onPan(e);
         return;
       }
-      dispatchKey(tvEventToKey(et));
+      if (et === "longLeft" || et === "longRight") {
+        const release = e.eventKeyAction === 1;
+        stepper.suspend(!release);
+        dispatchKey(release ? "holdEnd" : et === "longLeft" ? "leftHold" : "rightHold");
+        return;
+      }
+      const key = tvEventToKey(et);
+      // A real button press ends any swipe in progress. An edge click right after a swipe step the same way is one intent: swallow it.
+      if (key !== "unknown" && stepper.press(key)) return;
+      dispatchKey(key);
     });
   }
 }

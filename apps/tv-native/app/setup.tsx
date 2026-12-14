@@ -89,6 +89,7 @@ export default function Setup() {
   useKeyLayer({
     id: "setup",
     priority: LAYER.BASE,
+    swipe: false, // the address field opens the system keyboard: leave the touch surface to tvOS here
     onKey(e) {
       if (e.key === "up") return setSel((s) => Math.max(0, s - 1)), true;
       if (e.key === "down") return setSel((s) => Math.min(items.length - 1, s + 1)), true;
