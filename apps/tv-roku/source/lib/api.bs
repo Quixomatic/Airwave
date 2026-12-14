@@ -122,16 +122,18 @@ namespace Api
     ' Fire an HTTP request against an ABSOLUTE url and return a Promise that resolves with the parsed
     ' body or rejects with { status, message, body }. Parents the task to the caller (m.top, else
     ' m.global) so it survives until it returns; Api.onResponse settles the promise + unparents the task.
-    function requestAbs(method as string, absUrl as string, body = invalid as dynamic, timeoutMs = 0 as integer) as object
+    ' withBearer = false sends no Authorization header (for public endpoints).
+    function requestAbs(method as string, absUrl as string, body = invalid as dynamic, timeoutMs = 0 as integer, withBearer = true as boolean) as object
         p = create()
         task = CreateObject("roSGNode", "HttpTask")
         task.addFields({ apiPromise: p })
         req = {
             method: method,
             url: absUrl,
-            headers: Api.headers(),
+            headers: { "Content-Type": "application/json" },
             body: body
         }
+        if withBearer then req.headers = Api.headers()
         if timeoutMs > 0 then req.timeout = timeoutMs
         task.request = req
         parent = m.top
@@ -196,6 +198,12 @@ namespace Api
     ' The signed-in user (better-auth get-session over the bearer token) — { session, user:{name,email,image,role} }.
     function session() as object
         return Api.get("/api/auth/get-session")
+    end function
+
+    ' The public identity handshake ({ product, version, instanceId, name }; servers since v0.14.63). 7s timeout,
+    ' no bearer (the endpoint is unauthenticated).
+    function identity() as object
+        return Api.requestAbs("GET", Api.url("/api/identity"), invalid, 7000, false)
     end function
 
     ' Probe an arbitrary base (onboarding, before a server URL is stored). 7s timeout, like tv-web.

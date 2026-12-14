@@ -1,0 +1,29 @@
+' Off-device unit tests for source/lib/serverVersion.bs — run from scrub.spec.bs's main (one brs entry point).
+sub serverVersionTests(t as object)
+    st = ServerVersion.fromIdentity({ product: "airwave", version: "0.16.21", instanceId: "x", name: "Den" })
+    eq(t, "identity → known", st.status, "known")
+    eq(t, "identity → version", st.version, "0.16.21")
+    eq(t, "html fallback → unknown", ServerVersion.fromIdentity(invalid).status, "unknown")
+    eq(t, "health body → unknown", ServerVersion.fromIdentity({ ok: true }).status, "unknown")
+    eq(t, "other product → unknown", ServerVersion.fromIdentity({ product: "plex", version: "1.40.0" }).status, "unknown")
+    eq(t, "numeric version → unknown", ServerVersion.fromIdentity({ product: "airwave", version: 16 }).status, "unknown")
+    eq(t, "blank version → unknown", ServerVersion.fromIdentity({ product: "airwave", version: "  " }).status, "unknown")
+
+    eq(t, "404 → unknown", ServerVersion.fromError({ status: 404, message: "Not found", body: invalid }).status, "unknown")
+    eq(t, "no answer → disconnected", ServerVersion.fromError({ status: 0, message: "No response", body: invalid }).status, "disconnected")
+    eq(t, "missing error → disconnected", ServerVersion.fromError(invalid).status, "disconnected")
+
+    eq(t, "known is cached", ServerVersion.isFinal(ServerVersion.known("0.16.21")), true)
+    eq(t, "unknown is cached", ServerVersion.isFinal(ServerVersion.unknown()), true)
+    eq(t, "disconnected is retried", ServerVersion.isFinal(ServerVersion.disconnected()), false)
+
+    eq(t, "stat while asking", ServerVersion.statValue(invalid), "Checking…")
+    eq(t, "stat known", ServerVersion.statValue(ServerVersion.known("0.16.21")), "0.16.21")
+    eq(t, "stat unknown", ServerVersion.statValue(ServerVersion.unknown()), "Unknown")
+    eq(t, "stat disconnected", ServerVersion.statValue(ServerVersion.disconnected()), "Not connected")
+
+    eq(t, "about while asking", ServerVersion.aboutLine(invalid), "")
+    eq(t, "about disconnected", ServerVersion.aboutLine(ServerVersion.disconnected()), "")
+    eq(t, "about known", ServerVersion.aboutLine(ServerVersion.known("0.16.21")), "Server version 0.16.21")
+    eq(t, "about unknown", ServerVersion.aboutLine(ServerVersion.unknown()), "Server version unknown")
+end sub

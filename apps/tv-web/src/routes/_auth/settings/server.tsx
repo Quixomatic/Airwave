@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { PageHeader, Pill, SectionLabel, SettingRow, useSettingsPage } from "../../../features/settings/settings-ui";
+import { useServerVersion } from "../../../hooks/use-server-version";
 import { SERVER_URL, setToken } from "../../../lib/auth-client";
 import {
   getNetwork,
@@ -11,6 +12,7 @@ import {
   type Network,
 } from "../../../lib/plex-connection";
 import { clearStoredServerUrl, hasBakedServer } from "../../../lib/server-url";
+import { serverVersionValue } from "../../../lib/server-version";
 
 const NETWORK_LABEL: Record<Network, string> = {
   local: "Local network",
@@ -42,6 +44,7 @@ function ServerSettings() {
     window.location.reload();
   };
 
+  const serverVersion = useServerVersion();
   const [network, setNetwork] = useState<Network | null>(getNetwork());
   const [override, setOverride] = useState<Network | null>(getNetworkOverride());
   const [checking, setChecking] = useState(false);
@@ -86,6 +89,7 @@ function ServerSettings() {
         <Info label="Address" value={SERVER_URL || "Not connected"} />
         <Info label="Media connection" value={network ? NETWORK_LABEL[network] : "Not determined"} />
         <Info label="Connection mode" value={override ? "Forced" : "Auto"} />
+        <Info label="Server version" value={serverVersionValue(serverVersion)} />
       </div>
 
       <SectionLabel>Plex connection</SectionLabel>
