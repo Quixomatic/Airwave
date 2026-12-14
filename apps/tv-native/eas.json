@@ -46,8 +46,7 @@
       "distribution": "internal",
       "env": {
         "REACT_NATIVE_NODE_MODULES_DIR": "/Users/expo/workingdir/build/apps/tv-native/node_modules",
-        "RCT_HERMES_V1_ENABLED": "1",
-        "EXPO_USE_PRECOMPILED_MODULES": "0"
+        "RCT_HERMES_V1_ENABLED": "1"
       }
     },
     "preview-ios-simulator": {
@@ -83,15 +82,7 @@
       "env": {
         "EXPO_TV": "1",
         "REACT_NATIVE_NODE_MODULES_DIR": "/Users/expo/workingdir/build/apps/tv-native/node_modules",
-        "RCT_HERMES_V1_ENABLED": "1",
-        "EXPO_USE_PRECOMPILED_MODULES": "0"
-      }
-    },
-    "preview-tvos-prebuilt": {
-      "extends": "preview-tvos",
-      "env": {
-        "AIRWAVE_RN_PREBUILT": "1",
-        "EXPO_USE_PRECOMPILED_MODULES": "1"
+        "RCT_HERMES_V1_ENABLED": "1"
       }
     },
     "production": {
@@ -100,8 +91,7 @@
       "distribution": "store",
       "env": {
         "REACT_NATIVE_NODE_MODULES_DIR": "/Users/expo/workingdir/build/apps/tv-native/node_modules",
-        "RCT_HERMES_V1_ENABLED": "1",
-        "EXPO_USE_PRECOMPILED_MODULES": "0"
+        "RCT_HERMES_V1_ENABLED": "1"
       }
     },
     "production-tvos": {
@@ -111,8 +101,7 @@
       "env": {
         "EXPO_TV": "1",
         "REACT_NATIVE_NODE_MODULES_DIR": "/Users/expo/workingdir/build/apps/tv-native/node_modules",
-        "RCT_HERMES_V1_ENABLED": "1",
-        "EXPO_USE_PRECOMPILED_MODULES": "0"
+        "RCT_HERMES_V1_ENABLED": "1"
       }
     }
   },

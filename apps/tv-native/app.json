@@ -56,9 +56,6 @@
       [
         "expo-build-properties",
         {
-          "ios": {
-            "buildReactNativeFromSource": true
-          },
           "android": {
             "minSdkVersion": 26,
             "enableMinifyInReleaseBuilds": true,
