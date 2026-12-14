@@ -318,7 +318,9 @@ sub resetClock()
     m.bumperEff = 0.0          ' the bumper's effective time (wall-advanced)
     m.paused = false
     m.lastTickMs = wallMs()
-    if m.gen = invalid then m.gen = 0   ' monotonic across re-tunes (a stale load's captured gen must not match)
+    ' monotonic across re-tunes; bumping it here voids any in-flight /media load (a retry, a seek) from the
+    ' outgoing channel, so a late response can't install the old program or stop a session via the new channel
+    if m.gen = invalid then m.gen = 0 else m.gen = m.gen + 1
     m.transitioning = false    ' re-entrancy guard across the async resolve
     m.currentUrl = ""          ' last loaded URL — same-URL seekTo = seek-in-place
     m.pending = invalid        ' stashed load context for onMedia
@@ -505,10 +507,9 @@ sub onMedia(info as object, pend as object)
         m.transitioning = false
         return
     end if
-    if pend.gen <> m.gen        ' a newer seekTo superseded this load
-        m.transitioning = false
-        return
-    end if
+    ' A superseded load (teardown/retune bumped gen and already cleared transitioning): drop it without touching
+    ' transitioning, which may now belong to the new channel's in-flight load.
+    if pend.gen <> m.gen then return
     if info = invalid or info.url = invalid
         m.status.text = "No playable media."
         m.transitioning = false
@@ -591,7 +592,8 @@ sub onMedia(info as object, pend as object)
     m.transitioning = false
 end sub
 
-sub onMediaErr(err as object, _m as object)
+sub onMediaErr(err as object, pend as object)
+    if pend <> invalid and pend.gen <> m.gen then return   ' superseded (see onMedia)
     m.status.text = "Playback failed."
     Log.warn("[player] media error: " + Log.trunc(err))
     m.transitioning = false
@@ -908,6 +910,8 @@ end sub
 
 sub teardown()
     cancelScrub()
+    m.gen = m.gen + 1          ' void any in-flight load so a late /media response can't restart the hidden Video
+    m.transitioning = false
     m.tickTimer.control = "stop"
     m.heartbeatTimer.control = "stop"
     m.timelineTimer.control = "stop"

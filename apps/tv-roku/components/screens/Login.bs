@@ -389,7 +389,7 @@ end sub
 sub onPollResult(b as object, _ctx as object)
     st = "?"
     if b <> invalid and b.status <> invalid then st = b.status
-    Log.info("poll resp status=" + st + " body=" + Log.trunc(b))
+    Log.info("poll resp status=" + st)   ' never the body: a successful poll carries the session token
     if b = invalid then return
 
     if m.pollType = "plex"
