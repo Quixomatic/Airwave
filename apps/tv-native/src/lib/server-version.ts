@@ -22,7 +22,7 @@ export function parseIdentityVersion(body: unknown): string | null {
  *  body) and aborts the request when it expires. */
 export async function fetchServerVersion(
   base: string,
-  fetchImpl: (url: string, init: { signal: AbortSignal }) => Promise<Response> = (url, init) => fetch(url, init),
+  fetchImpl: (url: string, init: { signal: AbortSignal }) => Promise<Response> = (url, init) => fetch(url, { ...init, credentials: "omit" }),
   timeoutMs = 7000,
 ): Promise<ServerVersion> {
   if (!base) return { status: "disconnected" };
