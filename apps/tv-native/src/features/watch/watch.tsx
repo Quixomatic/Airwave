@@ -8,7 +8,7 @@ import Animated, { FadeInDown, FadeInUp, FadeOutDown, FadeOutUp } from "react-na
 import { cs, scaled } from "@/features/guide/layout";
 import { useGuide } from "@/hooks/queries";
 import type { GuideChannel } from "@/lib/api";
-import { LAYER, useKeyLayer } from "@/lib/input";
+import { LAYER, SWIPE, useKeyLayer } from "@/lib/input";
 import { channelVivid } from "@/lib/tint";
 
 import { ChannelSurf } from "./channel-surf";
@@ -63,6 +63,8 @@ export function FullChrome({
     id: "player-chrome",
     priority: LAYER.CHROME,
     active: !panelOpen && !surfOpen,
+    // Every direction here opens something, so a swipe takes a deliberate stroke and moves once.
+    swipe: SWIPE.single,
     onKey(e) {
       switch (e.key) {
         case "back":

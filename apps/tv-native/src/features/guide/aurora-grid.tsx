@@ -9,7 +9,7 @@ import { TvPressable as Pressable } from "@/components/tv-pressable";
 
 import { usePlayer } from "@/features/watch/player-ctx";
 import type { GuideGridChannel, GuideGridProgram, GuideMeta } from "@/lib/api";
-import { LAYER, setBackExitsApp, useKeyLayer } from "@/lib/input";
+import { isSwipeContinuation, LAYER, setBackExitsApp, SWIPE, useKeyLayer } from "@/lib/input";
 import { channelTint } from "@/lib/tint";
 import { usePackages } from "@/hooks/queries";
 
@@ -216,7 +216,11 @@ export function AuroraGrid({
     // Off the stack while the full-screen player is up (player-chrome owns the keys then). Matches
     // tv-web's `active: player.layout !== "full"`.
     active: player.layout !== "full",
+    // Touchpad swipes: rows glide in the grid; the sidebar and rail are short lists; the mini's two buttons take one move a stroke.
+    swipe: player.miniFocused ? SWIPE.single : zone === "grid" ? SWIPE.guide : SWIPE.list,
     onKey(e) {
+      // A swipe moves within the current area; crossing into another one (sidebar, rail, mini) takes a fresh swipe or a click.
+      const cont = isSwipeContinuation(e);
       // Hold-OK jumps straight to the docked mini from anywhere in the guide — the Siri-remote analogue
       // of tv-web's GREEN shortcut (same destination as ▲ from the top row, minus the travel).
       if (e.key === "okLong" && player.layout === "mini" && !player.miniFocused) {
@@ -224,15 +228,15 @@ export function AuroraGrid({
         return true;
       }
       if (zone === "sidebar") {
-        if (e.key === "back" || e.key === "right") setZone("grid");
+        if (e.key === "back" || (e.key === "right" && !cont)) setZone("grid");
         else if (e.key === "up") setSidebarSel((s) => Math.max(0, s - 1));
         else if (e.key === "down") setSidebarSel((s) => Math.min(sidebarItems.length - 1, s + 1));
         else if (e.key === "ok") activateSidebar(sidebarSel);
         return true;
       }
       if (zone === "rail") {
-        if (e.key === "left") { setZone("sidebar"); setSidebarSel(0); }
-        else if (e.key === "back" || e.key === "right") setZone("grid");
+        if (e.key === "left") { if (!cont) { setZone("sidebar"); setSidebarSel(0); } }
+        else if (e.key === "back" || (e.key === "right" && !cont)) setZone("grid");
         else if (e.key === "up") setFc((c) => Math.max(0, c - 1));
         else if (e.key === "down") setFc((c) => Math.min(channels.length - 1, c + 1));
         else if (e.key === "ok" && focusedChannel) onToggleFavorite(focusedChannel.id);
@@ -246,7 +250,7 @@ export function AuroraGrid({
         else if (e.key === "left") player.miniMove(-1);
         else if (e.key === "right") player.miniMove(1);
         else if (e.key === "ok") player.miniActivate();
-        else if (e.key === "down") player.blurMini();
+        else if (e.key === "down" && !cont) player.blurMini();
         return true;
       }
       // Back at the grid zone → stop a docked mini feed. At the true root (nothing playing) the Menu key
@@ -258,7 +262,7 @@ export function AuroraGrid({
       }
       const n = channels.length;
       if (!n) {
-        if (e.key === "left") { setZone("sidebar"); setSidebarSel(0); return true; }
+        if (e.key === "left") { if (!cont) { setZone("sidebar"); setSidebarSel(0); } return true; }
         return false;
       }
       switch (e.key) {
@@ -266,7 +270,7 @@ export function AuroraGrid({
           setFp((p) => Math.min((focusedChannel?.programs.length ?? 1) - 1, p + 1));
           return true;
         case "left":
-          if (fp === 0) setZone("rail");
+          if (fp === 0) { if (!cont) setZone("rail"); }
           else setFp((p) => Math.max(0, p - 1));
           return true;
         case "down": {
@@ -279,7 +283,7 @@ export function AuroraGrid({
           // At the top row, Up docks into the mini feed if one's playing (tv-web parity — the featured
           // slot / mini sits above the channel list).
           if (fc === 0) {
-            if (player.layout === "mini") player.focusMini();
+            if (player.layout === "mini" && !cont) player.focusMini();
             return true;
           }
           const nc = Math.max(0, fc - 1);
