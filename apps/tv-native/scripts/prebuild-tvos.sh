@@ -22,12 +22,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."            # -> apps/tv-native
 APP_DIR="$(pwd)"
 
-# The three react-native-tvos build fixes (mirrors eas.json's development-tvos env):
+# The react-native-tvos build env (mirrors eas.json's development-tvos env):
 export EXPO_TV=1                                          # config-tv retargets iOS -> tvOS
 export RCT_HERMES_V1_ENABLED=1                            # worklets vs the fork's Hermes V1
 export REACT_NATIVE_NODE_MODULES_DIR="$APP_DIR/node_modules"  # pnpm/RNGH podspec realpath fix
-# (buildReactNativeFromSource:true is already in app.json's expo-build-properties,
-#  so the generated Podfile builds RN core from source against Hermes V1 automatically.)
+# (React Native core and Hermes V1 come prebuilt from react-native-tvos; nothing builds from source.)
 
 echo "==> Prebuilding the tvOS project (EXPO_TV=1)…"
 npx expo prebuild --platform ios --clean

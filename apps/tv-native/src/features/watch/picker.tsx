@@ -1,6 +1,6 @@
 import { Check } from "lucide-react-native";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { Platform, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Platform, ScrollView, type ScrollViewInstance, Text, View, useWindowDimensions } from "react-native";
 import { BlurView } from "expo-blur";
 
 import { TvPressable as Pressable } from "@/components/tv-pressable";
@@ -67,7 +67,7 @@ export function PickerOverlay({
   const { openKind, close } = usePicker();
   const { width, height } = useWindowDimensions();
   const [sel, setSel] = useState(0);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   const items =
     openKind === "audio"

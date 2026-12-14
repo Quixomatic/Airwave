@@ -49,10 +49,10 @@
   "packageManager": "pnpm@10.11.0",
   "pnpm": {
     "overrides": {
-      "@expo/dom-webview": "55.0.6"
+      "@expo/dom-webview": "58.0.2"
     },
     "patchedDependencies": {
-      "react-native-tvos@0.83.6-0": "patches/react-native-tvos@0.83.6-0.patch"
+      "react-native-tvos@0.88.1-0": "patches/react-native-tvos@0.88.1-0.patch"
     },
     "onlyBuiltDependencies": [
       "@embedded-postgres/windows-x64",

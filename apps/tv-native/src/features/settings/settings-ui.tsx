@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Text, View, type ViewInstance } from "react-native";
 
 import { TvPressable as Pressable } from "@/components/tv-pressable";
 
@@ -18,7 +18,7 @@ export type SettingsCtxValue = {
   active: boolean;
   returnToRail: () => void;
   /** Ask the shell's ScrollView to snap a focused row into view (no-op if already visible). */
-  ensureVisible: (node: View | null) => void;
+  ensureVisible: (node: ViewInstance | null) => void;
   /** Scroll the content pane to the very top — used at the first option to reveal the header above it. */
   scrollToTop: () => void;
 };
@@ -99,7 +99,7 @@ export function SettingRow({
   // When the D-pad focuses this row, ask the shell to snap it into view (mirrors the guide grid's
   // "scroll only when off-screen" — the shell no-ops if the row is already fully visible). onLayout Y is
   // parent-relative in this nested layout, so the shell measures the row against the scroll content.
-  const rowRef = useRef<View>(null);
+  const rowRef = useRef<ViewInstance>(null);
   const { ensureVisible } = useContext(SettingsCtx);
   useEffect(() => {
     if (focused) ensureVisible(rowRef.current);
@@ -137,7 +137,7 @@ export function SettingRow({
  * scrolled into view and read like a row. Pass `dim` for fine print.
  */
 export function SettingNote({ children, focused, dim }: { children: ReactNode; focused: boolean; dim?: boolean }) {
-  const ref = useRef<View>(null);
+  const ref = useRef<ViewInstance>(null);
   const { ensureVisible } = useContext(SettingsCtx);
   useEffect(() => {
     if (focused) ensureVisible(ref.current);

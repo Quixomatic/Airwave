@@ -5,7 +5,7 @@ Pod::Spec.new do |s|
   s.description     = 'Emits semantic D-pad / number keys from a physical keyboard or remote so the input dispatcher + zone machine are drivable on iPad/tvOS. No first-responder juggling — reads GCKeyboard app-wide.'
   s.author         = 'Airwave'
   s.homepage       = 'https://github.com/Quixomatic/Airwave'
-  s.platforms      = { :ios => '15.1', :tvos => '15.1' }
+  s.platforms      = { :ios => '16.4', :tvos => '16.4' }
   s.source         = { git: '' }
 
   s.dependency 'ExpoModulesCore'

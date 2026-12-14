@@ -1,5 +1,5 @@
 import { forwardRef } from "react";
-import { Platform, Pressable, type PressableProps, type View } from "react-native";
+import { Platform, Pressable, type PressableProps, type ViewInstance } from "react-native";
 
 /**
  * A `Pressable` that is NOT part of the tvOS native focus engine by default.
@@ -20,6 +20,6 @@ import { Platform, Pressable, type PressableProps, type View } from "react-nativ
  */
 export const Pressable_ = Pressable; // (kept for anyone who needs the raw one)
 
-export const TvPressable = forwardRef<View, PressableProps>(function TvPressable(props, ref) {
+export const TvPressable = forwardRef<ViewInstance, PressableProps>(function TvPressable(props, ref) {
   return <Pressable ref={ref} focusable={!Platform.isTV} {...props} />;
 });

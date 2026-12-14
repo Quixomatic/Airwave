@@ -3,7 +3,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect } from "expo-router";
 import { Heart, Star } from "lucide-react-native";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Text, View, type ViewInstance, useWindowDimensions } from "react-native";
 
 import { TvPressable as Pressable } from "@/components/tv-pressable";
 
@@ -649,7 +649,7 @@ function FeaturedPanel({ channel, program, now, accent, vw, onTune }: { channel:
   // persistent PlayerHost animates the video there. Clear it when there's no mini / on unmount.
   const player = usePlayer();
   const miniActive = player.layout === "mini";
-  const slotRef = useRef<View>(null);
+  const slotRef = useRef<ViewInstance>(null);
   const measureSlot = useCallback(() => {
     slotRef.current?.measureInWindow((sx, sy, sw, sh) => {
       if (sw > 0 && sh > 0) player.setMiniSlot({ x: sx, y: sy, width: sw, height: sh });
