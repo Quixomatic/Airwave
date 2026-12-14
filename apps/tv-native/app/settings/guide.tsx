@@ -7,18 +7,18 @@ import { clearNativeGuideCrash, type GuideRows, setGuidePrefs, useGuidePrefs } f
 
 /**
  * /settings/guide: how the channel guide looks and draws on this device. A per-device setting (see `lib/guide-prefs.ts`).
- * Guide rendering picks how the rows are drawn: Classic (the default) is the original React Native rows; Native (opt-in) draws
- * them in one native view, on Android TV and only in a build that has the native module, and the guide switches back to
- * Classic by itself if that ever fails.
+ * Guide rendering picks how the rows are drawn: Native (the default) draws them in one native view, on Android TV and only
+ * in a build that has the native module, and the guide switches back to Classic by itself if that ever fails; Classic is
+ * the original React Native rows.
  *
  * The D-pad stops on the notes as well as the options (see `SettingNote`), so the status line and the footer can be reached.
  */
 const ROW_OPTIONS: { value: GuideRows; label: string; sublabel: string }[] = [
-  { value: "classic", label: "Classic", sublabel: "The default." },
-  { value: "native", label: "Native", sublabel: "Experimental. Draws the rows natively for smoother scrolling." },
+  { value: "native", label: "Native", sublabel: "The default. Draws the rows natively for smoother scrolling." },
+  { value: "classic", label: "Classic", sublabel: "The original rows." },
 ];
 
-const ROWS_HELP = "Classic uses the original rows. Native draws the guide directly on Android for smoother scrolling; it is experimental and switches back to Classic by itself if it runs into a problem.";
+const ROWS_HELP = "Native draws the guide directly on Android for smoother scrolling, and switches back to Classic by itself if it runs into a problem. Classic uses the original rows.";
 const FOOTER = "These settings only change this device. Your channels and schedule aren't affected.";
 
 /** Picking Native also forgets a crash on an earlier launch (see `armNativeGuide`), so the guide tries the native rows again. */
