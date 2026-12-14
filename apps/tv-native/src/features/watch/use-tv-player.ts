@@ -173,6 +173,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const loggedRef = useRef(false); // already logged this load (onLoad/onError)? the watchdog skips if so
   // Mid-program freeze detection + recovery (#31 logging, #106 reload) — see freeze-recovery.ts.
   const freezeRef = useRef(initialFreezeState());
+  // A params (track/quality) change rejected mid-transition, replayed when it finishes (see goTo's finally).
+  const paramsDirtyRef = useRef(false);
+  const goToRef = useRef<(target: number) => Promise<void>>(async () => {});
   // Resume-stall watchdog state (see RESUME_STALL_MS): armed on unpause; the tick reloads if mpv's clock
   // hasn't produced a progress event within the window; capped by resumeAttemptsRef (reset on progress).
   const lastProgressAtRef = useRef(0); // Date.now() of the last onProgress — the liveness signal
@@ -226,7 +229,12 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
       const slots = slotsRef.current;
       if (!channelId || slots.length === 0 || transitioning.current) return;
       transitioning.current = true;
-      if (!opts.keepFreezeBudget) freezeRef.current = initialFreezeState();
+      if (!opts.keepFreezeBudget) {
+        // A new user/rollover move starts a fresh freeze observation: reset the retry state AND the liveness
+        // clock, so time spent paused before (say) a Restart isn't mistaken for a freeze of the new position.
+        freezeRef.current = initialFreezeState();
+        lastProgressAtRef.current = Date.now();
+      }
       try {
         const clamped = Math.min(now(), Math.max(slots[0]!.startS, target));
         const entry = slots.find((s) => clamped >= s.startS && clamped < s.endS);
@@ -406,10 +414,17 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         }
       } finally {
         transitioning.current = false;
+        // A track/quality change that arrived mid-transition was rejected by the guard above — replay it now so
+        // the viewer's newer choice wins over whatever the finished transition installed.
+        if (paramsDirtyRef.current) {
+          paramsDirtyRef.current = false;
+          if (currentRef.current?.kind === "PROGRAM") void goToRef.current(currentEffective());
+        }
       }
     },
-    [channelId, now],
+    [channelId, now, currentEffective],
   );
+  goToRef.current = goTo;
 
   // mpv view events — returned as `videoEvents`, spread onto <MpvPlayerView>. currentTime is in SECONDS
   // (mpv `time-pos` — absolute media time, exactly like an HTML <video>, so the tv-web clock maps 1:1).
@@ -572,6 +587,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
       // is dead (reaped Plex session); re-establish at the same spot. Bounded: at most RESUME_MAX_RETRIES
       // consecutive reloads, reset by any real progress; then give up in a retryable paused state (never a
       // reload loop). A progress event within the window OR a re-pause = healthy → disarm.
+      // While a program change (e.g. this watchdog's own reload) is still resolving, the new input hasn't had a
+      // chance to play — push the deadline so each attempt gets a full window once it lands.
+      if (resumeWatchRef.current && transitioning.current) resumeDeadlineRef.current = Date.now() + RESUME_STALL_MS;
       if (resumeWatchRef.current && Date.now() >= resumeDeadlineRef.current) {
         const stalledMs = Date.now() - lastProgressAtRef.current;
         if (pausedRef.current || stalledMs < RESUME_STALL_MS) {
@@ -814,9 +832,12 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     if (currentRef.current === null && slotsRef.current.length > 0) void goTo(now());
   }, [timeline.data, goTo, now]);
 
-  // Re-resolve the current program at the same spot on a quality/audio/subtitle change.
+  // Re-resolve the current program at the same spot on a quality/audio/subtitle change. If a transition (e.g. a
+  // freeze recovery) is in flight, goTo would reject it — mark it so goTo replays it once that finishes.
   useEffect(() => {
-    if (currentRef.current?.kind === "PROGRAM") void goTo(currentEffective());
+    if (currentRef.current?.kind !== "PROGRAM") return;
+    if (transitioning.current) paramsDirtyRef.current = true;
+    else void goTo(currentEffective());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paramsKey]);
 

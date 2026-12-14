@@ -4,8 +4,7 @@
  *
  * A "freeze" is no mpv progress event for `freezeMs` while we're meant to be playing. The first one is logged
  * (the #31 `stalled` PlaybackLog row) and the stream is reopened at the current position; further attempts
- * follow while progress stays absent, at least `freezeMs` apart and only once the previous attempt's program
- * change has settled, up to `maxAttempts` — then the player gives up into its retryable "Press Play to retry"
+ * follow while progress stays absent, each getting a full `freezeMs` after its program change has settled, up to `maxAttempts` — then the player gives up into its retryable "Press Play to retry"
  * state. The budget is restored only after `recoveredMs` of SUSTAINED progress (no gap over `healthyGapMs`),
  * so a lone progress event — e.g. a reopen landing on a truncated file's end — can't buy more retries.
  */
@@ -85,8 +84,9 @@ export function stepFreeze(
     return { state: healthySince === state.healthySince ? state : { ...state, healthySince }, action: NONE };
   }
 
-  // Frozen. Wait for an in-flight program change, and give each reload a full window before the next.
-  if (input.busy) return { state, action: NONE };
+  // Frozen. While the previous reload's program change is still resolving, its new input hasn't had a chance to
+  // play: wait, and restart its window from when it settles so each reload gets a full `freezeMs`.
+  if (input.busy) return { state: recovering ? { ...state, lastAttemptAt: input.now } : state, action: NONE };
   if (recovering && input.now - state.lastAttemptAt < freezeMs) return { state, action: NONE };
 
   if (state.attempts >= maxAttempts) {

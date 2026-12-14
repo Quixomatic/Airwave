@@ -1172,6 +1172,8 @@ export async function getPlaybackInfo(
       headers: pmsHeaders(token),
       signal: opts.signal,
     }).catch(() => {});
+    // The PUT itself is best-effort, but a client that gave up must stop the resolve here.
+    opts.signal?.throwIfAborted();
   }
   // Burn the selected subtitle (re-encodes the video with it painted in → renders anywhere).
   if (subStreamId != null) {
@@ -1188,6 +1190,7 @@ export async function getPlaybackInfo(
   try {
     const res2 = await fetch(`${baseUrl}/video/:/transcode/universal/decision?${qs}`, {
       headers: { ...pmsHeaders(token), Accept: "application/json" },
+      signal: opts.signal,
     });
     if (!res2.ok) {
       console.warn(`[plex] transcode decision ${res2.status} for ratingKey ${ratingKey}`);
@@ -1217,6 +1220,8 @@ export async function getPlaybackInfo(
       }
     }
   } catch (err) {
+    // Best-effort, except when the client gave up: then abandon the resolve instead of continuing.
+    opts.signal?.throwIfAborted();
     console.warn(`[plex] transcode decision failed for ratingKey ${ratingKey}:`, err);
   }
 

@@ -67,14 +67,15 @@ describe("stepFreeze", () => {
     expect(s.attempts).toBe(1);
   });
 
-  test("a reload isn't attempted (or counted) while the previous program change is still in flight", () => {
+  test("a slow program change doesn't eat the next reload's window, nor count extra attempts", () => {
     const first = run(initialFreezeState(), span(0, FREEZE_MS, 0));
     // The first reload's /media request is still pending until t=26s.
     const busy = run(first.state, span(FREEZE_MS + 500, 26_000, 0, { busy: true }));
     expect(busy.actions).toEqual([]);
     expect(busy.state.attempts).toBe(1);
-    const after = run(busy.state, span(26_500, 60_000, 0));
-    expect(after.actions).toEqual(["26500:reload", `${26_500 + FREEZE_MS}:give-up`]);
+    // Its input then gets a full window from when it settled before the second reload, and so on.
+    const after = run(busy.state, span(26_500, 80_000, 0));
+    expect(after.actions).toEqual([`${26_000 + FREEZE_MS}:reload`, `${26_000 + 2 * FREEZE_MS}:give-up`]);
   });
 
   test("a lone progress event after a reload (e.g. seeking onto a truncated file's end) doesn't reset the budget", () => {

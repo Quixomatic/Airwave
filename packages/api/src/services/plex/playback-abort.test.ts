@@ -26,13 +26,15 @@ afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-/** Fake Plex: records each request; `onMetadata` runs as the metadata response is returned. */
-function fakePlex(onMetadata?: () => void) {
+/** Fake Plex: records each request; `onMetadata` / `onPut` run as those requests arrive. */
+function fakePlex(onMetadata?: () => void, onPut?: () => void) {
   const calls: string[] = [];
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.signal?.aborted) throw new DOMException("aborted", "AbortError");
     calls.push(`${init?.method ?? "GET"} ${new URL(url).pathname}`);
+    if (init?.method === "PUT") onPut?.();
+    if (init?.signal?.aborted) throw new DOMException("aborted", "AbortError");
     if (url.includes("/library/metadata/")) {
       onMetadata?.();
       return new Response(JSON.stringify(metadata), { headers: { "Content-Type": "application/json" } });
@@ -56,5 +58,14 @@ describe("getPlaybackInfo abort", () => {
       getPlaybackInfo("http://plex", "tok", "cid", "1", 0, { audioStreamId: "5", signal: ctrl.signal }),
     ).rejects.toThrow();
     expect(calls.some((c) => c.startsWith("PUT"))).toBe(false);
+  });
+
+  test("a client that gives up during the PUT never starts the transcode decision", async () => {
+    const ctrl = new AbortController();
+    const calls = fakePlex(undefined, () => ctrl.abort());
+    await expect(
+      getPlaybackInfo("http://plex", "tok", "cid", "1", 0, { audioStreamId: "5", signal: ctrl.signal }),
+    ).rejects.toThrow();
+    expect(calls.some((c) => c.includes("/transcode/universal/decision"))).toBe(false);
   });
 });
