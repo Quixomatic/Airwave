@@ -2,6 +2,29 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.21] - 2026-12-14
+
+Apple TV: Siri Remote touchpad swipes are back, paced through the input system. Opt-in for now (Settings → Remote).
+
+### Added
+- **Paced touchpad swipes (tvOS, off by default).** The continuous touchpad pan (react-native-tvos `enableTVPanGesture`)
+  feeds a new pure `SwipeStepper` (`src/lib/input/touchpad.ts`) that turns it into discrete steps sent through the
+  existing `dispatchKey`: a dead zone, axis lock with reversal hysteresis, a velocity curve (fast, then slowing), a
+  pacing queue, per-gesture caps, and momentum that any touch or press cancels. An edge click that follows a swipe
+  step in the same direction is de-duplicated. Only `pan` events take the new path; D-pad, select, hold and back
+  dispatch exactly as before.
+- **Per-zone swipe policies.** `useKeyLayer` takes an optional `swipe` policy (presets in `swipe-presets.ts`) for the
+  guide grid, rail, sidebar, channel surf, feature panel, pickers and settings. A continuous swipe never moves into
+  another area (sidebar, rail, mini, panel rows, settings rail/content); that takes a fresh swipe or a click. This is
+  the fix for the random sidebar/panel jumps that got the v0.8.19 swipe mapping reverted in v0.8.22.
+- **Settings → Remote (tvOS):** swipes on/off (off by default), sensitivity, momentum.
+- **Settings → Device → Remote input trace:** a guided nine-step tool that records raw touchpad input and shows the
+  measurements on screen, for calibrating the stepper.
+
+### Notes
+- Thresholds are provisional until hardware calibration with the trace tool. Credit to SHRIVES93 (#65) and
+  StreamOfRon (#16) for the earlier swipe work and the pan-plus-threshold idea.
+
 ## [0.16.20] - 2026-12-13
 
 Roku: debounced ◄/► scrubbing, matching tv-web, tv-tauri and tv-native.
