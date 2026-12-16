@@ -16,12 +16,16 @@ export type SelectionTarget = {
   signal?: AbortSignal;
 };
 
-const RESTORE_TIMEOUT_MS = 10_000;
+const PLEX_TIMEOUT_MS = 10_000;
+/** How long a resolve waits for another one holding the same part (e.g. a stalled /decision) before it goes
+ *  ahead anyway: the lock must never hold one viewer up behind another's stuck request. */
+const LOCK_WAIT_MS = 15_000;
 
 const lockTails = new Map<string, Promise<void>>();
 
-/** Wait for every earlier holder of `key`, then hold it until the returned release is called. */
-async function acquire(key: string): Promise<() => void> {
+/** Wait for every earlier holder of `key` (at most LOCK_WAIT_MS, rejecting if `signal` aborts), then hold
+ *  it until the returned release is called. */
+async function acquire(key: string, signal?: AbortSignal): Promise<() => void> {
   const prev = lockTails.get(key);
   let unlock!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -29,23 +33,51 @@ async function acquire(key: string): Promise<() => void> {
   });
   const tail = (prev ?? Promise.resolve()).then(() => held);
   lockTails.set(key, tail);
-  if (prev) await prev;
   let released = false;
-  return () => {
+  const release = () => {
     if (released) return;
     released = true;
     unlock();
     if (lockTails.get(key) === tail) lockTails.delete(key);
   };
+  if (prev) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    try {
+      await Promise.race([
+        prev,
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, LOCK_WAIT_MS);
+        }),
+        new Promise<never>((_, reject) => {
+          onAbort = () => reject(signal?.reason);
+          if (signal?.aborted) onAbort();
+          else signal?.addEventListener("abort", onAbort, { once: true });
+        }),
+      ]);
+    } catch (err) {
+      release();
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
+    }
+  }
+  return release;
 }
 
-type PriorSelection = { audioStreamId?: string; subtitleStreamId: string };
+type Selection = { audioStreamId?: string; subtitleStreamId: string };
 
-/** The part's selection as Plex has it now (read inside the lock, so it can't be another resolve's
- *  transient one). Null when it can't be read; an abort is rethrown. */
-async function readSelection(t: SelectionTarget): Promise<PriorSelection | null> {
+const withTimeout = (signal?: AbortSignal) =>
+  signal ? AbortSignal.any([signal, AbortSignal.timeout(PLEX_TIMEOUT_MS)]) : AbortSignal.timeout(PLEX_TIMEOUT_MS);
+
+/** The part's selection as Plex has it now. Null when it can't be read; an abort of `clientSignal` is rethrown. */
+async function readSelection(t: SelectionTarget, clientSignal?: AbortSignal): Promise<Selection | null> {
   try {
-    const res = await fetch(`${t.baseUrl}/library/metadata/${t.ratingKey}`, { headers: t.headers, signal: t.signal });
+    const res = await fetch(`${t.baseUrl}/library/metadata/${t.ratingKey}`, {
+      headers: t.headers,
+      signal: withTimeout(clientSignal),
+    });
     if (!res.ok) return null;
     const data = (await res.json()) as {
       MediaContainer?: {
@@ -66,59 +98,70 @@ async function readSelection(t: SelectionTarget): Promise<PriorSelection | null>
     };
     return { audioStreamId: selected(2), subtitleStreamId: selected(3) ?? "0" };
   } catch (err) {
-    t.signal?.throwIfAborted();
+    clientSignal?.throwIfAborted();
     console.warn(`[plex] reading the stream selection of part ${t.partId} failed:`, err);
     return null;
   }
 }
 
+/** PUT a selection on this part only (`allParts=0`: the transcode plays part 0, and other parts keep theirs). */
+const selectionQuery = (s: Partial<Selection>) => {
+  const q = new URLSearchParams({ allParts: "0" });
+  if (s.audioStreamId != null) q.set("audioStreamID", s.audioStreamId);
+  if (s.subtitleStreamId != null) q.set("subtitleStreamID", s.subtitleStreamId);
+  return q;
+};
+
 /**
  * Select `want` on the part for the duration of a transcode decision. Call `restore()` once
  * /decision has returned (in a `finally`): it puts the prior selection back, best-effort, and
- * releases the part. If this throws (the client gave up), it has already restored and released.
+ * releases the part. A field someone changed in the meantime (e.g. in a Plex app) is left alone.
+ * If this throws (the client gave up), it has already restored and released.
  */
 export async function selectStreamsTransiently(
   t: SelectionTarget,
   want: StreamSelection,
 ): Promise<{ restore: () => Promise<void> }> {
-  const release = await acquire(`${t.baseUrl}|${t.partId}`);
-  let back: URLSearchParams | null = null;
+  const release = await acquire(`${t.baseUrl}|${t.partId}`, t.signal);
+  let temp: Partial<Selection> | null = null;
+  let prior: Selection | null = null;
   const restore = async () => {
     try {
-      if (!back) return;
-      const res = await fetch(`${t.baseUrl}/library/parts/${t.partId}?${back.toString()}`, {
+      if (!temp || !prior) return;
+      const now = await readSelection(t);
+      const back: Partial<Selection> = {};
+      if (temp.audioStreamId != null && prior.audioStreamId && (!now || now.audioStreamId === temp.audioStreamId))
+        back.audioStreamId = prior.audioStreamId;
+      if (temp.subtitleStreamId != null && (!now || now.subtitleStreamId === temp.subtitleStreamId))
+        back.subtitleStreamId = prior.subtitleStreamId;
+      if (back.audioStreamId == null && back.subtitleStreamId == null) return;
+      const res = await fetch(`${t.baseUrl}/library/parts/${t.partId}?${selectionQuery(back).toString()}`, {
         method: "PUT",
         headers: t.headers,
-        signal: AbortSignal.timeout(RESTORE_TIMEOUT_MS),
+        signal: AbortSignal.timeout(PLEX_TIMEOUT_MS),
       });
       if (!res.ok) console.warn(`[plex] restoring the stream selection of part ${t.partId}: ${res.status}`);
     } catch (err) {
       console.warn(`[plex] restoring the stream selection of part ${t.partId} failed:`, err);
     } finally {
-      back = null;
+      temp = null;
       release();
     }
   };
   try {
     t.signal?.throwIfAborted();
-    const prior = await readSelection(t);
-    const set = new URLSearchParams({ allParts: "1" });
-    const undo = new URLSearchParams({ allParts: "1" });
-    if (want.audioStreamId != null && want.audioStreamId !== prior?.audioStreamId) {
-      set.set("audioStreamID", want.audioStreamId);
-      if (prior?.audioStreamId) undo.set("audioStreamID", prior.audioStreamId);
-    }
-    if (want.subtitleStreamId != null && want.subtitleStreamId !== prior?.subtitleStreamId) {
-      set.set("subtitleStreamID", want.subtitleStreamId);
-      if (prior) undo.set("subtitleStreamID", prior.subtitleStreamId);
-    }
-    if (set.size > 1) {
-      if (undo.size > 1) back = undo;
+    prior = await readSelection(t, t.signal);
+    const set: Partial<Selection> = {};
+    if (want.audioStreamId != null && want.audioStreamId !== prior?.audioStreamId) set.audioStreamId = want.audioStreamId;
+    if (want.subtitleStreamId != null && want.subtitleStreamId !== prior?.subtitleStreamId)
+      set.subtitleStreamId = want.subtitleStreamId;
+    if (set.audioStreamId != null || set.subtitleStreamId != null) {
+      temp = set;
       if (!prior) console.warn(`[plex] part ${t.partId}: prior stream selection unknown, it won't be restored`);
-      await fetch(`${t.baseUrl}/library/parts/${t.partId}?${set.toString()}`, {
+      await fetch(`${t.baseUrl}/library/parts/${t.partId}?${selectionQuery(set).toString()}`, {
         method: "PUT",
         headers: t.headers,
-        signal: t.signal,
+        signal: withTimeout(t.signal),
       }).catch(() => {});
       t.signal?.throwIfAborted();
     }

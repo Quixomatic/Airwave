@@ -18,6 +18,8 @@ type FakeOpts = {
   restoreFails?: boolean;
   metadataFails?: (n: number) => boolean;
   onPut?: () => void;
+  /** Runs while /decision is in flight (e.g. someone changes the selection in a Plex app). */
+  duringDecision?: (state: { audio: string; sub: string }) => void;
 };
 
 /** Fake Plex with real per-part selection state: PUTs change it, metadata reports it, /decision
@@ -77,6 +79,7 @@ function fakePlex(o: FakeOpts = {}) {
     }
     if (url.pathname.endsWith("/decision")) {
       const snap = { session: q.get("session") ?? "", audio: state.audio, sub: state.sub };
+      o.duringDecision?.(state);
       await tick(o.decisionMs ?? 0);
       decided.push(snap);
       return new Response(JSON.stringify({ MediaContainer: { Metadata: [{ Media: [{ videoDecision: "transcode" }] }] } }));
@@ -96,9 +99,9 @@ describe("transient stream selection", () => {
     expect(info?.mode).toBe("hls");
     expect(plex.decided.map((d) => d.sub)).toEqual(["10"]);
     expect(plex.calls.filter((c) => !c.startsWith("GET /library/metadata"))).toEqual([
-      "PUT /library/parts/77?allParts=1&subtitleStreamID=10",
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=10",
       "GET /video/:/transcode/universal/decision",
-      "PUT /library/parts/77?allParts=1&subtitleStreamID=0",
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=0",
     ]);
     expect(plex.state).toEqual({ audio: "5", sub: "0" });
   });
@@ -115,8 +118,8 @@ describe("transient stream selection", () => {
     await resolve({ audioStreamId: "6" });
     expect(plex.decided.map((d) => d.audio)).toEqual(["6"]);
     expect(plex.calls.filter((c) => c.startsWith("PUT"))).toEqual([
-      "PUT /library/parts/77?allParts=1&audioStreamID=6",
-      "PUT /library/parts/77?allParts=1&audioStreamID=5",
+      "PUT /library/parts/77?allParts=0&audioStreamID=6",
+      "PUT /library/parts/77?allParts=0&audioStreamID=5",
     ]);
     expect(plex.state.audio).toBe("5");
   });
@@ -145,13 +148,27 @@ describe("transient stream selection", () => {
     expect(plex.state.sub).toBe("0");
     const seq = plex.calls.filter((c) => c.startsWith("PUT") || c.includes("decision"));
     expect(seq).toEqual([
-      "PUT /library/parts/77?allParts=1&subtitleStreamID=10",
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=10",
       "GET /video/:/transcode/universal/decision",
-      "PUT /library/parts/77?allParts=1&subtitleStreamID=0",
-      "PUT /library/parts/77?allParts=1&subtitleStreamID=11",
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=0",
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=11",
       "GET /video/:/transcode/universal/decision",
-      "PUT /library/parts/77?allParts=1&subtitleStreamID=0",
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=0",
     ]);
+  });
+
+  test("a selection changed elsewhere during the decision is kept, not overwritten", async () => {
+    const plex = fakePlex({
+      sub: "0",
+      audio: "5",
+      duringDecision: (s) => {
+        s.sub = "11";
+      },
+    });
+    await resolve({ subtitleStreamId: "10", audioStreamId: "6" });
+    expect(plex.decided).toEqual([expect.objectContaining({ sub: "10", audio: "6" })]);
+    expect(plex.state).toEqual({ audio: "5", sub: "11" });
+    expect(plex.calls.filter((c) => c.startsWith("PUT")).at(-1)).toBe("PUT /library/parts/77?allParts=0&audioStreamID=5");
   });
 
   test("a failed restore never fails playback, and the part is released", async () => {
@@ -167,7 +184,7 @@ describe("transient stream selection", () => {
     const plex = fakePlex({ metadataFails: (n) => n === 2 });
     await resolve({ subtitleStreamId: "10" });
     expect(plex.decided.map((d) => d.sub)).toEqual(["10"]);
-    expect(plex.calls.filter((c) => c.startsWith("PUT"))).toEqual(["PUT /library/parts/77?allParts=1&subtitleStreamID=10"]);
+    expect(plex.calls.filter((c) => c.startsWith("PUT"))).toEqual(["PUT /library/parts/77?allParts=0&subtitleStreamID=10"]);
   });
 
   test("a client that gives up after the PUT still gets the selection restored", async () => {
@@ -189,8 +206,13 @@ describe("transient stream selection", () => {
     const second = resolve({ subtitleStreamId: "11", signal: ctrl.signal });
     await tick(1);
     ctrl.abort();
-    await first;
+    let firstDone = false;
+    void first.then(() => {
+      firstDone = true;
+    });
     await expect(second).rejects.toThrow();
+    expect(firstDone).toBe(false);
+    await first;
     expect(plex.decided.map((d) => d.sub)).toEqual(["10"]);
     expect(plex.calls.filter((c) => c.includes("subtitleStreamID=11"))).toEqual([]);
     await resolve({ subtitleStreamId: "11" });
