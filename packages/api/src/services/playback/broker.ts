@@ -6,6 +6,7 @@ import { getPlaybackInfo, stopTranscode } from "../plex/client";
 import { QUALITY_PRESETS, type ClientCaps } from "../plex/quality";
 import { withDecryptedToken } from "../plex/token";
 import { getChannelTimeline } from "../schedule/generate";
+import { forgetHlsSession, hlsStartPath, registerHlsHandle } from "./hls-proxy";
 
 /**
  * Playback brokering — shared by the tRPC admin preview and the REST TV API.
@@ -59,6 +60,10 @@ export type ResolveMediaOptions = {
   connection?: "local" | "remote" | "relay";
   /** The client's request signal — aborts the Plex work if the client gave up (see PlaybackOptions.signal). */
   signal?: AbortSignal;
+  /** An mpv client that opts in to the trimmed-playlist proxy (#68): an HLS transcode at a non-zero offset
+   * comes back as a SERVER-RELATIVE `/api/v1/hls/<handle>/start.m3u8` the client resolves against its server
+   * URL, instead of Plex's URL. See playback/hls-proxy.ts. */
+  trimHls?: boolean;
 };
 
 /** Resolve a playable URL for one item at one offset (client-driven). */
@@ -120,8 +125,22 @@ export async function resolveMedia(
   const hdr = guide?.hdr ?? null;
   const dovi = guide?.dovi;
 
+  // Opted-in mpv clients get the trimmed-playlist proxy for an HLS transcode that doesn't start at 0. The server
+  // fetches Plex over baseUrl, so the handle keeps that master alongside the client's (the fallback target).
+  let url = info.url;
+  if (opts.trimHls && info.mode === "hls" && info.session && Math.floor(offsetSeconds) > 0 && info.url.startsWith(clientBaseUrl)) {
+    const handle = registerHlsHandle({
+      session: info.session,
+      localMasterUrl: `${source.baseUrl}${info.url.slice(clientBaseUrl.length)}`,
+      clientMasterUrl: info.url,
+      token: source.token,
+    });
+    url = hlsStartPath(handle);
+  }
+
   return {
     ...info,
+    url,
     offsetSeconds,
     connection,
     capsSource: measured ? "measured" : opts.caps ? "reported" : "default",
@@ -136,6 +155,7 @@ export async function stopChannelTranscode(
   channelId: string,
   session: string,
 ) {
+  forgetHlsSession(session);
   const { source, clientId } = await resolveChannelSource(prisma, channelId);
   await stopTranscode(source.baseUrl!, source.token, clientId, session);
   return { ok: true as const };

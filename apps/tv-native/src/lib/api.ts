@@ -251,7 +251,7 @@ export const api = {
   /** Resolve a program to a playable URL. `deviceId` lets the server use this device's MEASURED
    *  capability profile (from the diagnostic); `forceHls` forces an HLS transcode (what AVPlayer /
    *  expo-video reliably plays on iPadOS until the diagnostic lands). */
-  media: (
+  media: async (
     channelId: string,
     ratingKey: string,
     offsetSeconds: number,
@@ -267,7 +267,11 @@ export const api = {
     // server default). The server maps this to the source's stored remote/relay URL.
     const net = getNetwork();
     if (net === "remote" || net === "relay") p.set("network", net);
-    return request<MediaInfo>(`/api/v1/channels/${channelId}/media?${p.toString()}`, {}, MEDIA_TIMEOUT_MS);
+    // mpv walks Plex's whole-program HLS playlist from segment 0 (#68): ask for the server's trimmed playlist,
+    // which comes back server-relative. An older server ignores the flag and returns Plex's URL as before.
+    p.set("trimHls", "1");
+    const info = await request<MediaInfo>(`/api/v1/channels/${channelId}/media?${p.toString()}`, {}, MEDIA_TIMEOUT_MS);
+    return info.url.startsWith("/") ? { ...info, url: `${getServerUrl()}${info.url}` } : info;
   },
 
   qualities: () => request<{ qualities: { id: string; label: string }[] }>("/api/v1/qualities"),

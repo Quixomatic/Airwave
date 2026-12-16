@@ -10,6 +10,7 @@ import { listFavoriteChannelIds, setFavorite } from "@airwave/api/services/favor
 import { getGuideGrid, listGuideChannels } from "@airwave/api/services/guide";
 import { listActivePackages } from "@airwave/api/services/packages";
 import { listRecentChannelIds } from "@airwave/api/services/recents";
+import { hlsIndex, hlsMaster, type HlsServe } from "@airwave/api/services/playback/hls-proxy";
 import {
   getTimelineWindow,
   qualityList,
@@ -37,6 +38,7 @@ import { getNowNext } from "@airwave/api/services/schedule/generate";
 import prisma from "@airwave/db";
 import { auth } from "@airwave/auth";
 import { Hono } from "hono";
+import { gzipSync } from "node:zlib";
 
 /**
  * REST guide/playback API for the TV apps (`apps/tv-web`, webOS first).
@@ -201,6 +203,9 @@ api.get("/channels/:id/media", async (c) => {
   // How to package the HLS transcode. A NATIVE-HLS client that can't read fMP4-muxed audio (Roku) sends
   // "mpegts"; everything else defaults to fMP4/CMAF (hls.js/MSE). See getPlaybackInfo + clientProfileExtra.
   const hlsContainer = c.req.query("hlsContainer") === "mpegts" ? "mpegts" : undefined;
+  // An mpv client (tv-native, tv-tauri) opting in to the trimmed-playlist proxy (#68): an HLS transcode comes back
+  // as a server-relative /api/v1/hls/<handle>/start.m3u8. Old servers ignore it; other clients never send it.
+  const trimHls = c.req.query("trimHls") === "1";
   try {
     return c.json(
       await resolveMedia(prisma, c.req.param("id"), ratingKey, offsetSeconds, {
@@ -213,6 +218,7 @@ api.get("/channels/:id/media", async (c) => {
         hlsContainer,
         connection: network === "remote" || network === "relay" ? network : undefined,
         signal: c.req.raw.signal,
+        trimHls,
       }),
     );
   } catch (err) {
@@ -361,3 +367,33 @@ api.get("/sessions", async (c) => {
 });
 
 export const restApi = api;
+
+// --- Trimmed HLS playlists (#68) -------------------------------------------
+
+/**
+ * The playlist routes behind a /media `trimHls` handle. Mounted at /api/v1/hls AHEAD of restApi, because the
+ * player (mpv) fetches them without our bearer: the unguessable handle /media issued after its access checks is
+ * the credential. Only playlist text is served; segments go straight to Plex. Any surprise redirects to Plex's own
+ * playlist on the client's base (today's behavior). See services/playback/hls-proxy.ts.
+ */
+const hls = new Hono();
+
+function servePlaylist(c: { req: { header: (name: string) => string | undefined } }, result: HlsServe): Response {
+  if (result.kind === "unknown") return new Response("Unknown playlist", { status: 404 });
+  if (result.kind === "redirect") return new Response(null, { status: 302, headers: { Location: result.url, "Cache-Control": "no-store" } });
+  const headers: Record<string, string> = {
+    "Content-Type": "application/vnd.apple.mpegurl",
+    "Cache-Control": "no-store",
+    Vary: "Accept-Encoding",
+  };
+  // A trimmed playlist with absolute segment URLs runs to ~1 MB at shallow offsets; it gzips ~20x.
+  if (/\bgzip\b/i.test(c.req.header("Accept-Encoding") ?? "")) {
+    return new Response(gzipSync(result.body), { headers: { ...headers, "Content-Encoding": "gzip" } });
+  }
+  return new Response(result.body, { headers });
+}
+
+hls.get("/:handle/start.m3u8", async (c) => servePlaylist(c, await hlsMaster(c.req.param("handle"))));
+hls.get("/:handle/index.m3u8", async (c) => servePlaylist(c, await hlsIndex(c.req.param("handle"), c.req.raw.signal)));
+
+export const hlsPlaylistApi = hls;
