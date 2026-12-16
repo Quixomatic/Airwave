@@ -176,7 +176,23 @@ export type TimelineSlot = {
 
 export type Timeline = { serverTime: string; slots: TimelineSlot[] };
 
-export type Track = { id: string; lang: string; label: string };
+export type Track = {
+  id: string;
+  lang: string;
+  label: string;
+  codec?: string;
+  forced?: boolean;
+  external?: boolean;
+  image?: boolean;
+};
+
+/** The server's instruction for the selected subtitle: select the file's track `sid`, load the sidecar at `url`
+ *  (it becomes track `sid`), or nothing to do because Plex burned it into the video. */
+export type SubtitleDelivery = { streamId: string; codec: string; lang: string; label: string } & (
+  | { delivery: "embedded"; sid: number; ffIndex: number }
+  | { delivery: "sidecar"; format: "srt" | "ass" | "vtt"; url: string; sid: number }
+  | { delivery: "burn" }
+);
 
 export type MediaInfo = {
   mode: "direct" | "http" | "hls";
@@ -197,6 +213,8 @@ export type MediaInfo = {
     label: string;
     codec: string;
   };
+  /** How the selected subtitle is delivered. Absent from an older server (it always burns). */
+  subtitle?: SubtitleDelivery;
   decision?: {
     videoDecision?: string;
     audioDecision?: string;
@@ -310,6 +328,8 @@ export const api = {
       quality?: string;
       audioStreamId?: string;
       subtitleStreamId?: string;
+      /** The subtitle formats this player renders itself (the server's `subs` contract). */
+      subs?: string[];
     } = {},
   ) => {
     const p = new URLSearchParams({ ratingKey, offsetSeconds: String(offsetSeconds) });
@@ -318,6 +338,7 @@ export const api = {
     if (opts.quality && opts.quality !== "original") p.set("quality", opts.quality);
     if (opts.audioStreamId) p.set("audioStreamId", opts.audioStreamId);
     if (opts.subtitleStreamId) p.set("subtitleStreamId", opts.subtitleStreamId);
+    if (opts.subs?.length) p.set("subs", opts.subs.join(","));
     if (opts.caps) {
       p.set("vcodecs", opts.caps.videoCodecs.join(","));
       p.set("acodecs", opts.caps.audioCodecs.join(","));

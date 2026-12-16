@@ -7,6 +7,13 @@
 import { XMLParser } from "fast-xml-parser";
 
 import { BROWSER_CLIENT_PROFILE, type ClientCaps, clientProfileExtra, qualityParams } from "./quality";
+import {
+  isImageSubtitle,
+  isSidecarSubtitle,
+  localSubtitleDelivery,
+  type SubtitleCapability,
+  type SubtitleDelivery,
+} from "./subtitles";
 import { canonicalAudioCodec, canonicalContainer, canonicalVideoCodec } from "../capabilities/codecs";
 
 const PLEX_TV = "https://plex.tv/api/v2";
@@ -838,7 +845,19 @@ export async function matchByGuid(
 /** One available audio or subtitle track. `id` is the Plex stream id — the client selects
  *  the EXACT track by id (multiple same-language tracks — 5.1 / stereo / commentary — are
  *  distinct), not by language. */
-export type PlaybackTrack = { id: string; lang: string; label: string };
+export type PlaybackTrack = {
+  id: string;
+  lang: string;
+  label: string;
+  /** Plex codec name (e.g. "srt", "ass", "pgs", "eac3"). */
+  codec?: string;
+  /** Subtitle only: a forced (foreign-dialogue) track. */
+  forced?: boolean;
+  /** Subtitle only: an external sidecar file rather than a track inside the media file. */
+  external?: boolean;
+  /** Subtitle only: a bitmap format (PGS/VobSub) that only a player with an image renderer can draw. */
+  image?: boolean;
+};
 
 export type PlaybackInfo = {
   /** `direct` = raw file, native `<video>`, client seeks to the offset.
@@ -867,6 +886,8 @@ export type PlaybackInfo = {
     label: string;
     codec: string;
   };
+  /** How the selected subtitle is delivered (absent when none is selected). See services/plex/subtitles.ts. */
+  subtitle?: SubtitleDelivery & { lang: string; label: string };
   /** What Plex's /decision actually chose (hls only) — for the debug overlay. */
   decision?: {
     videoDecision?: string; // "copy" | "transcode" | "directplay"
@@ -882,8 +903,11 @@ export type PlaybackOptions = {
   quality?: string;
   /** The audio stream id to select (from `PlaybackTrack.id`). A selection forces a transcode. */
   audioStreamId?: string;
-  /** The subtitle stream id to burn, "off" to clear, or undefined for none. */
+  /** The subtitle stream id to show, "off" to clear, or undefined for none. Burned in unless `subtitleCaps` says
+   *  the client can render it itself on a direct play. */
   subtitleStreamId?: string;
+  /** What the client renders itself (the `subs` query). Empty → every subtitle is burned in. */
+  subtitleCaps?: readonly SubtitleCapability[];
   /** The real client's decode capabilities (a TV) — drives direct-play/direct-stream
    * vs transcode + the Plex profile. Absent → the built-in browser assumption. */
   caps?: ClientCaps;
@@ -925,6 +949,9 @@ type PlexStream = {
   channels?: number;
   title?: string;
   forced?: number | boolean;
+  index?: number;
+  key?: string;
+  embeddedInVideo?: number | string | boolean;
 };
 
 const streamLang = (s: PlexStream): string =>
@@ -951,7 +978,14 @@ function listTracks(streams: PlexStream[]): PlaybackTrack[] {
     const id = s.id != null ? String(s.id) : "";
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    out.push({ id, lang: streamLang(s), label: streamLabel(s) });
+    const track: PlaybackTrack = { id, lang: streamLang(s), label: streamLabel(s) };
+    if (s.codec) track.codec = s.codec.toLowerCase();
+    if (s.streamType === 3) {
+      track.forced = s.forced === true || s.forced === 1;
+      track.external = isSidecarSubtitle(s);
+      track.image = isImageSubtitle(s);
+    }
+    out.push(track);
   }
   return out;
 }
@@ -1039,11 +1073,20 @@ export async function getPlaybackInfo(
     return caps ? caps.directContainers.includes(n) : DIRECT_CONTAINERS.has(n);
   };
 
+  // A subtitle the client renders itself (a track of the raw file, or a sidecar it loads) rides along with a
+  // direct play: no transcode and no Plex stream-selection PUT. Anything else is burned in below.
+  const subStream = subStreamId != null ? subStreams.find((s) => String(s.id) === subStreamId) : undefined;
+  const partUrl = (path: string, query: string) =>
+    `${clientBase}${path}?${query ? `${query}&` : ""}X-Plex-Token=${encodeURIComponent(token)}`;
+  const localSub = subStream ? localSubtitleDelivery(subStream, streams, opts.subtitleCaps ?? [], partUrl) : null;
+  const subtitleInfo = (d: SubtitleDelivery): PlaybackInfo["subtitle"] =>
+    subStream ? { ...d, lang: streamLang(subStream), label: streamLabel(subStream) } : undefined;
+
   // Quality cap, an audio-track switch, burned subtitles, or a runtime native-failure
   // retry (forceHls) all force a transcode. Otherwise, if the client can natively play the
   // container + video + the file's DEFAULT audio, we direct-play the raw part (client seeks
   // to the offset).
-  const noOverride = !opts.forceHls && !quality && audioStreamId == null && subStreamId == null;
+  const noOverride = !opts.forceHls && !quality && audioStreamId == null && (subStreamId == null || localSub != null);
   const directContainer = cOk(container);
   const directVideo = vOk(videoCodec);
   const directDefaultAudio = aOk(audioCodec);
@@ -1087,7 +1130,7 @@ export async function getPlaybackInfo(
   }
 
   if (canDirect || directAudio) {
-    const url = `${clientBase}${part.key}?X-Plex-Token=${encodeURIComponent(token)}`;
+    const url = partUrl(part.key, "");
     return {
       mode: "direct",
       url,
@@ -1098,6 +1141,7 @@ export async function getPlaybackInfo(
       audioTracks,
       subtitleTracks,
       directAudio,
+      ...(localSub ? { subtitle: subtitleInfo(localSub) } : {}),
     };
   }
 
@@ -1242,6 +1286,7 @@ export async function getPlaybackInfo(
     audioTracks,
     subtitleTracks,
     decision,
+    ...(subStreamId != null && subStream ? { subtitle: subtitleInfo({ delivery: "burn", streamId: subStreamId, codec: (subStream.codec ?? "").toLowerCase() }) } : {}),
   };
 }
 

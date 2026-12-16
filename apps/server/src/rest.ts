@@ -11,6 +11,7 @@ import { getGuideGrid, listGuideChannels } from "@airwave/api/services/guide";
 import { listActivePackages } from "@airwave/api/services/packages";
 import { listRecentChannelIds } from "@airwave/api/services/recents";
 import { acceptsGzip, hlsIndex, hlsMaster, type HlsServe } from "@airwave/api/services/playback/hls-proxy";
+import { parseSubtitleCapabilities } from "@airwave/api/services/plex/subtitles";
 import {
   getTimelineWindow,
   qualityList,
@@ -206,12 +207,15 @@ api.get("/channels/:id/media", async (c) => {
   // An mpv client (tv-native, tv-tauri) opting in to the trimmed-playlist proxy (#68): an HLS transcode comes back
   // as a server-relative /api/v1/hls/<handle>/start.m3u8. Old servers ignore it; other clients never send it.
   const trimHls = c.req.query("trimHls") === "1";
+  // What the client renders itself (comma list, see plex/subtitles.ts). Absent → selected subtitles are burned in.
+  const subtitleCaps = parseSubtitleCapabilities(c.req.query("subs"));
   try {
     return c.json(
       await resolveMedia(prisma, c.req.param("id"), ratingKey, offsetSeconds, {
         quality: c.req.query("quality"),
         audioStreamId: c.req.query("audioStreamId"),
         subtitleStreamId: c.req.query("subtitleStreamId"),
+        subtitleCaps,
         caps,
         deviceId: c.req.query("deviceId"),
         forceHls: c.req.query("forceHls") === "1",

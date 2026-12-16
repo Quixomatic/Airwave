@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type GuideMeta, type MediaInfo, type Track, type TimelineSlot } from "../../lib/api";
 import { deviceId } from "../../lib/device";
+import { getSubtitleRender, MPV_SUBTITLE_CAPS } from "../../lib/subtitle-pref";
 import { mpv, mpvEvents, type MpvLoaded } from "./mpv";
 
 /**
@@ -43,6 +44,8 @@ export type Delivery = {
   connection: "local" | "remote" | "relay" | null;
   /** tv-web's direct-play companion-audio label (the FeaturePanel readout). Not wired yet in tv-tauri. */
   directAudioLabel?: string | null;
+  /** The selected subtitle: drawn by mpv ("native") or burned into a Plex transcode ("burn"). */
+  subtitle?: { codec: string; how: "native" | "burn" } | null;
 };
 
 export type ScrubberSegment = { kind: "PROGRAM" | "BUMPER"; leftPct: number; widthPct: number; current: boolean; fillPct: number };
@@ -111,6 +114,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const logCtxRef = useRef<Record<string, unknown> | null>(null);
   const loadStartRef = useRef(0);
   const currentUrlRef = useRef<string | null>(null);
+  // The subtitle instruction mpv is carrying out for the loaded file ("" = none), so a subtitle switch that keeps
+  // the same file is applied in place instead of reloading it.
+  const appliedSubRef = useRef("");
   const firstProgressRef = useRef(false);
   const stallTicksRef = useRef(0);
   const lastPosSampleRef = useRef(0);
@@ -178,7 +184,13 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         setStatus((s) => ({ ...s, loading: true, error: null, buffering: true }));
         let info: MediaInfo;
         try {
-          info = await api.media(channelId, entry.slot.ratingKey, offset, { deviceId: deviceId(), quality: optionsRef.current.quality, audioStreamId: optionsRef.current.audioStreamId, subtitleStreamId: optionsRef.current.subtitleStreamId });
+          info = await api.media(channelId, entry.slot.ratingKey, offset, {
+            deviceId: deviceId(),
+            quality: optionsRef.current.quality,
+            audioStreamId: optionsRef.current.audioStreamId,
+            subtitleStreamId: optionsRef.current.subtitleStreamId,
+            subs: getSubtitleRender() === "burn" ? undefined : MPV_SUBTITLE_CAPS,
+          });
         } catch (err) {
           if (gen !== genRef.current) return;
           setStatus((s) => ({ ...s, loading: false, error: err instanceof Error ? err.message : "Playback failed" }));
@@ -193,7 +205,17 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           videoDecision: info.decision?.videoDecision ?? null,
           audioDecision: info.decision?.audioDecision ?? null,
           connection: info.connection ?? null,
+          subtitle: info.subtitle ? { codec: info.subtitle.codec, how: info.subtitle.delivery === "burn" ? "burn" : "native" } : null,
         };
+        // The server's subtitle instruction for this file: select an embedded track, or load a sidecar file.
+        const sub = info.subtitle;
+        const local =
+          sub?.delivery === "embedded"
+            ? { sid: sub.sid }
+            : sub?.delivery === "sidecar"
+              ? { sid: sub.sid, subFile: sub.url }
+              : undefined;
+        const subKey = local && sub ? `${sub.delivery}:${sub.streamId}` : "";
         const loaded: Current = { index: slots.indexOf(entry), kind: "PROGRAM", startS: entry.startS, endS: entry.endS, ratingKey: entry.slot.ratingKey, guide: entry.slot.guide, offset, playStartCurrentTime: 0, baselineReady: false, session: info.session, mode: info.mode, delivery };
         swapTranscode(info.session ? { channelId, session: info.session } : null);
         currentRef.current = loaded;
@@ -225,6 +247,21 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           } else {
             baselineArmedRef.current = true; // transcode URL already positioned; anchor off next progress
           }
+          if (subKey !== appliedSubRef.current) {
+            // A subtitle switch on the same file: apply it in place (an embedded track keeps its number; a sidecar
+            // is added, then selected only if it's still the choice for this file once its download finishes, so a
+            // newer pick made meanwhile wins). A failed apply is forgotten so the next resolve of this file retries it.
+            appliedSubRef.current = subKey;
+            const fileUrl = info.url;
+            const stillCurrent = () => appliedSubRef.current === subKey && currentUrlRef.current === fileUrl;
+            const apply =
+              sub?.delivery === "sidecar"
+                ? mpv.addSubtitle(sub.url).then((id) => (stillCurrent() ? mpv.setSubtitleTrack(String(id)) : undefined))
+                : mpv.setSubtitleTrack(local ? String(local.sid) : "no");
+            apply.catch(() => {
+              if (stillCurrent()) appliedSubRef.current = "";
+            });
+          }
           void mpv.play();
         } else {
           decodedDimsRef.current = { w: 0, h: 0 };
@@ -234,7 +271,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           bufferingRef.current = false;
           loggedRef.current = false;
           // A raw file opens AT the offset (mpv start=); a transcode URL already encodes it → open at 0.
-          void mpv.load(info.url, info.mode === "direct" ? offset : 0);
+          appliedSubRef.current = subKey;
+          void mpv.load(info.url, info.mode === "direct" ? offset : 0, local);
           if (!pausedRef.current) void mpv.play();
           setTimeout(() => {
             if (gen === genRef.current && !loggedRef.current) recordLog();
