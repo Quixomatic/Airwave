@@ -2,6 +2,19 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.28] - 2026-12-16
+
+The mpv clients (Apple TV, iPad, Android TV, Fire TV and desktop) now start a Plex transcode right at the tune-in point instead of walking the whole program from the beginning (fixes #68).
+
+### Fixed
+- **Subtitles and deep tune-ins no longer stall for minutes on the mpv clients.** Burning in a subtitle forces a Plex HLS transcode whose playlist lists the whole program in 1-second segments and marks the start point with `#EXT-X-START`. libmpv/ffmpeg ignores that tag on a finished playlist and requested every segment from 0 up to the offset: at 1h45m into a movie that was over a minute of black screen, or no picture at all. tv-native and tv-tauri now opt in to a server-trimmed playlist and start on the offset segment in about a second.
+- **Old transcodes no longer pile up and starve playback.** tv-native and tv-tauri never stopped the previous Plex transcode when a new program, seek or subtitle change loaded, so rapid changes stacked several burn-in transcodes on the server until Plex reaped them. They now stop the previous session as soon as the new one is committed (as tv-web already did). A same-session reopen, such as the 0.16.27 freeze-recovery retry, is left alone.
+
+### How it works
+- New optional `trimHls` flag on `GET /api/v1/channels/{id}/media`. For an HLS result it returns `/api/v1/hls/{handle}/start.m3u8`, a short-lived, unguessable handle on our server. The server fetches Plex's master and media playlists over its local connection and trims them by plain HLS rules: sum the `#EXTINF` durations to the offset, drop the earlier segments, set `EXT-X-MEDIA-SEQUENCE`, remove `EXT-X-START`, and make the init and segment URIs absolute on the client's resolved Plex connection (local, remote or relay). Only the playlist text passes through the server, gzip-compressed; video still streams straight from Plex.
+- Anything unexpected (a failed fetch, a playlist shape the trim doesn't recognise, offset 0, an unknown handle) redirects the player to Plex's own URL, which is the previous behavior. tv-web, webOS and Roku don't send the flag, an older server ignores it, and the playback clock is unchanged.
+- The handle is cleared when the session stops. New code lives in `packages/api/src/services/plex/hls-trim.ts` and `services/playback/hls-proxy.ts`, with bun tests built from captured Plex playlists.
+
 ## [0.16.27] - 2026-12-14
 
 Playback recovers from a dropped direct-play stream instead of freezing (addresses #106 / #78).
