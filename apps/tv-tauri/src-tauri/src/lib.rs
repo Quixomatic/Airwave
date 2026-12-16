@@ -77,10 +77,13 @@ mod load_options_tests {
 }
 
 /// Load an external subtitle into the playing file and select it (a subtitle switch that keeps the same
-/// video, so no reload).
+/// video, so no reload). `sub-add` waits for the file to download, so it runs on a blocking thread.
 #[tauri::command]
-fn mpv_add_subtitle(mpv: State<'_, Arc<mpv::Mpv>>, url: String) -> Result<(), String> {
-    mpv.command(&["sub-add", &url, "select"])
+async fn mpv_add_subtitle(mpv: State<'_, Arc<mpv::Mpv>>, url: String) -> Result<(), String> {
+    let mpv = Arc::clone(&mpv);
+    tauri::async_runtime::spawn_blocking(move || mpv.command(&["sub-add", &url, "select"]))
+        .await
+        .map_err(|_| "sub-add task failed".to_string())?
 }
 
 #[tauri::command]

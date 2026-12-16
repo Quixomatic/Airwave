@@ -249,10 +249,12 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           }
           if (subKey !== appliedSubRef.current) {
             // A subtitle switch on the same file: apply it in place (an embedded track keeps its number; a sidecar
-            // is added and selected).
+            // is added and selected). A failed apply is forgotten so the next resolve of this file retries it.
             appliedSubRef.current = subKey;
-            if (sub?.delivery === "sidecar") void mpv.addSubtitle(sub.url);
-            else void mpv.setSubtitleTrack(local ? String(local.sid) : "no");
+            const apply = sub?.delivery === "sidecar" ? mpv.addSubtitle(sub.url) : mpv.setSubtitleTrack(local ? String(local.sid) : "no");
+            apply.catch(() => {
+              if (appliedSubRef.current === subKey) appliedSubRef.current = "";
+            });
           }
           void mpv.play();
         } else {

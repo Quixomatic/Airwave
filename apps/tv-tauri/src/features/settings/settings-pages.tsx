@@ -68,8 +68,8 @@ export function GeneralPage() {
       label: subRender === "burn" ? "Subtitles: always burn in" : "Subtitles: automatic",
       sublabel:
         subRender === "burn"
-          ? "Plex burns every subtitle into the video, which needs a transcode. Click for automatic."
-          : "Subtitles are drawn by this app whenever the program plays directly, with no transcode. Click to always burn them in.",
+          ? "Plex burns every subtitle into the video, which needs a transcode. Applies from the next subtitle pick or program. Click for automatic."
+          : "Subtitles are drawn by this app whenever the program plays directly, with no transcode. Applies from the next subtitle pick or program. Click to always burn them in.",
       onClick: () => {
         const next: SubtitleRender = subRender === "burn" ? "auto" : "burn";
         setSubtitleRender(next);
