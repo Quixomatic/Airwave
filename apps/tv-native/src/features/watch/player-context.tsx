@@ -188,6 +188,13 @@ function PlayerHost({
   // work while a mini feed is docked / off.
   const tv = useTvPlayer(channelId, { quality, audioStreamId, subtitleStreamId, audioMode }, layout === "full");
   const { status } = tv;
+  // What's on is what the server said it showed: on a later program that's the track it carried the choice onto. An
+  // older server names no track, so fall back to the pick while it's one of this program's tracks.
+  const subtitleOn =
+    !subtitleStreamId || subtitleStreamId === "off"
+      ? undefined
+      : (status.delivery?.subtitleStreamId ??
+        (tv.tracks.subtitle.some((t) => t.id === subtitleStreamId) ? subtitleStreamId : undefined));
 
   // The remote's dedicated PLAY/PAUSE button (Apple TV Siri remote; any media remote) toggles the playing
   // channel. Routed through the SAME centralized zoned dispatcher as every other key: a top-priority layer
@@ -270,7 +277,7 @@ function PlayerHost({
           player={tv}
           quality={quality}
           audioStreamId={audioStreamId}
-          subtitleStreamId={subtitleStreamId}
+          subtitleStreamId={subtitleOn}
           qualities={qualities}
           onSelectQuality={setQuality}
           onSelectAudio={setAudioStreamId}

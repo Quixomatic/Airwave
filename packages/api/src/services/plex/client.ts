@@ -11,6 +11,7 @@ import {
   isImageSubtitle,
   isSidecarSubtitle,
   localSubtitleDelivery,
+  resolveSubtitleSelection,
   type SubtitleCapability,
   type SubtitleDelivery,
 } from "./subtitles";
@@ -906,6 +907,10 @@ export type PlaybackOptions = {
   /** The subtitle stream id to show, "off" to clear, or undefined for none. Burned in unless `subtitleCaps` says
    *  the client can render it itself on a direct play. */
   subtitleStreamId?: string;
+  /** Carry-over to another item: the language and label of the subtitle the last response said was on. When
+   *  `subtitleStreamId` isn't a stream of this item, the best track in this language is shown instead. */
+  subtitleLang?: string;
+  subtitleLabel?: string;
   /** What the client renders itself (the `subs` query). Empty → every subtitle is burned in. */
   subtitleCaps?: readonly SubtitleCapability[];
   /** The real client's decode capabilities (a TV) — drives direct-play/direct-stream
@@ -1051,11 +1056,15 @@ export async function getPlaybackInfo(
     opts.audioStreamId && audioStreams.some((s) => String(s.id) === opts.audioStreamId)
       ? opts.audioStreamId
       : undefined;
-  const wantsSubs = !!opts.subtitleStreamId && opts.subtitleStreamId !== "off";
-  const subStreamId =
-    wantsSubs && subStreams.some((s) => String(s.id) === opts.subtitleStreamId)
-      ? opts.subtitleStreamId
-      : undefined;
+  const partUrl = (path: string, query: string) =>
+    `${clientBase}${path}?${query ? `${query}&` : ""}X-Plex-Token=${encodeURIComponent(token)}`;
+  // The requested stream id, or on another item (a new program) the best track in the requested language.
+  const subStream = resolveSubtitleSelection(
+    subStreams,
+    { streamId: opts.subtitleStreamId, lang: opts.subtitleLang, label: opts.subtitleLabel },
+    { label: streamLabel, native: (s) => localSubtitleDelivery(s, streams, opts.subtitleCaps ?? [], partUrl) != null },
+  );
+  const subStreamId = subStream?.id != null ? String(subStream.id) : undefined;
 
   // Device-aware capability check: use the real client's codec support when it reports
   // it (a TV), else the built-in browser assumption (h264/aac/mp4 — the admin preview).
@@ -1075,9 +1084,6 @@ export async function getPlaybackInfo(
 
   // A subtitle the client renders itself (a track of the raw file, or a sidecar it loads) rides along with a
   // direct play: no transcode and no Plex stream-selection PUT. Anything else is burned in below.
-  const subStream = subStreamId != null ? subStreams.find((s) => String(s.id) === subStreamId) : undefined;
-  const partUrl = (path: string, query: string) =>
-    `${clientBase}${path}?${query ? `${query}&` : ""}X-Plex-Token=${encodeURIComponent(token)}`;
   const localSub = subStream ? localSubtitleDelivery(subStream, streams, opts.subtitleCaps ?? [], partUrl) : null;
   const subtitleInfo = (d: SubtitleDelivery): PlaybackInfo["subtitle"] =>
     subStream ? { ...d, lang: streamLang(subStream), label: streamLabel(subStream) } : undefined;

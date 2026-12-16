@@ -17,5 +17,16 @@ export function setSubtitleRender(mode: SubtitleRender): void {
   setVal(KEY, mode);
 }
 
+const CARRY_KEY = "airwave.subtitleCarry";
+
+/** "Keep my subtitle choice between programs" (default on): ask the next program for the same subtitle language. */
+export function getSubtitleCarry(): boolean {
+  return getVal(CARRY_KEY) !== "off";
+}
+
+export function setSubtitleCarry(on: boolean): void {
+  setVal(CARRY_KEY, on ? "on" : "off");
+}
+
 /** What libmpv (with libass) renders: every embedded text and image format, and Plex's text sidecars. */
 export const MPV_SUBTITLE_CAPS = ["embedded-text", "embedded-image", "sidecar-srt", "sidecar-ass", "sidecar-vtt"];

@@ -5,6 +5,7 @@ import { Text, View } from "react-native";
 import { scaled } from "@/features/guide/layout";
 import { PageHeader, Pill, SectionLabel, SettingRow, useSettingsPage } from "@/features/settings/settings-ui";
 import { type AudioMode, setAudioMode, useAudioMode } from "@/lib/audio-pref";
+import { getSubtitleCarry, setSubtitleCarry, useSubtitleCarry } from "@/lib/subtitle-pref";
 
 /**
  * /settings/audio — how this device sends audio to your TV / receiver. The native player (mpv) decodes
@@ -36,6 +37,7 @@ function channelLabel(n: number): string {
 
 export default function AudioSettings() {
   const mode = useAudioMode();
+  const carry = useSubtitleCarry();
 
   // Live probe of what the current output route advertises — NOT a cached diagnostic (it changes when a
   // soundbar/receiver is plugged in or switched). If maxChannels ≥ 6 in Multichannel mode, real surround
@@ -47,11 +49,12 @@ export default function AudioSettings() {
     return () => { alive = false; };
   }, []);
 
-  const { sel } = useSettingsPage(OPTIONS.length, (i) => setAudioMode(OPTIONS[i]!.mode));
+  const toggleCarry = () => setSubtitleCarry(!getSubtitleCarry());
+  const { sel } = useSettingsPage(OPTIONS.length + 1, (i) => (i < OPTIONS.length ? setAudioMode(OPTIONS[i]!.mode) : toggleCarry()));
 
   return (
     <View>
-      <PageHeader title="Audio" subtitle="How this device sends audio to your TV or receiver." />
+      <PageHeader title="Audio" subtitle="How this device sends audio to your TV or receiver, and keeps your subtitles." />
 
       {out && out.maxChannels > 0 && (
         <View style={scaled({ flexDirection: "row", flexWrap: "wrap", gap: 28, paddingVertical: 16, paddingHorizontal: 22, borderRadius: 14, backgroundColor: "rgba(148,163,184,0.06)", marginBottom: 8 })}>
@@ -72,6 +75,19 @@ export default function AudioSettings() {
           right={mode === o.mode ? <Pill tone="accent">Selected</Pill> : undefined}
         />
       ))}
+
+      <SectionLabel>Subtitles</SectionLabel>
+      <SettingRow
+        label="Keep my subtitle choice between programs"
+        sublabel={
+          carry
+            ? "The next program shows subtitles in the same language when it has them."
+            : "Subtitles you turn on apply to the current program only."
+        }
+        focused={sel === OPTIONS.length}
+        onPress={toggleCarry}
+        right={<Pill tone={carry ? "accent" : "muted"}>{carry ? "On" : "Off"}</Pill>}
+      />
 
       <Text style={scaled({ marginTop: 22, fontSize: 14, lineHeight: 21, color: "#64748b", maxWidth: 640 })}>
         The player streams directly from your server and decodes the audio on-device — this setting only

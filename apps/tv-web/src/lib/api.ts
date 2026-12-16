@@ -192,6 +192,9 @@ export type MediaInfo = {
   audioCodec?: string;
   audioTracks: Track[];
   subtitleTracks: Track[];
+  /** The subtitle the server is showing (absent: none, or an older server). Only echoed back: `lang` and `label`
+   *  on the next /media carry the choice onto the next program; `streamId` is what the picker shows as on. */
+  subtitle?: { streamId: string; lang: string; label: string; codec: string; delivery: string };
   /** Present on a direct-play whose file DEFAULT audio is undecodable but a decodable companion
    *  track exists: the track the client must select on load via `video.audioTracks` (the browser
    *  exposes no codec, so the server names it). `audioIndex` = 0-based index among audio tracks. */
@@ -326,6 +329,9 @@ export const api = {
       audioStreamId?: string;
       /** Subtitle stream id to burn, or "off" to clear. */
       subtitleStreamId?: string;
+      /** Carry-over: the last response's `subtitle.lang` / `subtitle.label`, echoed as-is. */
+      subtitleLang?: string;
+      subtitleLabel?: string;
     } = {},
   ) => {
     const p = new URLSearchParams({ ratingKey, offsetSeconds: String(offsetSeconds) });
@@ -337,6 +343,10 @@ export const api = {
     if (opts.quality && opts.quality !== "original") p.set("quality", opts.quality);
     if (opts.audioStreamId) p.set("audioStreamId", opts.audioStreamId);
     if (opts.subtitleStreamId) p.set("subtitleStreamId", opts.subtitleStreamId);
+    if (opts.subtitleStreamId && opts.subtitleLang) {
+      p.set("subtitleLang", opts.subtitleLang);
+      if (opts.subtitleLabel) p.set("subtitleLabel", opts.subtitleLabel);
+    }
     if (opts.caps) {
       p.set("vcodecs", opts.caps.videoCodecs.join(","));
       p.set("acodecs", opts.caps.audioCodecs.join(","));

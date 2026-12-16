@@ -328,6 +328,10 @@ export const api = {
       quality?: string;
       audioStreamId?: string;
       subtitleStreamId?: string;
+      /** Carry-over: the `lang` and `label` of the last response's `subtitle`, echoed back as-is. The server shows
+       *  the best track in that language when `subtitleStreamId` isn't a stream of the next program. */
+      subtitleLang?: string;
+      subtitleLabel?: string;
       /** The subtitle formats this player renders itself (the server's `subs` contract). */
       subs?: string[];
     } = {},
@@ -338,6 +342,10 @@ export const api = {
     if (opts.quality && opts.quality !== "original") p.set("quality", opts.quality);
     if (opts.audioStreamId) p.set("audioStreamId", opts.audioStreamId);
     if (opts.subtitleStreamId) p.set("subtitleStreamId", opts.subtitleStreamId);
+    if (opts.subtitleStreamId && opts.subtitleLang) {
+      p.set("subtitleLang", opts.subtitleLang);
+      if (opts.subtitleLabel) p.set("subtitleLabel", opts.subtitleLabel);
+    }
     if (opts.subs?.length) p.set("subs", opts.subs.join(","));
     if (opts.caps) {
       p.set("vcodecs", opts.caps.videoCodecs.join(","));

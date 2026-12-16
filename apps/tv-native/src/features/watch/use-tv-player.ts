@@ -7,6 +7,7 @@ import { api, type BumperMusic, type GuideMeta, type MediaInfo, type Track, type
 import { getServerUrl, getToken } from "@/lib/auth";
 import { APP_VERSION } from "@/lib/app-info";
 import { deviceId } from "@/lib/device";
+import { getSubtitleCarry } from "@/lib/subtitle-pref";
 
 import { initialFreezeState, stepFreeze } from "./freeze-recovery";
 import { buildDiagnostics, EventLog, PROBLEM_OUTCOMES, sessionKey } from "./playback-diagnostics";
@@ -44,6 +45,8 @@ export type Delivery = {
   videoDecision: string | null;
   audioDecision: string | null;
   connection: "local" | "remote" | "relay" | null;
+  /** The subtitle the server showed (null: none, or an older server that doesn't say). */
+  subtitleStreamId?: string | null;
 };
 
 export type ScrubberSegment = { kind: "PROGRAM" | "BUMPER"; leftPct: number; widthPct: number; current: boolean; fillPct: number };
@@ -161,6 +164,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const pausedRef = useRef(false);
   const lastTick = useRef(Date.now());
   const genRef = useRef(0);
+  // The language and label of the subtitle the server last said was on, echoed on the next request so the next
+  // program shows the same language (its stream ids all differ). Kept when a program lacks the language.
+  const subCarryRef = useRef<{ lang: string; label: string } | null>(null);
   const transitioning = useRef(false);
   const decodedDimsRef = useRef({ w: 0, h: 0 }); // onFirstPlay MediaInfo dims, for PlaybackLog
   const logCtxRef = useRef<Record<string, unknown> | null>(null); // last program-load context
@@ -308,7 +314,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         setStatus((s) => ({ ...s, loading: true, error: null, buffering: true }));
         let info: MediaInfo;
         try {
-          info = await api.media(channelId, entry.slot.ratingKey, offset, { deviceId: deviceId(), quality: optionsRef.current.quality, audioStreamId: optionsRef.current.audioStreamId, subtitleStreamId: optionsRef.current.subtitleStreamId });
+          info = await api.media(channelId, entry.slot.ratingKey, offset, { deviceId: deviceId(), quality: optionsRef.current.quality, audioStreamId: optionsRef.current.audioStreamId, subtitleStreamId: optionsRef.current.subtitleStreamId, ...(getSubtitleCarry() && subCarryRef.current ? { subtitleLang: subCarryRef.current.lang, subtitleLabel: subCarryRef.current.label } : {}) });
         } catch (err) {
           if (gen !== genRef.current) return;
           note(`media request failed: ${err instanceof Error ? err.message : "unknown"}`);
@@ -322,6 +328,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           setStatus((s) => ({ ...s, loading: false, buffering: false }));
           return;
         }
+        if (info.subtitle) subCarryRef.current = { lang: info.subtitle.lang, label: info.subtitle.label };
         const delivery: Delivery = {
           mode: info.mode,
           container: info.decision?.container ?? info.container ?? null,
@@ -330,6 +337,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           videoDecision: info.decision?.videoDecision ?? null,
           audioDecision: info.decision?.audioDecision ?? null,
           connection: info.connection ?? null,
+          subtitleStreamId: info.subtitle?.streamId ?? null,
         };
         const loaded: Current = { index: slots.indexOf(entry), kind: "PROGRAM", startS: entry.startS, endS: entry.endS, ratingKey: entry.slot.ratingKey, guide: entry.slot.guide, offset, playStartCurrentTime: 0, baselineReady: false, session: info.session, mode: info.mode, delivery };
         swapTranscode(info.session ? { channelId, session: info.session } : null);
