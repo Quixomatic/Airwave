@@ -299,7 +299,7 @@ export const api = {
 
   now: (channelId: string) => request<NowNext>(`/api/v1/channels/${channelId}/now`),
 
-  media: (
+  media: async (
     channelId: string,
     ratingKey: string,
     offsetSeconds: number,
@@ -325,7 +325,11 @@ export const api = {
     }
     const net = getNetwork();
     if (net === "remote" || net === "relay") p.set("network", net);
-    return request<MediaInfo>(`/api/v1/channels/${channelId}/media?${p.toString()}`);
+    // mpv walks Plex's whole-program HLS playlist from segment 0 (#68): ask for the server's trimmed playlist,
+    // which comes back server-relative. An older server ignores the flag and returns Plex's URL as before.
+    p.set("trimHls", "1");
+    const info = await request<MediaInfo>(`/api/v1/channels/${channelId}/media?${p.toString()}`);
+    return info.url.startsWith("/") ? { ...info, url: `${getStoredServerUrl()}${info.url}` } : info;
   },
 
   qualities: () => request<{ qualities: { id: string; label: string }[] }>("/api/v1/qualities"),

@@ -3,6 +3,7 @@ import type { PrismaClient } from "@airwave/db";
 import { type GuideMeta, pingTranscode, stopTranscode } from "../plex/client";
 import { decryptToken } from "../plex/token";
 import { emitEvent, hasEventSubscribers, type WebhookEventType } from "../webhooks";
+import { forgetHlsSession } from "./hls-proxy";
 
 /** Session/playback events the heartbeat can emit — gates the prior-state read so an idle box does no work. */
 const HEARTBEAT_EVENTS: WebhookEventType[] = [
@@ -245,6 +246,7 @@ export async function endWatchSession(prisma: PrismaClient, userId: string, devi
   });
   if (!existing) return { ok: true as const };
   const src = existing.channel?.mediaSource;
+  if (existing.transcodeSession && src) forgetHlsSession(src.id, existing.transcodeSession);
   if (existing.transcodeSession && src?.baseUrl) {
     await stopTranscode(
       src.baseUrl,
@@ -296,6 +298,7 @@ export async function reapStaleWatchSessions(
   for (const s of stale) {
     if (signal?.aborted) throw new Error("Job canceled");
     const src = s.channel?.mediaSource;
+    if (s.transcodeSession && src) forgetHlsSession(src.id, s.transcodeSession);
     if (s.transcodeSession && src?.baseUrl) {
       await stopTranscode(
         src.baseUrl,
