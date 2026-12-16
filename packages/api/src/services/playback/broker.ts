@@ -131,6 +131,7 @@ export async function resolveMedia(
   if (opts.trimHls && info.mode === "hls" && info.session && Math.floor(offsetSeconds) > 0 && info.url.startsWith(clientBaseUrl)) {
     const handle = registerHlsHandle({
       session: info.session,
+      sourceId: source.id,
       localMasterUrl: `${source.baseUrl}${info.url.slice(clientBaseUrl.length)}`,
       clientMasterUrl: info.url,
       token: source.token,
@@ -155,8 +156,8 @@ export async function stopChannelTranscode(
   channelId: string,
   session: string,
 ) {
-  forgetHlsSession(session);
   const { source, clientId } = await resolveChannelSource(prisma, channelId);
+  forgetHlsSession(source.id, session);
   await stopTranscode(source.baseUrl!, source.token, clientId, session);
   return { ok: true as const };
 }

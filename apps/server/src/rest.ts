@@ -10,7 +10,7 @@ import { listFavoriteChannelIds, setFavorite } from "@airwave/api/services/favor
 import { getGuideGrid, listGuideChannels } from "@airwave/api/services/guide";
 import { listActivePackages } from "@airwave/api/services/packages";
 import { listRecentChannelIds } from "@airwave/api/services/recents";
-import { hlsIndex, hlsMaster, type HlsServe } from "@airwave/api/services/playback/hls-proxy";
+import { acceptsGzip, hlsIndex, hlsMaster, type HlsServe } from "@airwave/api/services/playback/hls-proxy";
 import {
   getTimelineWindow,
   qualityList,
@@ -387,7 +387,7 @@ function servePlaylist(c: { req: { header: (name: string) => string | undefined 
     Vary: "Accept-Encoding",
   };
   // A trimmed playlist with absolute segment URLs runs to ~1 MB at shallow offsets; it gzips ~20x.
-  if (/\bgzip\b/i.test(c.req.header("Accept-Encoding") ?? "")) {
+  if (acceptsGzip(c.req.header("Accept-Encoding"))) {
     return new Response(gzipSync(result.body), { headers: { ...headers, "Content-Encoding": "gzip" } });
   }
   return new Response(result.body, { headers });

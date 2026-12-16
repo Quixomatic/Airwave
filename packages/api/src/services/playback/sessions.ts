@@ -246,7 +246,7 @@ export async function endWatchSession(prisma: PrismaClient, userId: string, devi
   });
   if (!existing) return { ok: true as const };
   const src = existing.channel?.mediaSource;
-  if (existing.transcodeSession) forgetHlsSession(existing.transcodeSession);
+  if (existing.transcodeSession && src) forgetHlsSession(src.id, existing.transcodeSession);
   if (existing.transcodeSession && src?.baseUrl) {
     await stopTranscode(
       src.baseUrl,
@@ -298,7 +298,7 @@ export async function reapStaleWatchSessions(
   for (const s of stale) {
     if (signal?.aborted) throw new Error("Job canceled");
     const src = s.channel?.mediaSource;
-    if (s.transcodeSession) forgetHlsSession(s.transcodeSession);
+    if (s.transcodeSession && src) forgetHlsSession(src.id, s.transcodeSession);
     if (s.transcodeSession && src?.baseUrl) {
       await stopTranscode(
         src.baseUrl,

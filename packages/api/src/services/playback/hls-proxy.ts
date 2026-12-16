@@ -19,6 +19,8 @@ type Variant = { local: string; client: string; uri: string; master: string };
 
 type HlsHandle = {
   session: string;
+  /** The media source the transcode runs on: a stop only retires handles on the source it was authorized for. */
+  sourceId: string;
   /** Plex's start.m3u8 on the server's own base (what the server fetches). */
   localMasterUrl: string;
   /** The same start.m3u8 on the client's resolved base (local/remote/relay) — the fallback target. */
@@ -50,7 +52,7 @@ function sweep(now: number) {
 }
 
 /** Register a Plex HLS transcode for the trimmed-playlist routes; returns the unguessable handle. */
-export function registerHlsHandle(entry: { session: string; localMasterUrl: string; clientMasterUrl: string; token: string }): string {
+export function registerHlsHandle(entry: { session: string; sourceId: string; localMasterUrl: string; clientMasterUrl: string; token: string }): string {
   const now = Date.now();
   sweep(now);
   const id = randomBytes(24).toString("base64url");
@@ -58,9 +60,9 @@ export function registerHlsHandle(entry: { session: string; localMasterUrl: stri
   return id;
 }
 
-/** Drop every handle for a stopped transcode session. */
-export function forgetHlsSession(session: string) {
-  for (const [id, h] of handles) if (h.session === session) handles.delete(id);
+/** Drop every handle for a transcode session stopped on `sourceId`. */
+export function forgetHlsSession(sourceId: string, session: string) {
+  for (const [id, h] of handles) if (h.session === session && h.sourceId === sourceId) handles.delete(id);
 }
 
 function lookup(id: string): HlsHandle | null {
@@ -76,7 +78,8 @@ function lookup(id: string): HlsHandle | null {
 async function fetchText(url: string, timeoutMs: number, signal?: AbortSignal): Promise<string | null> {
   const timeout = AbortSignal.timeout(timeoutMs);
   try {
-    const res = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    // No redirects: the server only ever fetches the configured Plex origin (a 3xx is a non-200 → fallback).
+    const res = await fetch(url, { redirect: "manual", signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     if (res.status !== 200) return null;
     return await res.text();
   } catch {
@@ -109,6 +112,7 @@ export async function hlsMaster(id: string): Promise<HlsServe> {
   const h = lookup(id);
   if (!h) return { kind: "unknown" };
   const v = await loadVariant(h);
+  if (!lookup(id)) return { kind: "unknown" };
   if (!v) {
     console.warn(`[hls] ${tag(id)} ${h.session}: master unavailable → Plex URL`);
     return { kind: "redirect", url: h.clientMasterUrl, reason: "master unavailable" };
@@ -126,6 +130,7 @@ export async function hlsIndex(id: string, signal?: AbortSignal): Promise<HlsSer
   const h = lookup(id);
   if (!h) return { kind: "unknown" };
   const v = await loadVariant(h);
+  if (!lookup(id)) return { kind: "unknown" };
   if (!v) {
     console.warn(`[hls] ${tag(id)} ${h.session}: master unavailable → Plex URL`);
     return { kind: "redirect", url: h.clientMasterUrl, reason: "master unavailable" };
@@ -135,11 +140,27 @@ export async function hlsIndex(id: string, signal?: AbortSignal): Promise<HlsSer
     return { kind: "redirect", url: v.client, reason };
   };
   const text = await fetchText(v.local, INDEX_TIMEOUT_MS, signal);
+  // Stopped or expired while Plex answered: a retired handle yields nothing, not even a fallback.
+  if (!lookup(id)) return { kind: "unknown" };
   if (text == null) return fallback("index unavailable");
   const trimmed = trimHlsPlaylist(text, { playlistUrl: v.client, token: h.token });
   if (!trimmed.ok) return fallback(trimmed.reason);
   if (trimmed.firstIndex === 0) return fallback("nothing to trim");
   return { kind: "playlist", body: trimmed.playlist };
+}
+
+/** Whether an Accept-Encoding header accepts gzip (explicitly or via `*`) with a non-zero quality. */
+export function acceptsGzip(header: string | undefined): boolean {
+  let gzip: number | null = null;
+  let any: number | null = null;
+  for (const part of (header ?? "").split(",")) {
+    const [name = "", ...params] = part.trim().toLowerCase().split(";");
+    const q = params.map((p) => p.trim()).find((p) => p.startsWith("q="));
+    const weight = q ? Number(q.slice(2)) : 1;
+    if (name === "gzip" || name === "x-gzip") gzip = Number.isFinite(weight) ? weight : 0;
+    else if (name === "*") any = Number.isFinite(weight) ? weight : 0;
+  }
+  return (gzip ?? any ?? 0) > 0;
 }
 
 /** Test-only: forget every handle. */

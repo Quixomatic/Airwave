@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { forgetHlsSession, hlsIndex, hlsMaster, hlsStartPath, registerHlsHandle, resetHlsHandles, type HlsServe } from "./hls-proxy";
+import { acceptsGzip, forgetHlsSession, hlsIndex, hlsMaster, hlsStartPath, registerHlsHandle, resetHlsHandles, type HlsServe } from "./hls-proxy";
 
 const LOCAL = "http://192.168.1.10:32400";
 const REMOTE = "https://203-0-113-7.abc.plex.direct:32400";
@@ -24,15 +24,17 @@ function index(offset: number, segments = 10) {
   return `${lines.join("\n")}\n`;
 }
 
-type Reply = { status?: number; body?: string; hang?: boolean };
+type Reply = { status?: number; body?: string; hang?: boolean; headers?: Record<string, string> };
 const realFetch = globalThis.fetch;
 let requests: string[] = [];
+let inits: (RequestInit | undefined)[] = [];
 
 /** Fake Plex: answers the server's LOCAL start.m3u8 / index.m3u8 fetches. Any other host is a test failure. */
 function fakePlex(master: Reply, idx: Reply) {
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     requests.push(url);
+    inits.push(init);
     if (!url.startsWith(LOCAL)) throw new Error(`server fetched a non-local URL: ${url}`);
     const reply = url.includes("/start.m3u8") ? master : url.includes("/index.m3u8") ? idx : { status: 404 };
     if (reply.hang) {
@@ -41,12 +43,12 @@ function fakePlex(master: Reply, idx: Reply) {
         init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
       });
     }
-    return new Response(reply.body ?? "", { status: reply.status ?? 200 });
+    return new Response(reply.body ?? null, { status: reply.status ?? 200, headers: reply.headers });
   }) as typeof fetch;
 }
 
 const register = (clientBase = REMOTE) =>
-  registerHlsHandle({ session: SESSION, localMasterUrl: `${LOCAL}${START}`, clientMasterUrl: `${clientBase}${START}`, token: TOKEN });
+  registerHlsHandle({ session: SESSION, sourceId: "src-1", localMasterUrl: `${LOCAL}${START}`, clientMasterUrl: `${clientBase}${START}`, token: TOKEN });
 
 const redirect = (r: HlsServe) => (r.kind === "redirect" ? r.url : `not a redirect (${r.kind})`);
 const body = (r: HlsServe) => {
@@ -57,6 +59,7 @@ const body = (r: HlsServe) => {
 beforeEach(() => {
   resetHlsHandles();
   requests = [];
+  inits = [];
 });
 afterEach(() => {
   globalThis.fetch = realFetch;
@@ -81,11 +84,24 @@ describe("hls-proxy handles", () => {
   test("stopping the session forgets its handles", async () => {
     fakePlex({ body: MASTER }, { body: index(5) });
     const id = register();
-    forgetHlsSession("someone-else");
+    forgetHlsSession("src-1", "someone-else");
+    forgetHlsSession("another-source", SESSION);
     expect((await hlsMaster(id)).kind).toBe("playlist");
-    forgetHlsSession(SESSION);
+    forgetHlsSession("src-1", SESSION);
     expect((await hlsMaster(id)).kind).toBe("unknown");
     expect((await hlsIndex(id)).kind).toBe("unknown");
+  });
+
+  test("a request in flight when the session is stopped gets nothing, not a fallback", async () => {
+    fakePlex({ body: MASTER }, { hang: true });
+    const id = register();
+    await hlsMaster(id);
+    const ctrl = new AbortController();
+    const pending = hlsIndex(id, ctrl.signal);
+    await Bun.sleep(5);
+    forgetHlsSession("src-1", SESSION);
+    ctrl.abort();
+    expect((await pending).kind).toBe("unknown");
   });
 
   test("handles expire", async () => {
@@ -171,6 +187,13 @@ describe("hls-proxy fallbacks hand the client Plex's own URL on its base", () =>
     expect(redirect(await hlsMaster(register()))).toBe(clientMaster);
   });
 
+  test("the server never follows a Plex redirect → Plex's index", async () => {
+    fakePlex({ body: MASTER }, { status: 302, headers: { Location: "https://evil.example/x.m3u8" } });
+    expect(redirect(await hlsIndex(register()))).toBe(clientIndex);
+    expect(inits.every((i) => i?.redirect === "manual")).toBe(true);
+    expect(requests.every((u) => u.startsWith(LOCAL))).toBe(true);
+  });
+
   test("index non-200 → Plex's index", async () => {
     fakePlex({ body: MASTER }, { status: 404 });
     expect(redirect(await hlsIndex(register()))).toBe(clientIndex);
@@ -199,5 +222,20 @@ describe("hls-proxy fallbacks hand the client Plex's own URL on its base", () =>
   test("the local client base redirects to the local Plex URL", async () => {
     fakePlex({ status: 503 }, { body: index(5) });
     expect(redirect(await hlsMaster(register(LOCAL)))).toBe(`${LOCAL}${START}`);
+  });
+});
+
+describe("acceptsGzip", () => {
+  test("honors quality values", () => {
+    expect(acceptsGzip("gzip, deflate")).toBe(true);
+    expect(acceptsGzip("deflate, gzip")).toBe(true);
+    expect(acceptsGzip("gzip;q=0.5")).toBe(true);
+    expect(acceptsGzip("*")).toBe(true);
+    expect(acceptsGzip("gzip;q=0, identity;q=1")).toBe(false);
+    expect(acceptsGzip("gzip; q=0")).toBe(false);
+    expect(acceptsGzip("*;q=1, gzip;q=0")).toBe(false);
+    expect(acceptsGzip("identity")).toBe(false);
+    expect(acceptsGzip("")).toBe(false);
+    expect(acceptsGzip(undefined)).toBe(false);
   });
 });

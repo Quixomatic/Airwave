@@ -130,20 +130,29 @@ describe("trimHlsPlaylist edge cases and fallbacks", () => {
     expect(r.playlist.includes("\r")).toBe(false);
   });
 
-  test("absolute URIs and an existing token are left alone; per-segment tags travel with their segment", () => {
+  test("same-origin absolute URIs and an existing token are left alone; per-segment tags travel with their segment", () => {
     const body = [
       "#EXT-X-START:TIME-OFFSET=1",
       "#EXTINF:1,",
       "a.ts",
       "#EXT-X-PROGRAM-DATE-TIME:2026-12-16T00:00:01Z",
       "#EXTINF:1,",
-      "https://cdn.example/b.ts?X-Plex-Token=keep",
+      "http://plex.local:32400/other/b.ts?X-Plex-Token=keep",
       "#EXT-X-ENDLIST",
     ];
     const r = trimHlsPlaylist(mk(body, ["#EXT-X-TARGETDURATION:1"]), { playlistUrl: url, token: "new" });
     if (!r.ok) throw new Error(r.reason);
-    expect(uris(r.playlist)).toEqual(["https://cdn.example/b.ts?X-Plex-Token=keep"]);
-    expect(r.playlist).toContain("#EXT-X-PROGRAM-DATE-TIME:2026-12-16T00:00:01Z\n#EXTINF:1,\nhttps://cdn.example/b.ts");
+    expect(uris(r.playlist)).toEqual(["http://plex.local:32400/other/b.ts?X-Plex-Token=keep"]);
+    expect(r.playlist).toContain("#EXT-X-PROGRAM-DATE-TIME:2026-12-16T00:00:01Z\n#EXTINF:1,\nhttp://plex.local:32400/other/b.ts");
+  });
+
+  test("a URI on another origin never gets the token: the trim and the variant fall back", () => {
+    const seg = (u: string) => ["#EXT-X-START:TIME-OFFSET=1", "#EXTINF:1,", "a.ts", "#EXTINF:1,", u, "#EXT-X-ENDLIST"];
+    expect(reason(trimHlsPlaylist(mk(seg("https://evil.example/b.ts")), { playlistUrl: url, token: "t" }))).toBe("bad segment uri");
+    expect(reason(trimHlsPlaylist(mk(seg("https://plex.local:32400/b.ts")), { playlistUrl: url, token: "t" }))).toBe("bad segment uri");
+    expect(reason(trimHlsPlaylist(mk(seg("b.ts"), ['#EXT-X-MAP:URI="//evil.example/h"']), { playlistUrl: url, token: "t" }))).toBe("bad EXT-X-MAP uri");
+    const off = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://evil.example/index.m3u8\n";
+    expect(resolveMasterVariant(off, `${BASE}/video/:/transcode/universal/start.m3u8`, TOKEN)).toEqual({ ok: false, reason: "bad variant uri" });
   });
 
 

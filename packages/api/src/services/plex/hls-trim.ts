@@ -32,8 +32,11 @@ const UNSUPPORTED_TAGS = [
   "#EXT-X-PRELOAD-HINT",
 ];
 
+/** Resolve a playlist URI against `base`. Only URIs on the base's own origin are accepted: the token is appended to
+ *  them, so a playlist must never be able to point it (or the server's fetch) at another host. */
 function resolveUri(uri: string, base: string, token?: string): string {
   const url = new URL(uri, base);
+  if (url.origin !== new URL(base).origin) throw new Error("off-origin uri");
   if (token && !url.searchParams.has("X-Plex-Token")) url.searchParams.set("X-Plex-Token", token);
   return url.toString();
 }
