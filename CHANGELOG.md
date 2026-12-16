@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.30] - 2026-12-16
+
+Subtitles on the desktop app no longer force a Plex transcode: the server now decides how a chosen subtitle is delivered, and tv-tauri draws it itself on direct play. First step of the subtitles-across-clients plan.
+
+### Added
+- **The server decides subtitle delivery.** Clients still pick a subtitle by stream id, and can now declare what they render themselves with a new optional `subs=` list on `GET /api/v1/channels/{id}/media`. The server (`packages/api/src/services/plex/subtitles.ts`) answers with one delivery instruction: an embedded track for mpv, a Plex sidecar file, or Plex burn-in. Subtitle tracks in the response now carry codec, forced, external and image metadata. A client that doesn't send `subs=` gets burn-in exactly as before.
+- **tv-tauri renders subtitles itself on direct play.** Embedded SRT, ASS, PGS, VobSub and mov_text tracks, plus Plex sidecar files, are drawn by libmpv. Turning subtitles on keeps the direct play (no transcode, so even 4K HDR titles stay smooth) and never changes the subtitle selection on the Plex server. Switching tracks on the same program happens in place. Content that is already transcoding still gets burned-in subtitles.
+- **Settings > General > Subtitle rendering** on tv-tauri: Automatic, or Always burn in as an escape hatch. It applies from the next pick or program.
+
+### Fixed
+- Adding a sidecar subtitle runs off the main thread, a failed in-place subtitle switch is retried on the next load of the same file, and a slow sidecar download can no longer override a newer subtitle pick.
+
 ## [0.16.29] - 2026-12-16
 
 Roku follow-ups from on-device testing of the 0.16.20 scrubber, plus two long-standing Roku bugs: old Plex transcodes were never stopped, and signing in with an Airwave code could never finish.

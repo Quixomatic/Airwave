@@ -1,6 +1,6 @@
 {
   "name": "server",
-  "version": "0.16.29",
+  "version": "0.16.30",
   "type": "module",
   "main": "src/index.ts",
   "scripts": {
