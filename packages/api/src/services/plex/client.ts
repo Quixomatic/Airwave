@@ -15,6 +15,7 @@ import {
   type SubtitleDelivery,
 } from "./subtitles";
 import { canonicalAudioCodec, canonicalContainer, canonicalVideoCodec } from "../capabilities/codecs";
+import { selectStreamsTransiently } from "./stream-selection";
 
 const PLEX_TV = "https://plex.tv/api/v2";
 const PRODUCT = "Airwave";
@@ -1202,23 +1203,17 @@ export async function getPlaybackInfo(
   // (PUT /library/parts/{id}?audioStreamID=&subtitleStreamID=&allParts=1). The URL transcode
   // params are honored INCONSISTENTLY (this was the subtitle bug — and the audio switch never
   // worked because it only set the URL param); the PUT is the canonical, reliable way. It's
-  // per-part *global* Plex state (shared across viewers of that item) — fine for single-admin,
-  // revisit for multi-user. See .docs/plex-subtitles-findings.md + the Plex OpenAPI.
+  // per-part *global* Plex state, so it only holds through /decision: the prior selection is
+  // restored right after (stream-selection.ts). "Off" needs no PUT: `subtitles=none` ignores
+  // whatever the part has selected. See .docs/plex-subtitles-findings.md + the Plex OpenAPI.
   const partId = String(part.id ?? (part.key ?? "").split("/")[3] ?? "");
-  if (partId && (audioStreamId != null || subStreamId != null || opts.subtitleStreamId === "off")) {
-    opts.signal?.throwIfAborted();
-    const sel = new URLSearchParams({ allParts: "1" });
-    if (audioStreamId != null) sel.set("audioStreamID", String(audioStreamId));
-    if (subStreamId != null) sel.set("subtitleStreamID", String(subStreamId));
-    else if (opts.subtitleStreamId === "off") sel.set("subtitleStreamID", "0");
-    await fetch(`${baseUrl}/library/parts/${partId}?${sel.toString()}`, {
-      method: "PUT",
-      headers: pmsHeaders(token),
-      signal: opts.signal,
-    }).catch(() => {});
-    // The PUT itself is best-effort, but a client that gave up must stop the resolve here.
-    opts.signal?.throwIfAborted();
-  }
+  const selection =
+    partId && (audioStreamId != null || subStreamId != null)
+      ? await selectStreamsTransiently(
+          { baseUrl, headers: pmsHeaders(token), ratingKey, partId, signal: opts.signal },
+          { audioStreamId, subtitleStreamId: subStreamId },
+        )
+      : null;
   // Burn the selected subtitle (re-encodes the video with it painted in → renders anywhere).
   if (subStreamId != null) {
     params.set("subtitles", "burn");
@@ -1269,6 +1264,8 @@ export async function getPlaybackInfo(
     // Best-effort, except when the client gave up: then abandon the resolve instead of continuing.
     opts.signal?.throwIfAborted();
     console.warn(`[plex] transcode decision failed for ratingKey ${ratingKey}:`, err);
+  } finally {
+    await selection?.restore();
   }
 
   // HLS = segmented playlist (start.m3u8 → hls.js); HTTP = one progressive stream
