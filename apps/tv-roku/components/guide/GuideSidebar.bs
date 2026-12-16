@@ -48,7 +48,10 @@ sub init()
     m.filterClip.clippingRect = [0, 0, SB_EXPANDED, m.vpH + 2 * SB_RING_ROOM]
     m.filters.translation = [SB_RING_ROOM, SB_RING_ROOM]
 
-    refresh()
+    ' Build the item list now, not only when packages arrive: if the server is unreachable, packages never
+    ' load (and lens starts at its default, so onLens never fires) — the list stayed empty and Settings/Account
+    ' were dead. rebuild() refreshes.
+    rebuild()
 end sub
 
 ' Packages or lens changed → rebuild the filter list (Show All appears only when a filter is applied).

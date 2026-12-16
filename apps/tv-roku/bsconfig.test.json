@@ -10,6 +10,10 @@
       "dest": "source/serverVersion.bs"
     },
     {
+      "src": "source/lib/playClock.bs",
+      "dest": "source/playClock.bs"
+    },
+    {
       "src": "tests/**/*.bs",
       "dest": "source"
     }

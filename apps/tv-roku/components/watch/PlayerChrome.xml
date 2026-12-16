@@ -27,5 +27,7 @@
     </interface>
     <children>
         <Timer id="hideTimer" duration="8" repeat="false" />
+        <!-- Press-and-hold ◄/► on the scrubber: Roku doesn't repeat a held key, so this re-fires the step. -->
+        <Timer id="holdTimer" duration="0.4" repeat="false" />
     </children>
 </component>

@@ -42,6 +42,7 @@ sub init()
     m.fp = 0
     m.channels = []
     m.allChannels = []
+    m.loadFailed = false
     m.accents = []
 
     ' Sidebar (lens filtering + actions). Collapsed by default; the zone machine expands it on left-from-rail.
@@ -99,6 +100,7 @@ function processGuide(data as object, resetFocus as boolean) as boolean
         if resetFocus then onGuideErr({ message: "empty" }, invalid)
         return false
     end if
+    m.loadFailed = false
     raw = data.channels
     if raw.count() = 0
         if resetFocus
@@ -198,6 +200,8 @@ end sub
 ' Filter the (culled) channel list by the active lens → the rendered channels, then rebuild. resetFocus=true
 ' resets fc/fp to the top/on-now (first load, lens change); false preserves them (60s refresh).
 sub applyLens(resetFocus = true as boolean)
+    ' A failed load keeps its "Couldn't load the guide" state — a lens over no data mustn't relabel it "No favorites".
+    if m.loadFailed then return
     m.channels = []
     favs = m.global.guideFavorites
     for each ch in m.allChannels
@@ -269,6 +273,7 @@ function lensEmptySub() as string
 end function
 
 sub onGuideErr(err as object, _ctx as object)
+    m.loadFailed = true
     m.ghost.message = "Couldn't load the guide"
     m.ghost.sub = "Check your connection and try again."
     showEmpty(true)

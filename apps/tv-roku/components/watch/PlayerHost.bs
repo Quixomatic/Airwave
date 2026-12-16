@@ -7,6 +7,7 @@ import "pkg:/source/lib/guideLayout.bs"
 import "pkg:/source/lib/icon.bs"
 import "pkg:/source/input/keys.bs"
 import "pkg:/source/lib/scrub.bs"
+import "pkg:/source/lib/playClock.bs"
 ' NOTE: the clock's core is named `seekTo` (not `goTo`) — `goTo` case-folds to the reserved `goto` keyword.
 ' Wall-clock/server-clock helpers are `wallMs`/`clockSec` — a plain `nowMs` collides with GuideLayout's param.
 
@@ -317,7 +318,9 @@ sub resetClock()
     m.bumperEff = 0.0          ' the bumper's effective time (wall-advanced)
     m.paused = false
     m.lastTickMs = wallMs()
-    if m.gen = invalid then m.gen = 0   ' monotonic across re-tunes (a stale load's captured gen must not match)
+    ' monotonic across re-tunes; bumping it here voids any in-flight /media load (a retry, a seek) from the
+    ' outgoing channel, so a late response can't install the old program or stop a session via the new channel
+    if m.gen = invalid then m.gen = 0 else m.gen = m.gen + 1
     m.transitioning = false    ' re-entrancy guard across the async resolve
     m.currentUrl = ""          ' last loaded URL — same-URL seekTo = seek-in-place
     m.pending = invalid        ' stashed load context for onMedia
@@ -504,10 +507,9 @@ sub onMedia(info as object, pend as object)
         m.transitioning = false
         return
     end if
-    if pend.gen <> m.gen        ' a newer seekTo superseded this load
-        m.transitioning = false
-        return
-    end if
+    ' A superseded load (teardown/retune bumped gen and already cleared transitioning): drop it without touching
+    ' transitioning, which may now belong to the new channel's in-flight load.
+    if pend.gen <> m.gen then return
     if info = invalid or info.url = invalid
         m.status.text = "No playable media."
         m.transitioning = false
@@ -523,7 +525,7 @@ sub onMedia(info as object, pend as object)
     m.current = {
         index: pend.idx, kind: "PROGRAM", startS: entry.startS, endS: entry.endS,
         ratingKey: entry.ratingKey, guide: entry.guide, mode: info.mode, session: info.session,
-        offset: offset, playStartCurrentTime: 0.0, baselineReady: false, retried: pend.forceHls,
+        offset: offset, playStartCurrentTime: 0.0, baselineReady: false, sawPlaying: false, retried: pend.forceHls,
         delivery: buildDelivery(info), paramsKey: paramsKeyOf()
     }
     m.paused = false
@@ -590,10 +592,21 @@ sub onMedia(info as object, pend as object)
     m.transitioning = false
 end sub
 
-sub onMediaErr(err as object, _m as object)
+sub onMediaErr(err as object, pend as object)
+    if pend <> invalid and pend.gen <> m.gen then return   ' superseded (see onMedia)
     m.status.text = "Playback failed."
     Log.warn("[player] media error: " + Log.trunc(err))
     m.transitioning = false
+end sub
+
+' Anchor a transcode's baseline once Video.position is meaningful (PlayClock.baselineFor). Until then
+' baselineReady stays false and currentEffective holds at the requested offset; onTick retries each beat.
+sub anchorBaseline(cur as object)
+    base = PlayClock.baselineFor(m.video.position, cur.offset)
+    if base = invalid then return
+    cur.playStartCurrentTime = base
+    cur.baselineReady = true
+    Log.info("[player] baseline=" + Str(base).Trim() + " pos=" + Str(m.video.position).Trim() + " off=" + Str(cur.offset).Trim())
 end sub
 
 ' Where we are on the timeline right now. PROGRAM: startS + offset + (videoPos − baseline); before the
@@ -640,6 +653,9 @@ sub onTick()
     scrubbing = Scrub.isScrubbing(m.scrub)
     effective# = 0.0
     if cur.kind = "PROGRAM"
+        ' Only after THIS load reached "playing": right after a new content is set, Video.state/position can still
+        ' read the previous stream for a beat (seen on device: pos=3258 for a load at offset 157).
+        if not cur.baselineReady and cur.sawPlaying = true then anchorBaseline(cur)
         effective# = currentEffective()
         if effective# >= cur.endS - 0.25 and not scrubbing
             seekTo(cur.endS, false, 0)   ' ROLLOVER → next slot (may be a bumper → then next program)
@@ -723,8 +739,8 @@ sub onVideoState()
         ' Anchor the baseline on the first real playback of a fresh program load (the same-media seek path
         ' already anchored inline, guarded here by baselineReady).
         if cur <> invalid and cur.kind = "PROGRAM" and not cur.baselineReady
-            cur.playStartCurrentTime = m.video.position
-            cur.baselineReady = true
+            cur.sawPlaying = true
+            anchorBaseline(cur)
         end if
         ' PlayStart is INTERMITTENTLY IGNORED on Roku direct-play (the raw file opens at 0 instead of the
         ' offset) → a DVR seek into a previous program sometimes starts it from the beginning. Belt-and-
@@ -743,8 +759,10 @@ sub onVideoState()
         m.status.text = "Video error"
         Log.warn("[player] video error code=" + Str(m.video.errorCode).Trim() + " msg=" + Log.trunc(m.video.errorMsg))
         if not m.logged then recordLog("error", "code=" + Str(m.video.errorCode).Trim() + " msg=" + m.video.errorMsg)
-        ' native-first safety-catch: a decode error on a non-hls program → force an HLS transcode retry.
-        if cur <> invalid and cur.kind = "PROGRAM" and cur.mode <> "hls" and not cur.retried then seekTo(currentEffective(), true, 0)
+        ' Safety-catch, once per load: a decode error on a non-hls program → force an HLS transcode; an HLS
+        ' transcode that fails to start (seen on device: code -3 while buffering a fresh Plex transcode) → one
+        ' fresh resolve, i.e. a new transcode session at the same spot, instead of leaving playback dead.
+        if cur <> invalid and cur.kind = "PROGRAM" and not cur.retried then seekTo(currentEffective(), true, 0)
     end if
 end sub
 
@@ -892,6 +910,8 @@ end sub
 
 sub teardown()
     cancelScrub()
+    m.gen = m.gen + 1          ' void any in-flight load so a late /media response can't restart the hidden Video
+    m.transitioning = false
     m.tickTimer.control = "stop"
     m.heartbeatTimer.control = "stop"
     m.timelineTimer.control = "stop"

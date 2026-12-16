@@ -1,0 +1,15 @@
+' Pure helpers for the PlayerHost effectiveTime clock (no nodes), so they run off-device under
+' @rokucommunity/brs (tests/scrub.spec.bs).
+namespace PlayClock
+    ' The Video.position that corresponds to the program offset a transcode was requested at, or invalid if it
+    ' can't be told yet. A Plex HLS transcode (MPEG-TS) opened at offset N reports ABSOLUTE media time: position
+    ' reads 0 until the first segment lands, then jumps to ~N (a few seconds early when fastSeek snaps to a
+    ' keyframe). Anchoring the baseline at that first 0 put the clock N seconds ahead, clamped at live. So:
+    ' position 0 = not yet known; a position past half the offset = absolute (baseline = offset, so effective =
+    ' startS + position); anything else = a 0-based stream that started at the offset (baseline = position).
+    function baselineFor(position as double, offset as double) as dynamic
+        if position <= 0 then return invalid
+        if offset > 4 and position > offset / 2 then return offset
+        return position
+    end function
+end namespace

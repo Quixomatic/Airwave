@@ -178,15 +178,15 @@ namespace GuideLayout
     ' sliver). IDENTICAL predicate to the tv-web/native aurora-grid `visible()` cull + the Row's `cw < 8`
     ' guard. Culling at the SOURCE (once, in Guide) means fp indexes exactly the cells ChannelRow renders.
     function isProgramVisible(p as object, t0Ms as double) as boolean
-        ppm = GuideLayout.ppm()
-        laneW = GuideLayout.laneW()
+        pxPerMin = GuideLayout.ppm()
+        lane = GuideLayout.laneW()
         startMin = (GuideLayout.parseIso(p.startsAt) - t0Ms) / 60000.0
         durMin = p.durationSeconds / 60.0
         endMin = startMin + durMin
         if not (endMin > 0 and startMin < GuideLayout.WINDOW_MIN) then return false
         gap = GuideLayout.vw(6)
-        rawLeft = startMin * ppm
-        rawRight = rawLeft + GuideLayout.fixMax(laneW * 0.02, durMin * ppm) - gap
+        rawLeft = startMin * pxPerMin
+        rawRight = rawLeft + GuideLayout.fixMax(lane * 0.02, durMin * pxPerMin) - gap
         left = rawLeft
         if left < 0 then left = gap
         return (rawRight - left) >= 8
