@@ -1,6 +1,6 @@
 [package]
 name = "airwave"
-version = "0.16.28"
+version = "0.16.29"
 description = "Airwave desktop client (Tauri + libmpv)"
 authors = ["Airwave"]
 license = ""

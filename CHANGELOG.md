@@ -2,6 +2,20 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.29] - 2026-12-16
+
+Roku follow-ups from on-device testing of the 0.16.20 scrubber, plus two long-standing Roku bugs: old Plex transcodes were never stopped, and signing in with an Airwave code could never finish.
+
+### Fixed
+- **Roku stops the previous Plex transcode.** `Api.stop`'s parameter was named `session`, which BrighterScript silently resolved to the `Api.session` function inside the namespace, so every stop request sent a function, failed with a 400, and old transcodes kept running on the Plex server until Plex reaped them. On a slower Plex machine, a few channel changes or rewinds could stack enough transcodes to starve the one you were watching.
+- **Airwave-code sign-in on Roku completes.** `Api.deviceToken` had the same namespace-shadowing problem with its `deviceCode` parameter, so the device-code flow could never finish. tv-roku's `check` now fails on any parameter, local, loop or catch variable that shadows a function or const in the same namespace.
+- **The HLS clock no longer jumps to live after a scrub.** A Plex MPEG-TS transcode reports absolute media time after reading 0 for its first moments, and the clock anchored on that 0. It now anchors only once the position is meaningful and only after the current load is playing, so long rewinds on a transcode land behind live and further steps work from there.
+- **A failed HLS start gets one fresh retry.** The existing once-per-load safety retry now also covers HLS (Video error -3), starting a new transcode session at the same spot.
+- **The guide sidebar works with the server unreachable.** Settings and Account now open even when packages fail to load, and a guide-load error is no longer replaced by an empty result.
+
+### Changed
+- **Press and hold ◄/► repeats scrub steps** (0.4 s, then every 0.13 s), and the debounce still turns a hold into a single seek. Stale loads are dropped on retune or teardown, and the sign-in poll log no longer includes the token.
+
 ## [0.16.28] - 2026-12-16
 
 The mpv clients (Apple TV, iPad, Android TV, Fire TV and desktop) now start a Plex transcode right at the tune-in point instead of walking the whole program from the beginning (fixes #68).
