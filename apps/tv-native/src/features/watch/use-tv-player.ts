@@ -391,7 +391,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           loggedRef.current = false;
           note(`${reopenInPlace ? "reopen" : "load"} ${info.mode} @${offset}s ${info.connection ?? "?"}`);
           programDurRef.current = 0;
-          console.log(`[mpv] ${reopenInPlace ? "REOPEN" : "LOAD"} mode=${info.mode} offset=${offset}s conn=${info.connection ?? "?"} ${info.container ?? "?"}/${info.videoCodec ?? "?"}/${info.audioCodec ?? "?"} ${info.url.slice(0, 90)}`);
+          console.log(`[mpv] ${reopenInPlace ? "REOPEN" : "LOAD"} mode=${info.mode} offset=${offset}s conn=${info.connection ?? "?"} ${info.container ?? "?"}/${info.videoCodec ?? "?"}/${info.audioCodec ?? "?"} ${info.url.replace(/\/hls\/[^/]+\//, "/hls/<handle>/").slice(0, 90)}`);
           if (reopenInPlace) {
             // Same URL → the `source` prop wouldn't change, so ask the native view to reload it explicitly.
             void viewRef.current?.reload(info.mode === "direct" ? offset : 0);
