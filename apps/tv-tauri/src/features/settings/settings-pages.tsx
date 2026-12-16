@@ -23,6 +23,7 @@ import {
 } from "../../lib/plex-connection";
 import { clearStoredServerUrl, getStoredServerUrl, hasBakedServer } from "../../lib/server-url";
 import { serverVersionLine, serverVersionValue } from "../../lib/server-version";
+import { getSubtitleRender, setSubtitleRender, type SubtitleRender } from "../../lib/subtitle-pref";
 import { checkForUpdates, type UpdateStatus } from "../../lib/updater";
 import {
   InfoStat,
@@ -60,8 +61,21 @@ export function GeneralPage() {
   const navigate = useNavigate();
   const [upd, setUpd] = useState<UpdateStatus>({ state: "idle" });
   const busy = upd.state === "checking" || upd.state === "downloading";
+  const [subRender, setSubRenderState] = useState<SubtitleRender>(getSubtitleRender);
 
   const rows = [
+    {
+      label: subRender === "burn" ? "Subtitles: always burn in" : "Subtitles: automatic",
+      sublabel:
+        subRender === "burn"
+          ? "Plex burns every subtitle into the video, which needs a transcode. Click for automatic."
+          : "Subtitles are drawn by this app whenever the program plays directly, with no transcode. Click to always burn them in.",
+      onClick: () => {
+        const next: SubtitleRender = subRender === "burn" ? "auto" : "burn";
+        setSubtitleRender(next);
+        setSubRenderState(next);
+      },
+    },
     {
       label: "Check for updates",
       sublabel: updateSublabel(upd),

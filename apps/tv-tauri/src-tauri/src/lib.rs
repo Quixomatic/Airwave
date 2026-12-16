@@ -19,20 +19,68 @@ use tauri_plugin_http::reqwest;
 // events emitted by the event-loop thread (see `spawn_mpv_event_loop`).
 
 /// Load a URL and open AT `start_at` seconds (mpv's `start=` = a fast byte-range seek, not
-/// play-from-0-then-seek). `start_at <= 0` opens from the beginning.
+/// play-from-0-then-seek). `start_at <= 0` opens from the beginning. `sid` and `sub_file` carry the
+/// server's subtitle instruction for THIS file only (per-file options, so the next file falls back to the
+/// `sid=no` baseline): select track `sid`, after loading the external subtitle at `sub_file` if given.
 #[tauri::command]
-fn mpv_load(mpv: State<'_, Arc<mpv::Mpv>>, url: String, start_at: f64) -> Result<(), String> {
+fn mpv_load(
+    mpv: State<'_, Arc<mpv::Mpv>>,
+    url: String,
+    start_at: f64,
+    sid: Option<u32>,
+    sub_file: Option<String>,
+) -> Result<(), String> {
+    let options = load_options(start_at, sid, sub_file.as_deref());
+    mpv.command(&["loadfile", &url, "replace", "0", &options])
+}
+
+/// The per-file `loadfile` options. Values go through mpv's fixed-length quoting (`%<bytes>%value`) so a
+/// URL's `,` `=` or `:` can never split into another option.
+fn load_options(start_at: f64, sid: Option<u32>, sub_file: Option<&str>) -> String {
+    let mut opts = Vec::new();
     if start_at > 0.0 {
-        mpv.command(&[
-            "loadfile",
-            &url,
-            "replace",
-            "0",
-            &format!("start={start_at}"),
-        ])
-    } else {
-        mpv.command(&["loadfile", &url, "replace"])
+        opts.push(format!("start={start_at}"));
     }
+    if let Some(file) = sub_file.filter(|f| !f.is_empty()) {
+        opts.push(format!("sub-files-append=%{}%{file}", file.len()));
+    }
+    opts.push(match sid {
+        Some(n) if n > 0 => format!("sid={n}"),
+        _ => "sid=no".to_string(),
+    });
+    opts.join(",")
+}
+
+#[cfg(test)]
+mod load_options_tests {
+    use super::load_options;
+
+    #[test]
+    fn subtitles_stay_off_unless_instructed() {
+        assert_eq!(load_options(0.0, None, None), "sid=no");
+        assert_eq!(load_options(12.5, None, None), "start=12.5,sid=no");
+    }
+
+    #[test]
+    fn embedded_track_is_selected_for_this_file() {
+        assert_eq!(load_options(600.0, Some(3), None), "start=600,sid=3");
+    }
+
+    #[test]
+    fn sidecar_url_is_length_quoted() {
+        let url = "http://plex:32400/library/streams/9.srt?encoding=utf-8&X-Plex-Token=a,b=c";
+        assert_eq!(
+            load_options(0.0, Some(4), Some(url)),
+            format!("sub-files-append=%{}%{url},sid=4", url.len())
+        );
+    }
+}
+
+/// Load an external subtitle into the playing file and select it (a subtitle switch that keeps the same
+/// video, so no reload).
+#[tauri::command]
+fn mpv_add_subtitle(mpv: State<'_, Arc<mpv::Mpv>>, url: String) -> Result<(), String> {
+    mpv.command(&["sub-add", &url, "select"])
 }
 
 #[tauri::command]
@@ -475,6 +523,7 @@ pub fn run() {
             mpv_seek,
             mpv_set_audio_track,
             mpv_set_subtitle_track,
+            mpv_add_subtitle,
             mpv_stop,
             mpv_set_region,
             mpv_fill_window,
