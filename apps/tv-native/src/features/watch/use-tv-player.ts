@@ -147,6 +147,16 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const clockOffset = useRef(0);
   const slotsRef = useRef<SlotEntry[]>([]);
   const currentRef = useRef<Current | null>(null);
+  // The Plex transcode this player last loaded, and the channel it was resolved on. Each program load / seek
+  // re-resolve starts a NEW session; the old one must be stopped or it keeps transcoding until Plex reaps it
+  // (~5 min), and a few stacked burn-in transcodes starve the live one. Stops only when the session id
+  // CHANGES, so a same-session reopen or freeze-recovery retry never kills the stream it is reopening.
+  const transcodeRef = useRef<{ channelId: string; session: string } | null>(null);
+  const swapTranscode = useCallback((next: { channelId: string; session: string } | null) => {
+    const prev = transcodeRef.current;
+    transcodeRef.current = next;
+    if (prev && prev.session !== next?.session) void api.stop(prev.channelId, prev.session).catch(() => {});
+  }, []);
   const bumperEffRef = useRef(0);
   const pausedRef = useRef(false);
   const lastTick = useRef(Date.now());
@@ -322,6 +332,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           connection: info.connection ?? null,
         };
         const loaded: Current = { index: slots.indexOf(entry), kind: "PROGRAM", startS: entry.startS, endS: entry.endS, ratingKey: entry.slot.ratingKey, guide: entry.slot.guide, offset, playStartCurrentTime: 0, baselineReady: false, session: info.session, mode: info.mode, delivery };
+        swapTranscode(info.session ? { channelId, session: info.session } : null);
         currentRef.current = loaded;
         pausedRef.current = false;
         setTracks({ audio: info.audioTracks, subtitle: info.subtitleTracks });
@@ -800,6 +811,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   useEffect(() => {
     if (prevChannelRef.current === channelId) return;
     prevChannelRef.current = channelId;
+    swapTranscode(null);
     genRef.current++; // invalidate any in-flight goTo resolve
     currentRef.current = null;
     // Clear the last-loaded URL so a re-tune of the SAME channel after Close reloads (sets `source` →
