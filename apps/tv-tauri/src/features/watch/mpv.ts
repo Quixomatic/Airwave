@@ -13,8 +13,8 @@ export const mpv = {
    *  for this file only: track `sid`, after loading the external `subFile` when given. Omitted → subtitles off. */
   load: (url: string, startAt: number, sub?: { sid: number; subFile?: string }) =>
     invoke("mpv_load", { url, startAt, sid: sub?.sid ?? null, subFile: sub?.subFile ?? null }),
-  /** Load an external subtitle into the playing file and select it. */
-  addSubtitle: (url: string) => invoke("mpv_add_subtitle", { url }),
+  /** Load an external subtitle into the playing file without selecting it; resolves to its mpv track id. */
+  addSubtitle: (url: string) => invoke<number>("mpv_add_subtitle", { url }),
   play: () => invoke("mpv_set_pause", { paused: false }),
   pause: () => invoke("mpv_set_pause", { paused: true }),
   /** Absolute seek, seconds. */

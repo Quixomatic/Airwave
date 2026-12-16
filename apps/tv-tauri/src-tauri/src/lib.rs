@@ -76,14 +76,21 @@ mod load_options_tests {
     }
 }
 
-/// Load an external subtitle into the playing file and select it (a subtitle switch that keeps the same
-/// video, so no reload). `sub-add` waits for the file to download, so it runs on a blocking thread.
+/// Load an external subtitle into the playing file WITHOUT selecting it, and return its track id (a subtitle
+/// switch that keeps the same video, so no reload). `sub-add` waits for the file to download, so it runs on a
+/// blocking thread; selection is left to the caller, which only selects the track if it's still the current
+/// choice for the current file (a newer pick made during the download must win).
 #[tauri::command]
-async fn mpv_add_subtitle(mpv: State<'_, Arc<mpv::Mpv>>, url: String) -> Result<(), String> {
+async fn mpv_add_subtitle(mpv: State<'_, Arc<mpv::Mpv>>, url: String) -> Result<i64, String> {
     let mpv = Arc::clone(&mpv);
-    tauri::async_runtime::spawn_blocking(move || mpv.command(&["sub-add", &url, "select"]))
-        .await
-        .map_err(|_| "sub-add task failed".to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        mpv.command(&["sub-add", &url, "auto"])?;
+        let count = mpv.get_property_i64("track-list/count").unwrap_or(0);
+        mpv.get_property_i64(&format!("track-list/{}/id", count - 1))
+            .ok_or_else(|| "sub-add: no track id".to_string())
+    })
+    .await
+    .map_err(|_| "sub-add task failed".to_string())?
 }
 
 #[tauri::command]
