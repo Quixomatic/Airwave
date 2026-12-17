@@ -5,6 +5,7 @@ import { api, type GuideMeta, type MediaInfo, type Track, type TimelineSlot } fr
 import { deviceId } from "../../lib/device";
 import { playbackPrefsQuery } from "../../lib/playback-prefs";
 import { getSubtitleCarry, getSubtitleRender, MPV_SUBTITLE_CAPS } from "../../lib/subtitle-pref";
+import { applySubtitleStyle } from "../../lib/subtitle-style";
 import { mpv, mpvEvents, type MpvLoaded } from "./mpv";
 
 /**
@@ -371,6 +372,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     ];
     return () => subs.forEach((p) => void p.then((u) => u()));
   }, []);
+
+  // The subtitle style is global to the one mpv; hand it the saved style once the player is up (changes apply live).
+  useEffect(applySubtitleStyle, []);
 
   // The scrubber's anchor program for a given time: the slot you're in, or (in a bumper) the nearest
   // PROGRAM. Extracted so the mouse-drag path can PIN it (hold the focus fixed during a drag) and the

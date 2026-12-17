@@ -119,6 +119,7 @@ class MpvCore(private val appContext: Context) {
   // internal single-threaded native dispatcher, so ordering (options → loadfile) is preserved for us.
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var player: MpvPlayer? = null
+  @Volatile private var subtitleStyle: Map<String, String> = emptyMap()
   private var pendingSurface: Surface? = null
   private var loadedEmitted = false
   private var firstFrameEmitted = false
@@ -208,6 +209,7 @@ class MpvCore(private val appContext: Context) {
         return@launch
       }
       player = p
+      applySubtitleStyle(p)
 
       // A surface may have arrived (surfaceCreated) before create finished — attach it the full way.
       pendingSurface?.let { attachSurfaceInternal(p, it) }
@@ -397,6 +399,23 @@ class MpvCore(private val appContext: Context) {
   /** Audio channel layout: `"auto"` uses the full HDMI-sink layout (real 5.1/7.1), `"stereo"` forces a
    *  fold-down. Applied when the audio chain is next (re)initialized, so callers reload the current file. */
   fun setAudioChannels(layout: String) = launchOnPlayer { it.setProperty("audio-channels", layout) }
+
+  /** Restyle the subtitles mpv draws (`sub-*` runtime properties: size, color, border style, position, ASS override),
+   *  live with no reload. Kept, so a style set before mpv is created is applied as soon as it is. */
+  fun setSubtitleStyle(style: Map<String, String>) {
+    subtitleStyle = style.filterKeys { it.startsWith("sub-") }
+    launchOnPlayer { applySubtitleStyle(it) }
+  }
+
+  private suspend fun applySubtitleStyle(p: MpvPlayer) {
+    for ((name, value) in subtitleStyle) {
+      try {
+        p.setProperty(name, value)
+      } catch (e: Exception) {
+        android.util.Log.w("MpvCore", "subtitle style $name=$value: ${e.message}")
+      }
+    }
+  }
 
   fun setContentFit(fit: String) = launchOnPlayer {
     when (fit) {

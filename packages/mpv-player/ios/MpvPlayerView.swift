@@ -49,6 +49,9 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
   // init options so the FIRST load is right, and pushed live (setAudioChannels) so a settings change that
   // reloads the current program takes effect.
   private var audioMode: String = "auto"
+  // The subtitle style (mpv sub-* properties): merged into the init options so the first subtitle is styled, and
+  // pushed live (async) on every change.
+  private var subtitleStyle: [String: String] = [:]
 
   // Events (names must match `Events(...)` in the module).
   let onLoad = EventDispatcher()
@@ -123,6 +126,10 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     audioMode = (mode == "stereo") ? "stereo" : "auto"
     core.setAudioChannels(audioMode) // live switch (no-op until setup); JS reloads the program to apply
   }
+  func setSubtitleStyle(_ style: [String: String]) {
+    subtitleStyle = style.filter { $0.key.hasPrefix("sub-") }
+    core.setSubtitleStyle(subtitleStyle) // live (no-op until setup, which takes it from the init options)
+  }
 
   // MARK: imperative control (from module AsyncFunctions)
 
@@ -159,6 +166,7 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
       // core's `audio-channels` default). Later switches go through setAudioMode → live property + reload.
       var opts = options
       opts["audio-channels"] = audioMode
+      opts.merge(subtitleStyle) { _, style in style }
       didSetup = core.setup(layer: videoLayer, options: opts)
     }
     guard pendingSource != lastLoadedSource else {

@@ -22,6 +22,8 @@ export const mpv = {
   stop: () => invoke("mpv_stop"),
   setAudioTrack: (aid: string) => invoke("mpv_set_audio_track", { aid }),
   setSubtitleTrack: (sid: string) => invoke("mpv_set_subtitle_track", { sid }),
+  /** Restyle the subtitles mpv draws: `sub-*` property/value pairs, applied live (see `lib/subtitle-style`). */
+  setSubtitleStyle: (props: [string, string][]) => invoke("mpv_set_subtitle_style", { props }),
   /** Mini feed: render the video into a sub-rect `(x,y,w,h)` of a `winW`×`winH` window (CSS px — the
    *  ratio is DPR-independent) via mpv `video-margin-ratio`. `fillWindow` clears it (fullscreen). */
   setRegion: (x: number, y: number, w: number, h: number, winW: number, winH: number) =>
