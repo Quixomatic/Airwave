@@ -19,12 +19,17 @@ export function setSubtitleRender(mode: SubtitleRender): void {
 
 const CARRY_KEY = "airwave.subtitleCarry";
 
+// The session's value, so a change holds even when the browser-dev localStorage fallback can't save it.
+let carry: boolean | null = null;
+
 /** "Keep my subtitle choice between programs" (default on): ask the next program for the same subtitle language. */
 export function getSubtitleCarry(): boolean {
-  return getVal(CARRY_KEY) !== "off";
+  carry ??= getVal(CARRY_KEY) !== "off";
+  return carry;
 }
 
 export function setSubtitleCarry(on: boolean): void {
+  carry = on;
   setVal(CARRY_KEY, on ? "on" : "off");
 }
 

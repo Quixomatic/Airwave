@@ -119,7 +119,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const appliedSubRef = useRef("");
   // The language and label of the subtitle the server last said was on, echoed on the next request so the next
   // program shows the same language (its stream ids all differ). Kept when a program lacks the language.
-  const subCarryRef = useRef<{ lang: string; label: string } | null>(null);
+  const subCarryRef = useRef<{ lang: string; label: string; forced?: boolean } | null>(null);
   const firstProgressRef = useRef(false);
   const stallTicksRef = useRef(0);
   const lastPosSampleRef = useRef(0);
@@ -134,6 +134,19 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const resumeAttemptsRef = useRef(0);
 
   const [tracks, setTracks] = useState<{ audio: Track[]; subtitle: Track[] }>({ audio: [], subtitle: [] });
+  // A new pick (or Off) replaces the carried language with the picked track's own, so a pick made during a bumper
+  // carries itself rather than the previous program's language.
+  const subTracksRef = useRef(tracks.subtitle);
+  subTracksRef.current = tracks.subtitle;
+  useEffect(() => {
+    const id = options.subtitleStreamId;
+    const t = id && id !== "off" ? subTracksRef.current.find((x) => x.id === id) : undefined;
+    subCarryRef.current = t ? { lang: t.lang, label: t.label, forced: t.forced } : null;
+  }, [options.subtitleStreamId]);
+  // The choice carries program to program within a channel; a new channel starts from the picked id alone.
+  useEffect(() => {
+    subCarryRef.current = null;
+  }, [channelId]);
   const [status, setStatus] = useState<PlayerStatus>({ loading: true, buffering: false, state: "idle", guide: null, paused: false, bumperRemaining: null, bumperElapsed: null, bumperTotal: null, bumperKey: null, canRestart: false, error: null, scrubber: null, delivery: null });
 
   const now = useCallback(() => (Date.now() + clockOffset.current) / 1000, []);
@@ -185,6 +198,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         const gen = ++genRef.current;
         const offset = Math.max(0, Math.floor(clamped - entry.startS));
         setStatus((s) => ({ ...s, loading: true, error: null, buffering: true }));
+        const requestedSub = optionsRef.current.subtitleStreamId;
         let info: MediaInfo;
         try {
           info = await api.media(channelId, entry.slot.ratingKey, offset, {
@@ -193,7 +207,11 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
             audioStreamId: optionsRef.current.audioStreamId,
             subtitleStreamId: optionsRef.current.subtitleStreamId,
             ...(getSubtitleCarry() && subCarryRef.current
-              ? { subtitleLang: subCarryRef.current.lang, subtitleLabel: subCarryRef.current.label }
+              ? {
+                  subtitleLang: subCarryRef.current.lang,
+                  subtitleLabel: subCarryRef.current.label,
+                  subtitleForced: subCarryRef.current.forced,
+                }
               : {}),
             subs: getSubtitleRender() === "burn" ? undefined : MPV_SUBTITLE_CAPS,
           });
@@ -203,7 +221,10 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           return;
         }
         if (gen !== genRef.current) return;
-        if (info.subtitle) subCarryRef.current = { lang: info.subtitle.lang, label: info.subtitle.label };
+        // Only a response to the current pick updates the carry (a newer pick already set its own).
+        if (info.subtitle && optionsRef.current.subtitleStreamId === requestedSub) {
+          subCarryRef.current = { lang: info.subtitle.lang, label: info.subtitle.label, forced: info.subtitle.forced };
+        }
         const delivery: Delivery = {
           mode: info.mode,
           container: info.decision?.container ?? info.container ?? null,

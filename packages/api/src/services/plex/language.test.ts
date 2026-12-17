@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { labelSimilarity, languageBase, languageRegion, pickTrackByLanguage, sameLanguage } from "./language";
+import {
+  labelSimilarity,
+  languageBase,
+  languageRegion,
+  languageValue,
+  pickTrackByLanguage,
+  sameLanguage,
+} from "./language";
 
 describe("languageBase", () => {
   test("folds 639-1, 639-2/T, 639-2/B and BCP-47 onto one key", () => {
@@ -25,6 +32,15 @@ describe("languageBase", () => {
     expect(languageBase("haw")).toBe("haw");
     expect(languageBase("haw-US")).toBe("haw");
     expect(languageBase("not a code")).toBeNull();
+  });
+});
+
+describe("languageValue", () => {
+  test("keeps the most specific value that names a language", () => {
+    expect(languageValue(["pt-BR", "por", "Portuguese"])).toBe("pt-BR");
+    expect(languageValue([undefined, "eng", "English"])).toBe("eng");
+    expect(languageValue(["und", "", "German"])).toBe("German");
+    expect(languageValue([undefined, undefined, undefined])).toBe("und");
   });
 });
 

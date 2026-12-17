@@ -101,6 +101,15 @@ export function languageRegion(raw: string | null | undefined): string | null {
   return null;
 }
 
+/**
+ * The most specific value that names a language, for a client to echo back: a BCP-47 tag keeps its region
+ * (`pt-BR`), then a code, then a name. "und" when none of them names a language.
+ */
+export function languageValue(values: ReadonlyArray<string | null | undefined>): string {
+  for (const v of values) if (languageBase(v) != null) return v!.trim();
+  return "und";
+}
+
 /** Whether two codes name the same language, whatever their spelling. Unknown or missing codes never match. */
 export function sameLanguage(a: string | null | undefined, b: string | null | undefined): boolean {
   const x = languageBase(a);

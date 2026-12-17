@@ -12,6 +12,7 @@ import {
   isSidecarSubtitle,
   localSubtitleDelivery,
   resolveSubtitleSelection,
+  subtitleLanguage,
   type SubtitleCapability,
   type SubtitleDelivery,
 } from "./subtitles";
@@ -888,7 +889,7 @@ export type PlaybackInfo = {
     codec: string;
   };
   /** How the selected subtitle is delivered (absent when none is selected). See services/plex/subtitles.ts. */
-  subtitle?: SubtitleDelivery & { lang: string; label: string };
+  subtitle?: SubtitleDelivery & { lang: string; label: string; forced: boolean };
   /** What Plex's /decision actually chose (hls only) — for the debug overlay. */
   decision?: {
     videoDecision?: string; // "copy" | "transcode" | "directplay"
@@ -911,6 +912,8 @@ export type PlaybackOptions = {
    *  `subtitleStreamId` isn't a stream of this item, the best track in this language is shown instead. */
   subtitleLang?: string;
   subtitleLabel?: string;
+  /** Whether that subtitle was a forced track (undefined: unknown, read from the label). */
+  subtitleForced?: boolean;
   /** What the client renders itself (the `subs` query). Empty → every subtitle is burned in. */
   subtitleCaps?: readonly SubtitleCapability[];
   /** The real client's decode capabilities (a TV) — drives direct-play/direct-stream
@@ -983,7 +986,7 @@ function listTracks(streams: PlexStream[]): PlaybackTrack[] {
     const id = s.id != null ? String(s.id) : "";
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    const track: PlaybackTrack = { id, lang: streamLang(s), label: streamLabel(s) };
+    const track: PlaybackTrack = { id, lang: s.streamType === 3 ? subtitleLanguage(s) : streamLang(s), label: streamLabel(s) };
     if (s.codec) track.codec = s.codec.toLowerCase();
     if (s.streamType === 3) {
       track.forced = s.forced === true || s.forced === 1;
@@ -1061,7 +1064,7 @@ export async function getPlaybackInfo(
   // The requested stream id, or on another item (a new program) the best track in the requested language.
   const subStream = resolveSubtitleSelection(
     subStreams,
-    { streamId: opts.subtitleStreamId, lang: opts.subtitleLang, label: opts.subtitleLabel },
+    { streamId: opts.subtitleStreamId, lang: opts.subtitleLang, label: opts.subtitleLabel, forced: opts.subtitleForced },
     { label: streamLabel, native: (s) => localSubtitleDelivery(s, streams, opts.subtitleCaps ?? [], partUrl) != null },
   );
   const subStreamId = subStream?.id != null ? String(subStream.id) : undefined;
@@ -1086,7 +1089,9 @@ export async function getPlaybackInfo(
   // direct play: no transcode and no Plex stream-selection PUT. Anything else is burned in below.
   const localSub = subStream ? localSubtitleDelivery(subStream, streams, opts.subtitleCaps ?? [], partUrl) : null;
   const subtitleInfo = (d: SubtitleDelivery): PlaybackInfo["subtitle"] =>
-    subStream ? { ...d, lang: streamLang(subStream), label: streamLabel(subStream) } : undefined;
+    subStream
+      ? { ...d, lang: subtitleLanguage(subStream), label: streamLabel(subStream), forced: subStream.forced === true || subStream.forced === 1 }
+      : undefined;
 
   // Quality cap, an audio-track switch, burned subtitles, or a runtime native-failure
   // retry (forceHls) all force a transcode. Otherwise, if the client can natively play the

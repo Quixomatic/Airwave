@@ -188,7 +188,7 @@ export type Track = {
 
 /** The server's instruction for the selected subtitle: select the file's track `sid`, load the sidecar at `url`
  *  (it becomes track `sid`), or nothing to do because Plex burned it into the video. */
-export type SubtitleDelivery = { streamId: string; codec: string; lang: string; label: string } & (
+export type SubtitleDelivery = { streamId: string; codec: string; lang: string; label: string; forced?: boolean } & (
   | { delivery: "embedded"; sid: number; ffIndex: number }
   | { delivery: "sidecar"; format: "srt" | "ass" | "vtt"; url: string; sid: number }
   | { delivery: "burn" }
@@ -332,6 +332,7 @@ export const api = {
        *  the best track in that language when `subtitleStreamId` isn't a stream of the next program. */
       subtitleLang?: string;
       subtitleLabel?: string;
+      subtitleForced?: boolean;
       /** The subtitle formats this player renders itself (the server's `subs` contract). */
       subs?: string[];
     } = {},
@@ -345,6 +346,7 @@ export const api = {
     if (opts.subtitleStreamId && opts.subtitleLang) {
       p.set("subtitleLang", opts.subtitleLang);
       if (opts.subtitleLabel) p.set("subtitleLabel", opts.subtitleLabel);
+      if (opts.subtitleForced != null) p.set("subtitleForced", opts.subtitleForced ? "1" : "0");
     }
     if (opts.subs?.length) p.set("subs", opts.subs.join(","));
     if (opts.caps) {

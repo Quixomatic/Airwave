@@ -30,6 +30,23 @@ describe("resolveSubtitleSelection", () => {
     expect(resolveSubtitleSelection([eng], { lang: "eng" }, { label, native })).toBeUndefined();
   });
 
+  test("the last tie goes to file order, not Plex's array order", () => {
+    const late = { id: 40, streamType: 3, index: 4, codec: "srt", languageCode: "eng", displayTitle: "English (SRT)" };
+    const early = { id: 41, streamType: 3, index: 2, codec: "srt", languageCode: "eng", displayTitle: "English (SRT)" };
+    const sidecar = { id: 42, streamType: 3, codec: "srt", key: "/library/streams/42", languageCode: "eng", displayTitle: "English (SRT)" };
+    expect(resolveSubtitleSelection([sidecar, late, early], { streamId: "1", lang: "eng" }, { label, native })?.id).toBe(41);
+  });
+
+  test("a forced previous choice carries to a forced track even when its label doesn't say so", () => {
+    const full = { id: 50, streamType: 3, index: 2, codec: "srt", languageCode: "eng", displayTitle: "ENG (SRT)" };
+    const forced = { id: 51, streamType: 3, index: 3, codec: "srt", languageCode: "eng", forced: 1, displayTitle: "ENG (SRT)" };
+    const pick = (f?: boolean) =>
+      resolveSubtitleSelection([full, forced], { streamId: "1", lang: "eng", label: "ENG (SRT)", forced: f }, { label, native })?.id;
+    expect(pick(true)).toBe(51);
+    expect(pick(false)).toBe(50);
+    expect(pick(undefined)).toBe(50);
+  });
+
   test("Plex's languageTag and language name count too", () => {
     const tagged = { id: 13, streamType: 3, index: 5, codec: "srt", languageTag: "pt-BR" };
     const named = { id: 14, streamType: 3, index: 6, codec: "srt", language: "German" };
@@ -74,7 +91,8 @@ describe("getPlaybackInfo carries the subtitle language to the next program", ()
     // This client draws text but not image subtitles, so the English SRT beats the English PGS that would burn.
     const info = await getPlaybackInfo("http://plex", "tok", "cid", "2", 0, { caps, subtitleCaps: ["embedded-text"], ...prev });
     expect(info?.mode).toBe("direct");
-    expect(info?.subtitle).toMatchObject({ streamId: "32", delivery: "embedded", sid: 3, lang: "eng" });
+    // The response's lang keeps Plex's tag (the most specific value) for the client to echo.
+    expect(info?.subtitle).toMatchObject({ streamId: "32", delivery: "embedded", sid: 3, lang: "en", forced: false });
     expect(calls.some((c) => c.startsWith("PUT"))).toBe(false);
   });
 
@@ -113,6 +131,27 @@ describe("getPlaybackInfo carries the subtitle language to the next program", ()
     fakePlex([{ id: 60, streamType: 3, index: 2, codec: "srt", languageCode: "eng", forced: 1, displayTitle: "English (SRT Forced)" }]);
     const info = await getPlaybackInfo("http://plex", "tok", "cid", "2", 0, { caps, subtitleCaps: MPV, ...prev });
     expect(info?.subtitle).toMatchObject({ streamId: "60", delivery: "embedded" });
+  });
+
+  test("the response's lang is reusable even for a track Plex names only by language name", async () => {
+    fakePlex([{ id: 80, streamType: 3, index: 2, codec: "srt", language: "German", displayTitle: "German (SRT)" }]);
+    const first = await getPlaybackInfo("http://plex", "tok", "cid", "2", 0, { caps, subtitleCaps: MPV, subtitleStreamId: "80" });
+    expect(first?.subtitle?.lang).toBe("German");
+    fakePlex([{ id: 81, streamType: 3, index: 2, codec: "srt", languageCode: "ger", displayTitle: "Deutsch (SRT)" }]);
+    const next = await getPlaybackInfo("http://plex", "tok", "cid", "3", 0, {
+      caps,
+      subtitleCaps: MPV,
+      subtitleStreamId: "80",
+      subtitleLang: first!.subtitle!.lang,
+      subtitleLabel: first!.subtitle!.label,
+    });
+    expect(next?.subtitle).toMatchObject({ streamId: "81", forced: false });
+  });
+
+  test("a forced selection is reported as forced", async () => {
+    fakePlex([{ id: 90, streamType: 3, index: 2, codec: "srt", languageCode: "eng", forced: 1, displayTitle: "English (SRT)" }]);
+    const info = await getPlaybackInfo("http://plex", "tok", "cid", "2", 0, { caps, subtitleCaps: MPV, subtitleStreamId: "90" });
+    expect(info?.subtitle).toMatchObject({ streamId: "90", forced: true });
   });
 
   test("without subtitleLang a foreign id is dropped, as before", async () => {

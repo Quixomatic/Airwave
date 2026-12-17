@@ -47,6 +47,7 @@ export type ResolveMediaOptions = {
   /** Carry-over by language: what the last response's `subtitle` said was on (see PlaybackOptions.subtitleLang). */
   subtitleLang?: string;
   subtitleLabel?: string;
+  subtitleForced?: boolean;
   /** What the client renders itself (the `subs` query): selected subtitles it can render ride along with a direct
    *  play instead of forcing a burn-in transcode. See plex/subtitles.ts. */
   subtitleCaps?: readonly SubtitleCapability[];
@@ -107,6 +108,7 @@ export async function resolveMedia(
       subtitleStreamId: opts.subtitleStreamId,
       subtitleLang: opts.subtitleLang,
       subtitleLabel: opts.subtitleLabel,
+      subtitleForced: opts.subtitleForced,
       subtitleCaps: opts.subtitleCaps,
       caps: measured ?? opts.caps,
       forceHls: opts.forceHls,

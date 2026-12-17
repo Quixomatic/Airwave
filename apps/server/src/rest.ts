@@ -217,6 +217,7 @@ api.get("/channels/:id/media", async (c) => {
         subtitleStreamId: c.req.query("subtitleStreamId"),
         subtitleLang: c.req.query("subtitleLang"),
         subtitleLabel: c.req.query("subtitleLabel"),
+        subtitleForced: c.req.query("subtitleForced") === "1" ? true : c.req.query("subtitleForced") === "0" ? false : undefined,
         subtitleCaps,
         caps,
         deviceId: c.req.query("deviceId"),
