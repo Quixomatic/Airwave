@@ -2,6 +2,15 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.0] - 2026-12-17
+
+Opens the 0.17 line. This version carries no code changes of its own: it rolls up everything shipped in 0.16.19 through 0.16.38 into one release, headlined by subtitles that render on the device across every client, per-user subtitle and audio-language preferences, mpv transcodes that start at the tune-in point, and Expo SDK 58 / Xcode 27 under the TV apps.
+
+### Notes
+- See the 0.16.19 to 0.16.38 entries below for the full detail.
+- Server and clients stay compatible in both directions: older clients keep the previous behavior on a 0.17.0 server, and new clients fall back cleanly on older servers.
+- Includes the `user_preference` table migration from 0.16.35, applied automatically on server start.
+
 ## [0.16.38] - 2026-12-17
 
 Roku catches up with the other clients on subtitles and audio: native subtitles, carry-over between programs, the subtitle and audio-language preferences, a cleaner caption look, and it no longer leaves old Plex transcodes running when you change channel from the guide.
