@@ -282,6 +282,12 @@ class MpvCore(private val appContext: Context) {
    */
   fun setSubtitle(sid: Int, file: String?) {
     val gen = ++subtitleGen
+    if (player == null) {
+      // Still being created: the load queued for when it's ready carries the latest pick instead.
+      pendingLoadSubSid = sid
+      pendingLoadSubFile = file
+      return
+    }
     launchOnPlayer { p ->
       if (file.isNullOrEmpty()) {
         p.setProperty("sid", if (sid > 0) sid.toString() else "no")

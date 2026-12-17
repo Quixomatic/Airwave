@@ -178,7 +178,7 @@ final class MpvCore {
   /// SILENT (JS fades the bumper bed in / a radio caller sets its level) + suppresses cover-art-as-video.
   ///
   /// `subtitleSid` / `subtitleFile` are the server's subtitle instruction for THIS file (video loads only): select
-  /// track `sid` (0 = none, the `sid=no` baseline stays), after loading the sidecar file when given.
+  /// track `sid` (0 = none, as a file-local `sid=no`), after loading the sidecar file when given.
   func load(url: String, startTime: Double, mode: String = "video", subtitleSid: Int = 0, subtitleFile: String? = nil) {
     _ = nextSubtitleGeneration()
     loadedEmitted = false
@@ -227,9 +227,10 @@ final class MpvCore {
 
   /// The per-file `loadfile` options for a subtitle: the sidecar first (`sub-files-append`, so it exists when the
   /// file opens), then the track to select. The file goes through mpv's fixed-length quoting (`%<bytes>%value`),
-  /// so a `,` `=` or `:` in a URL can never split into another option. No subtitle → no options.
+  /// so a `,` `=` or `:` in a URL can never split into another option. No subtitle → an explicit file-local
+  /// `sid=no`: an in-place pick on that file then ends with it, instead of carrying into the next.
   static func subtitleLoadOptions(sid: Int, file: String?) -> [String] {
-    guard sid > 0 else { return [] }
+    guard sid > 0 else { return ["sid=no"] }
     var opts: [String] = []
     if let file, !file.isEmpty { opts.append("sub-files-append=%\(file.utf8.count)%\(file)") }
     opts.append("sid=\(sid)")

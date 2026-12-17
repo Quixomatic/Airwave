@@ -8,9 +8,9 @@ import org.junit.Test
 
 class MpvSubtitlesTest {
   @Test
-  fun noSubtitleAddsNoOptions() {
-    assertEquals(emptyList<String>(), subtitleLoadOptions(0, null))
-    assertEquals(emptyList<String>(), subtitleLoadOptions(0, "http://plex/x.srt"))
+  fun noSubtitleIsAFileLocalSidNo() {
+    assertEquals(listOf("sid=no"), subtitleLoadOptions(0, null))
+    assertEquals(listOf("sid=no"), subtitleLoadOptions(0, "http://plex/x.srt"))
   }
 
   @Test

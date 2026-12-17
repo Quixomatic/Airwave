@@ -11,11 +11,11 @@ import java.io.File
 /**
  * The per-file `loadfile` options for a subtitle: the sidecar first (`sub-files-append`, so it exists when the
  * file opens), then the track to select. The file's value goes through mpv's fixed-length quoting
- * (`%<bytes>%value`), so a `,` `=` or `:` in a URL can never split into another option. No subtitle → no
- * options, and the file keeps the player's `sid=no` baseline.
+ * (`%<bytes>%value`), so a `,` `=` or `:` in a URL can never split into another option. No subtitle → an
+ * explicit file-local `sid=no`: an in-place pick on that file then ends with it, instead of carrying into the next.
  */
 internal fun subtitleLoadOptions(sid: Int, file: String?): List<String> {
-  if (sid <= 0) return emptyList()
+  if (sid <= 0) return listOf("sid=no")
   val opts = mutableListOf<String>()
   if (!file.isNullOrEmpty()) opts.add("sub-files-append=%${file.toByteArray(Charsets.UTF_8).size}%$file")
   opts.add("sid=$sid")
