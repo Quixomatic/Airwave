@@ -463,13 +463,10 @@ sub seekTo(target as double, forceHls as boolean, audioCandidate as integer)
     if clamped# > live# then clamped# = live#
 
     idx = findSlot(clamped#)
-    prevSession = invalid
-    if m.current <> invalid then prevSession = m.current.session
 
     ' off air — no slot contains this instant.
     if idx < 0
         m.gen = m.gen + 1
-        stopSession(prevSession)
         stopMedia()
         m.current = invalid
         m.status.text = "Off air"
@@ -512,7 +509,7 @@ sub seekTo(target as double, forceHls as boolean, audioCandidate as integer)
     offset = Int(clamped# - entry.startS)
     if offset < 0 then offset = 0
     m.status.text = "Loading…"
-    pending = { gen: m.gen, idx: idx, entry: entry, offset: offset, forceHls: forceHls, prevSession: prevSession, pick: m.subtitleStreamId }
+    pending = { gen: m.gen, idx: idx, entry: entry, offset: offset, forceHls: forceHls, channelId: m.top.channelId, pick: m.subtitleStreamId }
     subsCaps = "roku-mkv,sidecar-srt"
     if PrefsStore.render() = "burn" then subsCaps = ""
     p = Api.media(m.top.channelId, entry.ratingKey, offset, {
@@ -533,7 +530,11 @@ sub onMedia(info as object, pend as object)
     end if
     ' A superseded load (teardown/retune bumped gen and already cleared transitioning): drop it without touching
     ' transitioning, which may now belong to the new channel's in-flight load.
-    if pend.gen <> m.gen then return
+    if pend.gen <> m.gen
+        ' Its fresh Plex transcode would never be played or stopped: stop it now (never the loaded session).
+        if info <> invalid and isSession(info.session) and not sameSession(info.session, m.loadedSession) then Api.stop(pend.channelId, info.session)
+        return
+    end if
     if info = invalid or info.url = invalid
         m.status.text = "No playable media."
         m.transitioning = false
@@ -544,7 +545,7 @@ sub onMedia(info as object, pend as object)
     offset = pend.offset
     fmt = mapFormat(info.mode, info.container)
 
-    if pend.prevSession <> invalid and pend.prevSession <> info.session then stopSession(pend.prevSession)
+    swapSession(info.session)
     ' Only a response to the current pick updates the carry (a newer pick already set its own).
     if info.subtitle <> invalid and samePick(pend.pick, m.subtitleStreamId) then m.subCarry = SubPrefs.carryOfResponse(info.subtitle)
     m.subtitle = info.subtitle
@@ -962,10 +963,7 @@ sub teardown()
     m.tickTimer.control = "stop"
     m.heartbeatTimer.control = "stop"
     m.timelineTimer.control = "stop"
-    if m.current <> invalid
-        saveResume(currentEffective(), clockSec())
-        stopSession(m.current.session)
-    end if
+    if m.current <> invalid then saveResume(currentEffective(), clockSec())
     Api.endSession(Device.id())
     stopMedia()
 end sub
@@ -982,6 +980,7 @@ function findSlot(t as double) as integer
 end function
 
 sub stopMedia()
+    swapSession(invalid)
     m.video.control = "stop"
     m.video.content = invalid
     m.currentUrl = ""
@@ -1052,9 +1051,24 @@ sub onSubtitleTracks()
     applySubtitle()
 end sub
 
-sub stopSession(session as dynamic)
-    if session <> invalid and session <> "" then Api.stop(m.top.channelId, session)
+' The Plex session of the media loaded in the Video node, and the channel it belongs to. Every load (onMedia) and
+' every unload (stopMedia: teardown, off air) goes through here, so a guide tune, a surf, a scrub, a bumper roll and
+' a close all stop the outgoing transcode the same way (tv-native/tv-tauri's swapTranscode rule): a different session
+' stops the outgoing one; the same session (a seek in place, a roll back into the held program) never does.
+sub swapSession(nextSession as dynamic)
+    if isSession(m.loadedSession) and not sameSession(m.loadedSession, nextSession) then Api.stop(m.loadedChannel, m.loadedSession)
+    m.loadedSession = nextSession
+    m.loadedChannel = m.top.channelId
 end sub
+
+function isSession(s as dynamic) as boolean
+    return s <> invalid and (type(s) = "String" or type(s) = "roString") and s <> ""
+end function
+
+function sameSession(a as dynamic, b as dynamic) as boolean
+    if not isSession(a) or not isSession(b) then return not isSession(a) and not isSession(b)
+    return a = b
+end function
 
 ' /media mode + container → Roku Video streamFormat (jellyfin's approach: transcode → hls; direct/http →
 ' the raw container, which Roku accepts as a streamFormat: mkv/mp4/mov/…).
