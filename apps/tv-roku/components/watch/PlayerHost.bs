@@ -8,6 +8,9 @@ import "pkg:/source/lib/icon.bs"
 import "pkg:/source/input/keys.bs"
 import "pkg:/source/lib/scrub.bs"
 import "pkg:/source/lib/playClock.bs"
+import "pkg:/source/lib/rokuSubs.bs"
+import "pkg:/source/lib/subPrefs.bs"
+import "pkg:/source/lib/prefsStore.bs"
 ' NOTE: the clock's core is named `seekTo` (not `goTo`) — `goTo` case-folds to the reserved `goto` keyword.
 ' Wall-clock/server-clock helpers are `wallMs`/`clockSec` — a plain `nowMs` collides with GuideLayout's param.
 
@@ -41,12 +44,13 @@ sub init()
     ' draw our own chrome (Incr C), and focus lives on the PlayerHost Group — never the Video node — so the
     ' transport keys reach onKeyEvent instead of the Video's own trick-play handler.
     m.video.enableTrickPlay = false
-    ' Our subs are server-burn-in; the Video must never render its own text track. `globalCaptionMode = "Off"`
-    ' is the app-level override (jellyfin's method) that beats the SYSTEM caption setting; subtitleTrack="" alone
-    ' doesn't — the Video re-selects an embedded track on load/seek per the global caption mode.
+    ' Captions are OFF unless the server says Roku draws the subtitle itself (applySubtitle): a burned-in subtitle
+    ' is part of the picture, and none means none. `globalCaptionMode = "Off"` is the app-level override that beats
+    ' the SYSTEM caption setting; subtitleTrack="" alone doesn't — the Video re-selects a track on load/seek.
     m.video.globalCaptionMode = "Off"
     m.video.subtitleTrack = ""
     m.video.observeField("state", "onVideoState")
+    m.video.observeField("availableSubtitleTracks", "onSubtitleTracks")
     ' Roku's native HLS player does NOT reliably auto-select an audio rendition (see onAudioTracks).
     m.video.observeField("availableAudioTracks", "onAudioTracks")
     m.tickTimer.observeField("fire", "onTick")
@@ -59,7 +63,13 @@ sub init()
     ' Per-channel playback options (the pickers drive these in Incr C2).
     m.quality = "original"
     m.audioStreamId = invalid
+    ' The subtitle pick on this channel: invalid (none yet — the preference decides), "off", or a stream id. The carry
+    ' is the language/label/forced of what the server last said was on, echoed so the next program keeps it.
     m.subtitleStreamId = invalid
+    m.subCarry = invalid
+    m.subTracks = []
+    m.subtitle = invalid        ' the loaded program's subtitle delivery (the /media `subtitle`)
+    m.currentSideload = ""      ' the sidecar URL sideloaded with the loaded content
     m.wantSeek = 0.0   ' safety re-seek target for direct-play (Roku ignores PlayStart intermittently)
     ' PlaybackLog state (armed per fresh load in onMedia). logged=true here so nothing logs pre-load.
     m.logCtx = invalid
@@ -250,7 +260,10 @@ sub onChromeCommand()
         reResolve()
     else if cmd = "selectSub"
         s = m.chrome.commandArg
-        if s = "" or s = "off" then m.subtitleStreamId = invalid else m.subtitleStreamId = s
+        if s = "" then s = "off"
+        m.subtitleStreamId = s
+        ' A pick carries its own track's language (not the previous program's) onto the next program.
+        m.subCarry = SubPrefs.carryOfTrack(m.subTracks, s)
         reResolve()
     end if
 end sub
@@ -348,6 +361,9 @@ end function
 sub onGo()
     if m.top.channelId = invalid or m.top.channelId = "" then return
     resetClock()
+    ' A new channel starts from the preference again: a pick and its carry belong to the channel they were made on.
+    m.subtitleStreamId = invalid
+    m.subCarry = invalid
     m.status.text = "Tuning…"
     ' Feed the chrome this channel's identity + hand it focus (it owns the player keys; the Video node never
     ' holds focus → no native trick-play bar). The chrome opens on OK.
@@ -496,8 +512,15 @@ sub seekTo(target as double, forceHls as boolean, audioCandidate as integer)
     offset = Int(clamped# - entry.startS)
     if offset < 0 then offset = 0
     m.status.text = "Loading…"
-    pending = { gen: m.gen, idx: idx, entry: entry, offset: offset, forceHls: forceHls, prevSession: prevSession }
-    p = Api.media(m.top.channelId, entry.ratingKey, offset, { deviceId: Device.id(), forceHls: forceHls, quality: m.quality, audioStreamId: m.audioStreamId, subtitleStreamId: m.subtitleStreamId })
+    pending = { gen: m.gen, idx: idx, entry: entry, offset: offset, forceHls: forceHls, prevSession: prevSession, pick: m.subtitleStreamId }
+    subsCaps = "roku-mkv,sidecar-srt"
+    if PrefsStore.render() = "burn" then subsCaps = ""
+    p = Api.media(m.top.channelId, entry.ratingKey, offset, {
+        deviceId: Device.id(), forceHls: forceHls, quality: m.quality, audioStreamId: m.audioStreamId,
+        subtitlePairs: SubPrefs.choicePairs(m.subtitleStreamId, m.subCarry, PrefsStore.keepChoice()),
+        prefPairs: SubPrefs.mediaPairs(PrefsStore.prefs(), PrefsStore.deviceLang()),
+        subs: subsCaps
+    })
     onThen(p, onMedia, pending)
     onCatch(p, onMediaErr, pending)
 end sub
@@ -521,6 +544,9 @@ sub onMedia(info as object, pend as object)
     fmt = mapFormat(info.mode, info.container)
 
     if pend.prevSession <> invalid and pend.prevSession <> info.session then stopSession(pend.prevSession)
+    ' Only a response to the current pick updates the carry (a newer pick already set its own).
+    if info.subtitle <> invalid and samePick(pend.pick, m.subtitleStreamId) then m.subCarry = SubPrefs.carryOfResponse(info.subtitle)
+    m.subtitle = info.subtitle
 
     m.current = {
         index: pend.idx, kind: "PROGRAM", startS: entry.startS, endS: entry.endS,
@@ -534,7 +560,8 @@ sub onMedia(info as object, pend as object)
         if atracks = invalid then atracks = []
         stracks = info.subtitleTracks
         if stracks = invalid then stracks = []
-        m.chrome.tracks = { audio: atracks, subtitle: stracks }
+        m.subTracks = stracks
+        m.chrome.tracks = { audio: atracks, subtitle: stracks, subtitleOn: SubPrefs.shownTrack(m.subtitleStreamId, info.subtitle, stracks) }
     end if
 
     ' PlaybackLog context (parity with tv-web/tv-native): one row per fresh load carries the server's
@@ -550,8 +577,12 @@ sub onMedia(info as object, pend as object)
     m.audioForced = false
     m.wantSeek = 0.0   ' safety-reseek target — armed only on a fresh direct-play load (see the else branch)
 
-    sameMedia = (info.url = m.currentUrl)
+    ' A sidecar is sideloaded with the content, so a different one (or none) needs a fresh load of the same file.
+    sideload = ""
+    if info.subtitle <> invalid and info.subtitle.delivery = "sidecar" and info.subtitle.url <> invalid then sideload = info.subtitle.url
+    sameMedia = (info.url = m.currentUrl and sideload = m.currentSideload)
     m.currentUrl = info.url
+    m.currentSideload = sideload
 
     if sameMedia
         ' DVR seek within the already-loaded file / roll-back into the program we paused for a bumper.
@@ -568,6 +599,7 @@ sub onMedia(info as object, pend as object)
         node = CreateObject("roSGNode", "ContentNode")
         node.url = info.url
         node.streamFormat = fmt
+        if sideload <> "" then node.SubtitleTracks = RokuSubs.sideloadTracks(info.subtitle)
         ' direct (raw file) opens AT the offset; a transcode (http/hls) bakes the offset server-side → from 0.
         if info.mode = "direct" and offset > 0
             node.PlayStart = offset
@@ -587,6 +619,7 @@ sub onMedia(info as object, pend as object)
         end if
     end if
 
+    applySubtitle()
     m.status.text = "mode=" + info.mode + " fmt=" + fmt + " off=" + Str(offset).Trim()
     Log.info("[player] seekTo slot=" + Str(pend.idx).Trim() + " off=" + Str(offset).Trim() + " mode=" + info.mode + " same=" + sameMedia.toStr() + " url=" + Log.trunc(info.url))
     m.transitioning = false
@@ -734,8 +767,7 @@ sub onVideoState()
     cur = m.current
     if st = "playing"
         m.status.text = ""
-        m.video.globalCaptionMode = "Off"   ' the Video re-selects a sub track on load/seek — force captions off
-        m.video.subtitleTrack = ""
+        applySubtitle()   ' the Video re-selects a sub track on load/seek — re-apply ours (or Off)
         ' Anchor the baseline on the first real playback of a fresh program load (the same-media seek path
         ' already anchored inline, guarded here by baselineReady).
         if cur <> invalid and cur.kind = "PROGRAM" and not cur.baselineReady
@@ -938,6 +970,42 @@ sub stopMedia()
     m.video.control = "stop"
     m.video.content = invalid
     m.currentUrl = ""
+    m.currentSideload = ""
+    m.subtitle = invalid
+end sub
+
+' ---- subtitles ---------------------------------------------------------------
+
+' Two picks are the same (invalid = no pick).
+function samePick(a as dynamic, b as dynamic) as boolean
+    if a = invalid or b = invalid then return a = invalid and b = invalid
+    return a = b
+end function
+
+' Show the loaded program's subtitle the way the server said: Roku draws an embedded MKV track or a sideloaded SRT
+' itself (captions On + that track); burned-in or none keeps captions Off. Re-run on every "playing" and whenever
+' the Video lists its tracks, because the track list fills in after the load.
+sub applySubtitle()
+    d = m.subtitle
+    if RokuSubs.isNative(d)
+        tn = RokuSubs.trackFor(m.video.availableSubtitleTracks, d)
+        if tn <> ""
+            if m.video.globalCaptionMode <> "On" then m.video.globalCaptionMode = "On"
+            if m.video.subtitleTrack <> tn
+                m.video.subtitleTrack = tn
+                Log.info("[subs] native " + d.delivery + " stream=" + Api.asStr(d.streamId) + " lang=" + Api.asStr(d.lang) + " sid=" + Api.asStr(d.sid) + " ffIndex=" + Api.asStr(d.ffIndex) + " -> " + tn)
+            end if
+            return
+        end if
+        Log.info("[subs] waiting for " + d.delivery + " stream=" + Api.asStr(d.streamId) + " in " + RokuSubs.describe(m.video.availableSubtitleTracks))
+    end if
+    if m.video.globalCaptionMode <> "Off" then m.video.globalCaptionMode = "Off"
+    if m.video.subtitleTrack <> "" then m.video.subtitleTrack = ""
+end sub
+
+sub onSubtitleTracks()
+    Log.info("[subs] tracks: " + RokuSubs.describe(m.video.availableSubtitleTracks) + " current=" + Api.asStr(m.video.currentSubtitleTrack))
+    applySubtitle()
 end sub
 
 sub stopSession(session as dynamic)
@@ -966,7 +1034,11 @@ function buildDelivery(info as object) as object
         vdec = info.decision.videoDecision
         adec = info.decision.audioDecision
     end if
-    return { mode: info.mode, container: cont, videoCodec: vcodec, audioCodec: acodec, videoDecision: vdec, audioDecision: adec, connection: info.connection }
+    subHow = invalid
+    if info.subtitle <> invalid
+        if RokuSubs.isNative(info.subtitle) then subHow = "native" else subHow = "burn"
+    end if
+    return { mode: info.mode, container: cont, videoCodec: vcodec, audioCodec: acodec, videoDecision: vdec, audioDecision: adec, connection: info.connection, subtitle: subHow }
 end function
 
 function titleOf(g as dynamic) as string

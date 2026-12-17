@@ -6,6 +6,7 @@ import "pkg:/source/lib/dev.bs"
 import "pkg:/source/lib/device.bs"
 import "pkg:/source/lib/registry.bs"
 import "pkg:/source/lib/icon.bs"
+import "pkg:/source/lib/prefsStore.bs"
 
 ' MainScene — app host + entry gate (port of tv-native app/index.tsx routing).
 ' no server -> ServerSetup; no token -> Login; caps not done for this server -> Diagnostic;
@@ -26,6 +27,10 @@ sub init()
     ' onBootDone right after the splash (see there) so it fires on EVERY launch — an unauthenticated launch
     ' never reaches the guide, and Roku's automated CBA can't complete our device-code sign-in.
     m.global.addFields({ appLoaded: false })
+    ' The playback-preferences sync (subtitle defaults/languages), shared by Settings (pushes edits) and route()
+    ' (syncs at launch and after each sign-in).
+    m.global.addFields({ prefsSync: CreateObject("roSGNode", "PrefsSync") })
+    m.prefsSyncedFor = ""
     m.pendingDeepLink = ""
     m.top.observeField("deepLink", "onDeepLink")
     ' Deep link / voice / low-memory events run in a Task (off the render thread, and where Roku's cert
@@ -199,6 +204,14 @@ sub route()
     if Auth.hasToken() and not m.probeStarted
         startConnectionProbe()
         m.probeStarted = true
+    end if
+    ' Sync the playback preferences once per sign-in (launch, or a new account after signing in again).
+    if Auth.hasToken()
+        who = PrefsStore.owner()
+        if who <> m.prefsSyncedFor
+            m.prefsSyncedFor = who
+            m.global.prefsSync.sync = m.global.prefsSync.sync + 1
+        end if
     end if
 
     if not ServerUrl.has()

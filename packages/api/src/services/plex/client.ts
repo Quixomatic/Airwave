@@ -1166,7 +1166,7 @@ export async function getPlaybackInfo(
   // pick yet, the user's preference decides (judging `auto` by the audio that will play).
   const subPick = {
     label: streamLabel,
-    native: (s: PlexStream) => localSubtitleDelivery(s, streams, opts.subtitleCaps ?? [], partUrl, opts.subtitleVttUrl) != null,
+    native: (s: PlexStream) => localSubtitleDelivery(s, streams, opts.subtitleCaps ?? [], partUrl, opts.subtitleVttUrl, container) != null,
   };
   const audioLanguage = (s: PlexStream | undefined) => (s ? languageValue([s.languageTag, s.languageCode, s.language]) : undefined);
   const byPreference = (audio: PlexStream | undefined) =>
@@ -1189,7 +1189,7 @@ export async function getPlaybackInfo(
 
   // A subtitle the client renders itself (a track of the raw file, or a sidecar it loads) rides along with a
   // direct play: no transcode and no Plex stream-selection PUT. Anything else is burned in below.
-  const localSub = subStream ? localSubtitleDelivery(subStream, streams, opts.subtitleCaps ?? [], partUrl, opts.subtitleVttUrl) : null;
+  const localSub = subStream ? localSubtitleDelivery(subStream, streams, opts.subtitleCaps ?? [], partUrl, opts.subtitleVttUrl, container) : null;
   const subtitleInfo = (d: SubtitleDelivery): PlaybackInfo["subtitle"] =>
     subStream
       ? { ...d, lang: subtitleLanguage(subStream), label: streamLabel(subStream), forced: subStream.forced === true || subStream.forced === 1 }

@@ -104,6 +104,33 @@ describe("localSubtitleDelivery", () => {
     expect(localSubtitleDelivery(odd, [...streams, odd], MPV, partUrl)).toBeNull();
   });
 
+  test("roku-mkv covers only an SRT track of a direct-played MKV", () => {
+    const ROKU: SubtitleCapability[] = ["roku-mkv", "sidecar-srt"];
+    expect(localSubtitleDelivery(srt, streams, ROKU, partUrl, undefined, "mkv")).toEqual({
+      delivery: "embedded",
+      streamId: "10",
+      codec: "srt",
+      sid: 1,
+      ffIndex: 2,
+    });
+    expect(localSubtitleDelivery(srt, streams, ROKU, partUrl, undefined, "MKV")).toMatchObject({ delivery: "embedded" });
+    // Roku draws no ASS or bitmap tracks, and reads no text tracks out of an MP4.
+    expect(localSubtitleDelivery(ass, streams, ROKU, partUrl, undefined, "mkv")).toBeNull();
+    expect(localSubtitleDelivery(pgs, streams, ROKU, partUrl, undefined, "mkv")).toBeNull();
+    expect(localSubtitleDelivery(srt, streams, ROKU, partUrl, undefined, "mp4")).toBeNull();
+    expect(localSubtitleDelivery(srt, streams, ROKU, partUrl)).toBeNull();
+    // Its SRT sidecars are sideloaded as Plex's own file.
+    expect(localSubtitleDelivery(sidecar, streams, ROKU, partUrl, undefined, "mp4")).toMatchObject({
+      delivery: "sidecar",
+      format: "srt",
+      url: "http://plex/library/streams/20.srt?encoding=utf-8&X-Plex-Token=tok",
+    });
+  });
+
+  test("roku-mkv is a known capability", () => {
+    expect(parseSubtitleCapabilities("roku-mkv,sidecar-srt")).toEqual(["roku-mkv", "sidecar-srt"]);
+  });
+
   test("an idx/sub sidecar pair has no loadable text format", () => {
     const idx: PlexSubtitleStream = { id: 21, streamType: 3, codec: "vobsub", key: "/library/streams/21" };
     expect(localSubtitleDelivery(idx, [...streams, idx], MPV, partUrl)).toBeNull();
@@ -184,6 +211,25 @@ describe("getPlaybackInfo subtitle delivery", () => {
     expect(info?.mode).toBe("direct");
     expect(info?.subtitle).toMatchObject({ delivery: "sidecar", format: "vtt", url: "/api/v1/subtitles/x.vtt?src=/library/streams/20.srt" });
     expect(calls.some((c) => c.startsWith("PUT"))).toBe(false);
+  });
+
+  test("Roku keeps the direct play for an MKV's SRT track and burns its ASS track", async () => {
+    const calls = fakePlex();
+    const native = await getPlaybackInfo("http://plex", "tok", "cid", "1", 0, {
+      caps,
+      subtitleStreamId: "10",
+      subtitleCaps: ["roku-mkv", "sidecar-srt"],
+    });
+    expect(native?.mode).toBe("direct");
+    expect(native?.subtitle).toMatchObject({ delivery: "embedded", streamId: "10", sid: 1, ffIndex: 2, lang: "eng" });
+    expect(calls.some((c) => c.startsWith("PUT"))).toBe(false);
+    const burned = await getPlaybackInfo("http://plex", "tok", "cid", "1", 0, {
+      caps,
+      subtitleStreamId: "11",
+      subtitleCaps: ["roku-mkv", "sidecar-srt"],
+    });
+    expect(burned?.mode).toBe("hls");
+    expect(burned?.subtitle?.delivery).toBe("burn");
   });
 
   test("a sidecar-vtt client still burns an embedded subtitle", async () => {

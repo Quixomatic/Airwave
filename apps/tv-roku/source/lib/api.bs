@@ -257,14 +257,18 @@ namespace Api
     end function
 
     ' Resolve a (ratingKey, offset) → playback URL/profile. `opts` (all optional): deviceId, forceHls,
-    ' quality, audioStreamId, subtitleStreamId, caps {videoCodecs,audioCodecs,directContainers}, network.
+    ' quality, audioStreamId, subtitlePairs, prefPairs, subs, caps {videoCodecs,audioCodecs,directContainers}, network.
     function media(channelId as string, ratingKey as string, offsetSeconds as integer, opts = {} as object) as object
         q = [["ratingKey", ratingKey], ["offsetSeconds", offsetSeconds]]
         if opts.deviceId <> invalid then q.push(["deviceId", opts.deviceId])
         if opts.forceHls = true then q.push(["forceHls", "1"])
         if opts.quality <> invalid and opts.quality <> "original" then q.push(["quality", opts.quality])
         if opts.audioStreamId <> invalid then q.push(["audioStreamId", opts.audioStreamId])
-        if opts.subtitleStreamId <> invalid then q.push(["subtitleStreamId", opts.subtitleStreamId])
+        ' The subtitle choice (pick + carry-over), the preferences and the formats Roku draws itself, as pairs
+        ' (SubPrefs.choicePairs / mediaPairs; subs = "roku-mkv,sidecar-srt").
+        if opts.subtitlePairs <> invalid then q.append(opts.subtitlePairs)
+        if opts.prefPairs <> invalid then q.append(opts.prefPairs)
+        if opts.subs <> invalid and opts.subs <> "" then q.push(["subs", opts.subs])
         ' Roku's native HLS player can't read the audio muxed into Plex's fMP4/CMAF segments
         ' (availableAudioTracks=0 → no audio); MPEG-TS segments mux audio in a way it demuxes reliably.
         ' Always request TS for the transcode (server defaults everyone else to fMP4). See broker/quality.ts.
@@ -329,6 +333,18 @@ namespace Api
 
     function resetDeviceCaps(deviceId as string) as object
         return Api.post("/api/v1/device/caps/reset", Api.jsonBody([["deviceId", deviceId]]))
+    end function
+
+    ' ---- playback preferences (per user, /api/v1/prefs/playback) ---------------
+
+    ' { prefs: {subtitleMode, subtitleLangs, preferSdh, audioLangs} | null, updatedAt }
+    function playbackPrefs() as object
+        return Api.get("/api/v1/prefs/playback")
+    end function
+
+    ' `prefsObj` is a case-sensitive AA (SubPrefs.make), serialised as-is.
+    function setPlaybackPrefs(prefsObj as object) as object
+        return Api.post("/api/v1/prefs/playback", FormatJson(prefsObj))
     end function
 
     ' ---- connections (off-network Plex, Phase 5) --------------------------------

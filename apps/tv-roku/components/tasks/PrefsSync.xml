@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+  PrefsSync — keeps this device's copy of the playback preferences (PrefsStore) in line with the server's
+  (/api/v1/prefs/playback). One instance lives on m.global.prefsSync (MainScene creates it). Bump `sync` at launch and
+  sign-in: an unpushed edit is pushed, else the server's copy is adopted (never over an edit made meanwhile). Bump
+  `push` after an edit: one write at a time, always of the latest copy. Best effort: offline or an older server keeps
+  the local copy, and an unpushed edit is pushed again at the next sync.
+-->
+<component name="PrefsSync" extends="Node">
+    <interface>
+        <field id="sync" type="integer" value="0" alwaysNotify="true" onChange="onSync" />
+        <field id="push" type="integer" value="0" alwaysNotify="true" onChange="onPush" />
+    </interface>
+</component>

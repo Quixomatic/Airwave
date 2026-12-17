@@ -131,6 +131,8 @@ sub main()
 
     serverVersionTests(t)
     playClockTests(t)
+    rokuSubsTests(t)
+    subPrefsTests(t)
 
     print "SCRUB TESTS: " + t.passed.toStr() + " passed, " + t.failed.toStr() + " failed"
 end sub

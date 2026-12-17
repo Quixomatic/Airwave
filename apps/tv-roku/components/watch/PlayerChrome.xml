@@ -16,7 +16,7 @@
         <field id="accent" type="string" value="0x3B82F6FF" />
         <field id="channelNumber" type="integer" />
         <field id="channelName" type="string" />
-        <field id="tracks" type="assocarray" />
+        <field id="tracks" type="assocarray" onChange="onTracks" />
         <field id="qualities" type="array" />
         <field id="active" type="boolean" onChange="onActive" />
         <!-- Bumped by PlayerHost on every (re)tune → reset the panel (clear scrubber, show Tuning). -->

@@ -32,4 +32,9 @@ namespace RegKey
     const RESUME = "cg-tv-resume"
     const NETWORK = "cg-tv-network"
     const NETWORK_OVERRIDE = "cg-tv-network-override"
+    ' Subtitles (same keys as tv-web's localStorage): the playback-prefs copy, "keep my subtitle choice between
+    ' programs" and "subtitle rendering".
+    const PLAYBACK_PREFS = "airwave.playbackPrefs"
+    const SUBTITLE_CARRY = "airwave.subtitleCarry"
+    const SUBTITLE_RENDER = "airwave.subtitleRender"
 end namespace

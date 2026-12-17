@@ -1,0 +1,57 @@
+import "pkg:/source/lib/api.bs"
+import "pkg:/source/lib/log.bs"
+import "pkg:/source/lib/prefsStore.bs"
+
+sub init()
+    m.pushing = false
+    m.pushAgain = false
+end sub
+
+sub onSync()
+    st = PrefsStore.load()
+    if st.owner = "" then return
+    if st.dirty
+        onPush()
+        return
+    end if
+    ctx = { owner: st.owner, rev: st.rev }
+    p = Api.playbackPrefs()
+    onThen(p, onRemotePrefs, ctx)
+    onCatch(p, onPrefsErr, ctx)
+end sub
+
+sub onRemotePrefs(body as dynamic, ctx as object)
+    if type(body) <> "roAssociativeArray" then return
+    PrefsStore.adopt(body.prefs, ctx.owner, ctx.rev)
+end sub
+
+sub onPush()
+    if m.pushing
+        m.pushAgain = true
+        return
+    end if
+    st = PrefsStore.load()
+    if st.owner = "" or not st.dirty then return
+    m.pushing = true
+    m.pushAgain = false
+    ctx = { owner: st.owner, rev: st.rev }
+    p = Api.setPlaybackPrefs(st.prefs)
+    onThen(p, onPushed, ctx)
+    onCatch(p, onPushErr, ctx)
+end sub
+
+sub onPushed(_body as dynamic, ctx as object)
+    PrefsStore.markPushed(ctx.owner, ctx.rev)
+    m.pushing = false
+    if m.pushAgain then onPush()
+end sub
+
+sub onPushErr(err as dynamic, _ctx as object)
+    m.pushing = false
+    m.pushAgain = false
+    Log.warn("[prefs] push failed (kept for the next sync): " + Log.trunc(err))
+end sub
+
+sub onPrefsErr(err as dynamic, _ctx as object)
+    Log.info("[prefs] server copy unavailable: " + Log.trunc(err))
+end sub
