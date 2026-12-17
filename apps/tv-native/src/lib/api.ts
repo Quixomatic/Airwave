@@ -176,7 +176,11 @@ export type TimelineSlot = {
 };
 export type Timeline = { serverTime: string; slots: TimelineSlot[] };
 
-export type Track = { id: string; lang: string; label: string };
+export type Track = { id: string; lang: string; label: string; forced?: boolean };
+
+/** The subtitle the server is showing (absent: none, or an older server). Only echoed back: `lang` and `label` on
+ *  the next /media carry the choice onto the next program; `streamId` is what the picker shows as on. */
+export type MediaSubtitle = { streamId: string; lang: string; label: string; forced?: boolean; codec: string; delivery: string };
 
 export type MediaInfo = {
   mode: "direct" | "http" | "hls";
@@ -190,6 +194,7 @@ export type MediaInfo = {
   audioCodec?: string;
   audioTracks: Track[];
   subtitleTracks: Track[];
+  subtitle?: MediaSubtitle;
   decision?: { videoDecision?: string; audioDecision?: string; videoCodec?: string; audioCodec?: string; container?: string };
   /** The program's dynamic range (server-derived from the video stream's colorTrc/DOVI → MediaItem.guide.hdr):
    *  "HDR10" | "Dolby Vision" | "HLG" when HDR, else undefined. The Android player uses this to pick the mpv VO
@@ -255,7 +260,17 @@ export const api = {
     channelId: string,
     ratingKey: string,
     offsetSeconds: number,
-    opts: { deviceId?: string; forceHls?: boolean; quality?: string; audioStreamId?: string; subtitleStreamId?: string } = {},
+    opts: {
+      deviceId?: string;
+      forceHls?: boolean;
+      quality?: string;
+      audioStreamId?: string;
+      subtitleStreamId?: string;
+      /** Carry-over: the last response's `subtitle.lang` / `subtitle.label`, echoed as-is. */
+      subtitleLang?: string;
+      subtitleLabel?: string;
+      subtitleForced?: boolean;
+    } = {},
   ) => {
     const p = new URLSearchParams({ ratingKey, offsetSeconds: String(offsetSeconds) });
     if (opts.deviceId) p.set("deviceId", opts.deviceId);
@@ -263,6 +278,11 @@ export const api = {
     if (opts.quality && opts.quality !== "original") p.set("quality", opts.quality);
     if (opts.audioStreamId) p.set("audioStreamId", opts.audioStreamId);
     if (opts.subtitleStreamId) p.set("subtitleStreamId", opts.subtitleStreamId);
+    if (opts.subtitleStreamId && opts.subtitleLang) {
+      p.set("subtitleLang", opts.subtitleLang);
+      if (opts.subtitleLabel) p.set("subtitleLabel", opts.subtitleLabel);
+      if (opts.subtitleForced != null) p.set("subtitleForced", opts.subtitleForced ? "1" : "0");
+    }
     // Stream from the connection this device probed at launch (only when off-network — local is the
     // server default). The server maps this to the source's stored remote/relay URL.
     const net = getNetwork();

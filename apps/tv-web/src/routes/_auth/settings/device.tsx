@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { api, type CapKind, type CapTokenState, type DeviceCapView } from "../../../lib/api";
 import { deviceId } from "../../../lib/device";
+import { getSubtitleCarry, setSubtitleCarry } from "../../../lib/subtitle-pref";
 import { PageHeader, Pill, SectionLabel, SettingRow, Toggle, useSettingsPage } from "../../../features/settings/settings-ui";
 
 /** /settings/device — device info, the tools, and per-codec capability overrides. */
@@ -35,6 +37,11 @@ function DeviceSettings() {
   const qc = useQueryClient();
   const key = ["deviceCaps", dev];
   const { data } = useQuery({ queryKey: key, queryFn: () => api.deviceCaps(dev) });
+  const [subCarry, setSubCarryState] = useState(getSubtitleCarry);
+  const toggleSubCarry = () => {
+    setSubtitleCarry(!subCarry);
+    setSubCarryState(!subCarry);
+  };
 
   const tools = [
     { label: "Run capability diagnostic", sublabel: "Re-measure what this TV plays natively", onClick: () => void navigate({ to: "/diagnostic" }) },
@@ -66,16 +73,19 @@ function DeviceSettings() {
     }
   };
 
-  const count = tools.length + flatTokens.length + (hasOverrides ? 1 : 0);
+  // Focus order: the tools, the subtitle toggle, the codec tokens, then reset.
+  const count = tools.length + 1 + flatTokens.length + (hasOverrides ? 1 : 0);
   const { sel } = useSettingsPage(count, (i) => {
     if (i < tools.length) return tools[i]!.onClick();
-    const ti = i - tools.length;
+    if (i === tools.length) return toggleSubCarry();
+    const ti = i - tools.length - 1;
     if (ti < flatTokens.length) return void toggle(flatTokens[ti]!.kind, flatTokens[ti]!.t);
     void reset();
   });
 
-  const tokBase = tools.length;
-  const resetIndex = tools.length + flatTokens.length;
+  const subCarryIndex = tools.length;
+  const tokBase = tools.length + 1;
+  const resetIndex = tokBase + flatTokens.length;
   let tokIdx = tokBase;
 
   return (
@@ -95,6 +105,19 @@ function DeviceSettings() {
       {tools.map((r, i) => (
         <SettingRow key={r.label} label={r.label} sublabel={r.sublabel} focused={sel === i} onClick={r.onClick} />
       ))}
+
+      <SectionLabel>Subtitles</SectionLabel>
+      <SettingRow
+        label="Keep my subtitle choice between programs"
+        sublabel={
+          subCarry
+            ? "The next program shows subtitles in the same language when it has them."
+            : "Subtitles you turn on apply to the current program only."
+        }
+        focused={sel === subCarryIndex}
+        onClick={toggleSubCarry}
+        right={<Toggle on={subCarry} />}
+      />
 
       <SectionLabel>Playback capabilities</SectionLabel>
       <p style={{ fontSize: 14, color: "#64748b", marginTop: -6, marginBottom: 18, maxWidth: 640 }}>

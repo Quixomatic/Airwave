@@ -376,6 +376,13 @@ export function FeaturePanel({
     ...tracks.subtitle.map((t) => ({ value: t.id, label: t.label })),
   ];
   const qualityItems = qualities.map((q) => ({ value: q.id, label: q.label }));
+  // What's on is what the server said it showed: on a later program that's the track it carried the choice onto. An
+  // older server names no track, so fall back to the pick while it's one of this program's tracks.
+  const subtitleOn =
+    !subtitleStreamId || subtitleStreamId === "off"
+      ? "off"
+      : (delivery?.subtitleStreamId ??
+        (tracks.subtitle.some((t) => t.id === subtitleStreamId) ? subtitleStreamId : "off"));
 
   // Scrubber geometry — percentages are pre-computed by the hook (expanded focus program
   // + fixed left/right peeks). See use-tv-player buildScrubber.
@@ -549,9 +556,7 @@ export function FeaturePanel({
           openMenu === "audio"
             ? audioStreamId ?? ""
             : openMenu === "subs"
-              ? subtitleStreamId && subtitleStreamId !== "off"
-                ? subtitleStreamId
-                : "off"
+              ? subtitleOn
               : quality
         }
         accent={accent}

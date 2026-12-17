@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type GuideMeta, type MediaInfo, type Track, type TimelineSlot } from "../../lib/api";
 import { deviceId } from "../../lib/device";
-import { getSubtitleRender, MPV_SUBTITLE_CAPS } from "../../lib/subtitle-pref";
+import { getSubtitleCarry, getSubtitleRender, MPV_SUBTITLE_CAPS } from "../../lib/subtitle-pref";
 import { mpv, mpvEvents, type MpvLoaded } from "./mpv";
 
 /**
@@ -45,7 +45,7 @@ export type Delivery = {
   /** tv-web's direct-play companion-audio label (the FeaturePanel readout). Not wired yet in tv-tauri. */
   directAudioLabel?: string | null;
   /** The selected subtitle: drawn by mpv ("native") or burned into a Plex transcode ("burn"). */
-  subtitle?: { codec: string; how: "native" | "burn" } | null;
+  subtitle?: { streamId: string; codec: string; how: "native" | "burn" } | null;
 };
 
 export type ScrubberSegment = { kind: "PROGRAM" | "BUMPER"; leftPct: number; widthPct: number; current: boolean; fillPct: number };
@@ -117,6 +117,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   // The subtitle instruction mpv is carrying out for the loaded file ("" = none), so a subtitle switch that keeps
   // the same file is applied in place instead of reloading it.
   const appliedSubRef = useRef("");
+  // The language and label of the subtitle the server last said was on, echoed on the next request so the next
+  // program shows the same language (its stream ids all differ). Kept when a program lacks the language.
+  const subCarryRef = useRef<{ lang: string; label: string; forced?: boolean } | null>(null);
   const firstProgressRef = useRef(false);
   const stallTicksRef = useRef(0);
   const lastPosSampleRef = useRef(0);
@@ -131,6 +134,19 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const resumeAttemptsRef = useRef(0);
 
   const [tracks, setTracks] = useState<{ audio: Track[]; subtitle: Track[] }>({ audio: [], subtitle: [] });
+  // A new pick (or Off) replaces the carried language with the picked track's own, so a pick made during a bumper
+  // carries itself rather than the previous program's language.
+  const subTracksRef = useRef(tracks.subtitle);
+  subTracksRef.current = tracks.subtitle;
+  useEffect(() => {
+    const id = options.subtitleStreamId;
+    const t = id && id !== "off" ? subTracksRef.current.find((x) => x.id === id) : undefined;
+    subCarryRef.current = t ? { lang: t.lang, label: t.label, forced: t.forced } : null;
+  }, [options.subtitleStreamId]);
+  // The choice carries program to program within a channel; a new channel starts from the picked id alone.
+  useEffect(() => {
+    subCarryRef.current = null;
+  }, [channelId]);
   const [status, setStatus] = useState<PlayerStatus>({ loading: true, buffering: false, state: "idle", guide: null, paused: false, bumperRemaining: null, bumperElapsed: null, bumperTotal: null, bumperKey: null, canRestart: false, error: null, scrubber: null, delivery: null });
 
   const now = useCallback(() => (Date.now() + clockOffset.current) / 1000, []);
@@ -182,6 +198,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         const gen = ++genRef.current;
         const offset = Math.max(0, Math.floor(clamped - entry.startS));
         setStatus((s) => ({ ...s, loading: true, error: null, buffering: true }));
+        const requestedSub = optionsRef.current.subtitleStreamId;
         let info: MediaInfo;
         try {
           info = await api.media(channelId, entry.slot.ratingKey, offset, {
@@ -189,6 +206,13 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
             quality: optionsRef.current.quality,
             audioStreamId: optionsRef.current.audioStreamId,
             subtitleStreamId: optionsRef.current.subtitleStreamId,
+            ...(getSubtitleCarry() && subCarryRef.current
+              ? {
+                  subtitleLang: subCarryRef.current.lang,
+                  subtitleLabel: subCarryRef.current.label,
+                  subtitleForced: subCarryRef.current.forced,
+                }
+              : {}),
             subs: getSubtitleRender() === "burn" ? undefined : MPV_SUBTITLE_CAPS,
           });
         } catch (err) {
@@ -197,6 +221,10 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           return;
         }
         if (gen !== genRef.current) return;
+        // Only a response to the current pick updates the carry (a newer pick already set its own).
+        if (info.subtitle && optionsRef.current.subtitleStreamId === requestedSub) {
+          subCarryRef.current = { lang: info.subtitle.lang, label: info.subtitle.label, forced: info.subtitle.forced };
+        }
         const delivery: Delivery = {
           mode: info.mode,
           container: info.decision?.container ?? info.container ?? null,
@@ -205,7 +233,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           videoDecision: info.decision?.videoDecision ?? null,
           audioDecision: info.decision?.audioDecision ?? null,
           connection: info.connection ?? null,
-          subtitle: info.subtitle ? { codec: info.subtitle.codec, how: info.subtitle.delivery === "burn" ? "burn" : "native" } : null,
+          subtitle: info.subtitle ? { streamId: info.subtitle.streamId, codec: info.subtitle.codec, how: info.subtitle.delivery === "burn" ? "burn" : "native" } : null,
         };
         // The server's subtitle instruction for this file: select an embedded track, or load a sidecar file.
         const sub = info.subtitle;

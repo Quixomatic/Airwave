@@ -23,7 +23,13 @@ import {
 } from "../../lib/plex-connection";
 import { clearStoredServerUrl, getStoredServerUrl, hasBakedServer } from "../../lib/server-url";
 import { serverVersionLine, serverVersionValue } from "../../lib/server-version";
-import { getSubtitleRender, setSubtitleRender, type SubtitleRender } from "../../lib/subtitle-pref";
+import {
+  getSubtitleCarry,
+  getSubtitleRender,
+  setSubtitleCarry,
+  setSubtitleRender,
+  type SubtitleRender,
+} from "../../lib/subtitle-pref";
 import { checkForUpdates, type UpdateStatus } from "../../lib/updater";
 import {
   InfoStat,
@@ -62,6 +68,7 @@ export function GeneralPage() {
   const [upd, setUpd] = useState<UpdateStatus>({ state: "idle" });
   const busy = upd.state === "checking" || upd.state === "downloading";
   const [subRender, setSubRenderState] = useState<SubtitleRender>(getSubtitleRender);
+  const [subCarry, setSubCarryState] = useState(getSubtitleCarry);
 
   const rows = [
     {
@@ -74,6 +81,16 @@ export function GeneralPage() {
         const next: SubtitleRender = subRender === "burn" ? "auto" : "burn";
         setSubtitleRender(next);
         setSubRenderState(next);
+      },
+    },
+    {
+      label: subCarry ? "Keep my subtitle choice between programs: on" : "Keep my subtitle choice between programs: off",
+      sublabel: subCarry
+        ? "The next program shows subtitles in the same language when it has them. Click to turn off."
+        : "Subtitles you turn on apply to the current program only. Click to turn on.",
+      onClick: () => {
+        setSubtitleCarry(!subCarry);
+        setSubCarryState(!subCarry);
       },
     },
     {

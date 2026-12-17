@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type GuideMeta, type MediaInfo, type TimelineSlot } from "../../lib/api";
 import { clientCaps, deviceId } from "../../lib/device";
+import { getSubtitleCarry } from "../../lib/subtitle-pref";
 
 /**
  * The TV channel-player state machine — a NET-NEW, REST + native-first sibling of the
@@ -51,6 +52,8 @@ export type Delivery = {
   /** Which Plex connection the server resolved this stream to (local / remote / relay) — the actual
    *  base the bytes come from, so a forced/off-network test can confirm it isn't silently local. */
   connection: "local" | "remote" | "relay" | null;
+  /** The subtitle the server showed (null: none, or an older server that doesn't say). */
+  subtitleStreamId?: string | null;
 };
 
 export type PlayerStatus = {
@@ -94,7 +97,7 @@ type Current = {
 };
 
 export type PlayerOptions = { quality?: string; audioStreamId?: string; subtitleStreamId?: string };
-export type PlayerTrack = { id: string; lang: string; label: string };
+export type PlayerTrack = { id: string; lang: string; label: string; forced?: boolean };
 
 const LIVE_THRESHOLD = 5;
 const HEARTBEAT_MS = 10_000;
@@ -227,6 +230,23 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
   const slotsRef = useRef<SlotEntry[]>([]);
   const hlsRef = useRef<Hls | null>(null);
   const genRef = useRef(0);
+  // The language and label of the subtitle the server last said was on, echoed on the next request so the next
+  // program shows the same language (its stream ids all differ). Kept when a program lacks the language.
+  const subCarryRef = useRef<{ lang: string; label: string; forced?: boolean } | null>(null);
+  // A new pick (or Off) replaces the carried language with the picked track's own, so a pick made during a bumper
+  // carries itself rather than the previous program's language.
+  const subTracksRef = useRef(tracks.subtitle);
+  subTracksRef.current = tracks.subtitle;
+  useEffect(() => {
+    const id = options.subtitleStreamId;
+    const t = id && id !== "off" ? subTracksRef.current.find((x) => x.id === id) : undefined;
+    subCarryRef.current = t ? { lang: t.lang, label: t.label, forced: t.forced } : null;
+  }, [options.subtitleStreamId]);
+  // The choice carries program to program within a channel; a new channel starts from the picked id alone.
+  useEffect(() => {
+    subCarryRef.current = null;
+  }, [channelId]);
+
   const pausedRef = useRef(false);
   // Mirrors status.buffering so the heartbeat (an interval) can read it without re-subscribing.
   const bufferingRef = useRef(false);
@@ -360,6 +380,7 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
         const gen = ++genRef.current;
         const offset = Math.max(0, Math.floor(clamped - entry.startS));
         setStatus((s) => ({ ...s, loading: true, error: null, buffering: true }));
+        const requestedSub = optionsRef.current.subtitleStreamId;
         let info: MediaInfo;
         try {
           info = await api.media(channelId, entry.slot.ratingKey, offset, {
@@ -369,6 +390,13 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
             quality: optionsRef.current.quality,
             audioStreamId: optionsRef.current.audioStreamId,
             subtitleStreamId: optionsRef.current.subtitleStreamId,
+            ...(getSubtitleCarry() && subCarryRef.current
+              ? {
+                  subtitleLang: subCarryRef.current.lang,
+                  subtitleLabel: subCarryRef.current.label,
+                  subtitleForced: subCarryRef.current.forced,
+                }
+              : {}),
           });
         } catch (err) {
           if (gen !== genRef.current) return;
@@ -376,6 +404,10 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
           return;
         }
         if (gen !== genRef.current) return;
+        // Only a response to the current pick updates the carry (a newer pick already set its own).
+        if (info.subtitle && optionsRef.current.subtitleStreamId === requestedSub) {
+          subCarryRef.current = { lang: info.subtitle.lang, label: info.subtitle.label, forced: info.subtitle.forced };
+        }
 
         if (prevSession && prevSession !== info.session) stopSession(prevSession);
         stopMedia();
@@ -400,6 +432,7 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
             audioDecision: info.decision?.audioDecision ?? null,
             directAudioLabel: info.directAudio?.label ?? null,
             connection: info.connection ?? null,
+            subtitleStreamId: info.subtitle?.streamId ?? null,
           },
           session: info.session,
           paramsKey: paramsKeyRef.current,

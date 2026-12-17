@@ -15,6 +15,7 @@ import { loadDevice } from "@/lib/device";
 import { hydrateAudioMode } from "@/lib/audio-pref";
 import { hydrateGuidePrefs } from "@/lib/guide-prefs";
 import { hydrateRemotePrefs } from "@/lib/remote-prefs";
+import { hydrateSubtitleCarry } from "@/lib/subtitle-pref";
 import { notifyInputActivity, useAndroidBack, useHardwareKeyInput, useTVInput } from "@/lib/input";
 import { hydrateNetwork, probeConnection } from "@/lib/plex-connection";
 import { C } from "@/lib/theme";
@@ -73,7 +74,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     // The guide prefs only hold the Android TV renderer choice: other platforms never read them.
-    void Promise.all([loadSession(), loadDevice(), hydrateNetwork(), hydrateAudioMode(), Platform.OS === "android" ? hydrateGuidePrefs() : undefined, Platform.isTV && Platform.OS === "ios" ? hydrateRemotePrefs() : undefined]).finally(() => {
+    void Promise.all([loadSession(), loadDevice(), hydrateNetwork(), hydrateAudioMode(), hydrateSubtitleCarry(), Platform.OS === "android" ? hydrateGuidePrefs() : undefined, Platform.isTV && Platform.OS === "ios" ? hydrateRemotePrefs() : undefined]).finally(() => {
       setReady(true);
       // Refresh which Plex connection this device can actually reach (local → remote → relay) so
       // off-network playback streams from the right URL. Non-blocking; the first media request uses

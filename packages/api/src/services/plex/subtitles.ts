@@ -9,6 +9,8 @@
  * A client that declares nothing gets `burn`, which is exactly the pre-contract behavior.
  */
 
+import { languageValue, pickTrackByLanguage } from "./language";
+
 /** What a client can render itself, as sent in the comma-separated `subs` query parameter. Unknown tokens are
  *  ignored so newer clients keep working against this server. */
 export type SubtitleCapability = "embedded-text" | "embedded-image" | "sidecar-srt" | "sidecar-ass" | "sidecar-vtt";
@@ -43,7 +45,46 @@ export type PlexSubtitleStream = {
   embeddedInVideo?: number | string | boolean;
   languageCode?: string;
   languageTag?: string;
+  language?: string;
 };
+
+/**
+ * What a client asks to see: a subtitle stream id, plus (to carry a choice onto the next program, whose stream ids
+ * all differ) the language and label of what the server last said was on.
+ */
+export type SubtitleRequest = { streamId?: string; lang?: string; label?: string; forced?: boolean };
+
+/** A subtitle stream's language as the client should echo it: the tag (keeps a region), then the code, then the name. */
+export const subtitleLanguage = (s: PlexSubtitleStream) => languageValue([s.languageTag, s.languageCode, s.language]);
+
+/**
+ * The subtitle stream to show for `request` on an item with subtitle `streams`, or undefined for none:
+ *  1. the exact stream id, when it belongs to this item;
+ *  2. else the best track in `request.lang` (see {@link pickTrackByLanguage}), `native` telling it which tracks
+ *     the client renders itself;
+ *  3. else none.
+ * "off" or no stream id selects nothing.
+ */
+export function resolveSubtitleSelection<S extends PlexSubtitleStream>(
+  streams: readonly S[],
+  request: SubtitleRequest,
+  opts: { label: (s: S) => string; native: (s: S) => boolean },
+): S | undefined {
+  if (!request.streamId || request.streamId === "off") return undefined;
+  const exact = streams.find((s) => s.id != null && String(s.id) === request.streamId);
+  if (exact) return exact;
+  if (!request.lang) return undefined;
+  // File order breaks the last tie, so sort by the demuxer index (sidecars, which have none, after).
+  const fileOrder = [...streams].sort((a, b) => (a.index ?? Infinity) - (b.index ?? Infinity));
+  const candidates = fileOrder.map((s) => ({
+    stream: s,
+    langs: [s.languageTag, s.languageCode, s.language],
+    forced: truthy(s.forced),
+    label: opts.label(s),
+    native: opts.native(s),
+  }));
+  return pickTrackByLanguage(candidates, { lang: request.lang, label: request.label, forced: request.forced })?.stream;
+}
 
 const TEXT_CODECS = new Set(["srt", "subrip", "ass", "ssa", "mov_text", "tx3g", "webvtt", "vtt", "text", "smi"]);
 const IMAGE_CODECS = new Set(["pgs", "hdmv_pgs_subtitle", "vobsub", "dvd_subtitle", "dvb_subtitle", "dvbsub"]);
