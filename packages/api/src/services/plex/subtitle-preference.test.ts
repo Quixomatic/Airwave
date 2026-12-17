@@ -175,6 +175,21 @@ describe("getPlaybackInfo applies the preference while nothing is picked", () =>
     expect(info?.subtitle?.streamId).toBe("10");
   });
 
+  test("auto judges Plex's default audio when its subtitle choice would send playback to a transcode", async () => {
+    const jpnDts = { id: 7, streamType: 2, index: 1, codec: "dts", languageCode: "jpn", selected: true };
+    const engAac = { id: 8, streamType: 2, index: 2, codec: "aac", languageCode: "eng" };
+    const forcedPgs = { id: 40, streamType: 3, index: 3, codec: "pgs", languageCode: "eng", forced: 1, displayTitle: "Forced (English PGS)" };
+    fakePlex([jpnDts, engAac], [forcedPgs, { ...eng, index: 4 }], "dts");
+    // This client draws text only: the forced PGS would burn (a transcode with the Japanese default), so the full
+    // English track is chosen, and it rides along with the direct play.
+    const info = await getPlaybackInfo("http://plex", "tok", "cid", "2", 0, {
+      caps,
+      subtitleCaps: ["embedded-text"],
+      subtitlePref: pref({ mode: "auto" }),
+    });
+    expect(info?.subtitle?.streamId).toBe("10");
+  });
+
   test("a pick, Off, or a carry-over overrides the preference", async () => {
     fakePlex([engAudio], [eng, fre]);
     const on = pref({});

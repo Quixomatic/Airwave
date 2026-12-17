@@ -1129,14 +1129,19 @@ export async function getPlaybackInfo(
     label: streamLabel,
     native: (s: PlexStream) => localSubtitleDelivery(s, streams, opts.subtitleCaps ?? [], partUrl, opts.subtitleVttUrl) != null,
   };
+  const audioLanguage = (s: PlexStream | undefined) => (s ? languageValue([s.languageTag, s.languageCode, s.language]) : undefined);
+  const byPreference = (audio: PlexStream | undefined) =>
+    resolveSubtitlePreference(subStreams, opts.subtitlePref!, audioLanguage(audio), subPick);
   const subStream =
     opts.subtitleStreamId == null && opts.subtitlePref
-      ? resolveSubtitlePreference(
-          subStreams,
-          opts.subtitlePref,
-          playingAudio ? languageValue([playingAudio.languageTag, playingAudio.languageCode, playingAudio.language]) : undefined,
-          subPick,
-        )
+      ? (() => {
+          const chosen = byPreference(playingAudio);
+          // A subtitle that has to be burned in sends playback to a transcode, which plays Plex's default audio, not the
+          // decodable companion: judge `auto` by that audio instead.
+          const fallback = defaultAudioStream(audioStreams);
+          if (chosen && playingAudio !== fallback && audioStreamId == null && !subPick.native(chosen)) return byPreference(fallback);
+          return chosen;
+        })()
       : resolveSubtitleSelection(
           subStreams,
           { streamId: opts.subtitleStreamId, lang: opts.subtitleLang, label: opts.subtitleLabel, forced: opts.subtitleForced },
