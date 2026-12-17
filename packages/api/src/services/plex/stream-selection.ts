@@ -17,14 +17,14 @@ export type SelectionTarget = {
 };
 
 const PLEX_TIMEOUT_MS = 10_000;
-/** How long a resolve waits for another one holding the same part (e.g. a stalled /decision) before it goes
- *  ahead anyway: the lock must never hold one viewer up behind another's stuck request. */
+/** How long a resolve waits for another one holding the same part (e.g. a stalled /decision) before it gives
+ *  up: one viewer's stuck request must not hold another up indefinitely, and going ahead would overlap it. */
 const LOCK_WAIT_MS = 15_000;
 
 const lockTails = new Map<string, Promise<void>>();
 
-/** Wait for every earlier holder of `key` (at most LOCK_WAIT_MS, rejecting if `signal` aborts), then hold
- *  it until the returned release is called. */
+/** Wait for every earlier holder of `key`, then hold it until the returned release is called. Rejects
+ *  after LOCK_WAIT_MS or when `signal` aborts; the key stays held until every earlier holder is done. */
 async function acquire(key: string, signal?: AbortSignal): Promise<() => void> {
   const prev = lockTails.get(key);
   let unlock!: () => void;
@@ -33,21 +33,21 @@ async function acquire(key: string, signal?: AbortSignal): Promise<() => void> {
   });
   const tail = (prev ?? Promise.resolve()).then(() => held);
   lockTails.set(key, tail);
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    unlock();
+  void tail.then(() => {
     if (lockTails.get(key) === tail) lockTails.delete(key);
-  };
+  });
+  const release = () => unlock();
   if (prev) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let onAbort: (() => void) | undefined;
     try {
       await Promise.race([
         prev,
-        new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, LOCK_WAIT_MS);
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`[plex] part ${key} is still busy with another resolve after ${LOCK_WAIT_MS}ms`)),
+            LOCK_WAIT_MS,
+          );
         }),
         new Promise<never>((_, reject) => {
           onAbort = () => reject(signal?.reason);

@@ -198,6 +198,29 @@ describe("transient stream selection", () => {
     expect(plex.decided.map((d) => d.sub)).toEqual(["10"]);
   });
 
+  test("a newcomer still waits for the holder after the last waiter gives up", async () => {
+    const ctrl = new AbortController();
+    const plex = fakePlex({ decisionMs: 30 });
+    const first = resolve({ subtitleStreamId: "10" });
+    await tick(1);
+    const abandoned = resolve({ subtitleStreamId: "11", signal: ctrl.signal });
+    await tick(1);
+    ctrl.abort();
+    await expect(abandoned).rejects.toThrow();
+    const third = resolve({ subtitleStreamId: "11" });
+    await Promise.all([first, third]);
+    expect(plex.decided.map((d) => d.sub)).toEqual(["10", "11"]);
+    expect(plex.calls.filter((c) => c.startsWith("PUT") || c.includes("decision"))).toEqual([
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=10",
+      "GET /video/:/transcode/universal/decision",
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=0",
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=11",
+      "GET /video/:/transcode/universal/decision",
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=0",
+    ]);
+    expect(plex.state.sub).toBe("0");
+  });
+
   test("a resolve abandoned while waiting for the part never PUTs and releases it", async () => {
     const ctrl = new AbortController();
     const plex = fakePlex({ decisionMs: 20 });
