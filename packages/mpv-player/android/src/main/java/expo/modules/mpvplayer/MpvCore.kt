@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
@@ -120,6 +122,8 @@ class MpvCore(private val appContext: Context) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var player: MpvPlayer? = null
   @Volatile private var subtitleStyle: Map<String, String> = emptyMap()
+  // One style application at a time (each setter hops to IO), so an older one can never finish after a newer one.
+  private val subtitleStyleLock = Mutex()
   private var pendingSurface: Surface? = null
   private var loadedEmitted = false
   private var firstFrameEmitted = false
@@ -403,11 +407,12 @@ class MpvCore(private val appContext: Context) {
   /** Restyle the subtitles mpv draws (`sub-*` runtime properties: size, color, border style, position, ASS override),
    *  live with no reload. Kept, so a style set before mpv is created is applied as soon as it is. */
   fun setSubtitleStyle(style: Map<String, String>) {
-    subtitleStyle = style.filterKeys { it.startsWith("sub-") }
+    subtitleStyle = style.filterKeys { it in SUBTITLE_STYLE_PROPERTIES }
     launchOnPlayer { applySubtitleStyle(it) }
   }
 
-  private suspend fun applySubtitleStyle(p: MpvPlayer) {
+  /** Applies the LATEST style, read under the lock, so the last application to finish always matches the last choice. */
+  private suspend fun applySubtitleStyle(p: MpvPlayer) = subtitleStyleLock.withLock {
     for ((name, value) in subtitleStyle) {
       try {
         p.setProperty(name, value)

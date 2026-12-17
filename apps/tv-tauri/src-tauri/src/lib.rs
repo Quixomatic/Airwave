@@ -117,8 +117,9 @@ fn mpv_set_subtitle_track(mpv: State<'_, Arc<mpv::Mpv>>, sid: String) -> Result<
 }
 
 /// Restyle the subtitles mpv draws (size, colour, background, position, ASS override). Runtime properties, so the
-/// subtitle on screen changes with no reload. Only `sub-*` properties are accepted; one that this libmpv rejects is
-/// logged and skipped, so the rest still apply.
+/// subtitle on screen changes with no reload. Only the appearance properties in `SUBTITLE_STYLE_PROPERTIES` are
+/// accepted (never track selection or discovery like `sub-auto`); one that this libmpv rejects is logged and skipped,
+/// so the rest still apply.
 #[tauri::command]
 fn mpv_set_subtitle_style(mpv: State<'_, Arc<mpv::Mpv>>, props: Vec<(String, String)>) -> Result<(), String> {
     for (name, value) in subtitle_style_props(props) {
@@ -129,8 +130,22 @@ fn mpv_set_subtitle_style(mpv: State<'_, Arc<mpv::Mpv>>, props: Vec<(String, Str
     Ok(())
 }
 
+const SUBTITLE_STYLE_PROPERTIES: &[&str] = &[
+    "sub-scale",
+    "sub-color",
+    "sub-border-style",
+    "sub-border-size",
+    "sub-border-color",
+    "sub-back-color",
+    "sub-shadow-offset",
+    "sub-pos",
+    "sub-ass-override",
+];
+
 fn subtitle_style_props(props: Vec<(String, String)>) -> impl Iterator<Item = (String, String)> {
-    props.into_iter().filter(|(name, _)| name.starts_with("sub-"))
+    props
+        .into_iter()
+        .filter(|(name, _)| SUBTITLE_STYLE_PROPERTIES.contains(&name.as_str()))
 }
 
 #[cfg(test)]
@@ -138,15 +153,18 @@ mod subtitle_style_tests {
     use super::subtitle_style_props;
 
     #[test]
-    fn only_subtitle_properties_pass() {
+    fn only_appearance_properties_pass() {
         let props = vec![
             ("sub-scale".to_string(), "1.25".to_string()),
             ("vo".to_string(), "null".to_string()),
             ("sub-color".to_string(), "#FFFFFF00".to_string()),
+            ("sub-auto".to_string(), "fuzzy".to_string()),
+            ("sub-files-append".to_string(), "x".to_string()),
+            ("sub-ass-override".to_string(), "force".to_string()),
             ("stream-open-filename".to_string(), "x".to_string()),
         ];
         let kept: Vec<_> = subtitle_style_props(props).map(|(k, _)| k).collect();
-        assert_eq!(kept, vec!["sub-scale", "sub-color"]);
+        assert_eq!(kept, vec!["sub-scale", "sub-color", "sub-ass-override"]);
     }
 }
 

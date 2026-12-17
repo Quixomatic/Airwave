@@ -127,7 +127,7 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     core.setAudioChannels(audioMode) // live switch (no-op until setup); JS reloads the program to apply
   }
   func setSubtitleStyle(_ style: [String: String]) {
-    subtitleStyle = style.filter { $0.key.hasPrefix("sub-") }
+    subtitleStyle = style.filter { MpvCore.subtitleStyleProperties.contains($0.key) }
     core.setSubtitleStyle(subtitleStyle) // live (no-op until setup, which takes it from the init options)
   }
 

@@ -77,7 +77,8 @@ describe("mpvSubtitleProps", () => {
     expect(props({ assStyling: false })["sub-ass-override"]).toBe("force");
   });
 
-  test("only sub-* properties", () => {
-    for (const [k] of mpvSubtitleProps(DEFAULT_SUBTITLE_STYLE)) expect(k.startsWith("sub-")).toBe(true);
+  test("only the appearance properties the native players accept (their allowlists match this set)", () => {
+    const allowed = ["sub-scale", "sub-color", "sub-border-style", "sub-border-size", "sub-border-color", "sub-back-color", "sub-shadow-offset", "sub-pos", "sub-ass-override"];
+    for (const b of SUBTITLE_BACKGROUNDS) for (const [k] of mpvSubtitleProps({ ...DEFAULT_SUBTITLE_STYLE, background: b.value })) expect(allowed).toContain(k);
   });
 });

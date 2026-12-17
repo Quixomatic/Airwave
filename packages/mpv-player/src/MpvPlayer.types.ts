@@ -99,7 +99,7 @@ export interface MpvPlayerViewProps extends ViewProps {
   /**
    * How subtitles mpv draws look: mpv `sub-*` property/value pairs (size, color, border style, position, ASS
    * override). Applied at setup and live on every change, so the subtitle on screen restyles with no reload.
-   * Names that don't start with `sub-` are ignored. Burned-in subtitles are part of the video and can't change.
+   * Only appearance properties are applied (never `sub-auto` or track selection). Burned-in subtitles are part of the video and can't change.
    */
   subtitleStyle?: Record<string, string>;
   /**
