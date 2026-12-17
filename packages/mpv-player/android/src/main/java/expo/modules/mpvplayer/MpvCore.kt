@@ -287,15 +287,16 @@ class MpvCore(private val appContext: Context) {
     pendingLoadSubSid = subSid
     pendingLoadSubFile = subFile
     pendingLoadAudioAid = audioAid
-    audioGen++
+    val gen = ++audioGen
     // If the player is already up, load immediately; otherwise setup()'s create() runs it on completion.
     val p = player ?: return
     scope.launch {
       // Pick the VO for THIS program up front (HDR → mediacodec_embed, SDR → sdrVo), BEFORE the loadfile —
       // no first-frame probe, no mid-stream switch, no re-open. Bumper/audio loads leave the VO as-is.
       applyVoForLoad(p, mode, dynamicRange)
-      // Under the audio lock: an in-place switch for the previous file finishes before this loadfile, never after it.
-      audioLock.withLock { doLoad(p, url, startTime, mode, subSid, subFile, pendingLoadAudioAid) }
+      // Under the audio lock: an in-place switch for the previous file finishes before this loadfile, never after it. A
+      // load a newer one replaced meanwhile is dropped, so it can't open its file with the newer file's track (or last).
+      audioLock.withLock { if (gen == audioGen) doLoad(p, url, startTime, mode, subSid, subFile, pendingLoadAudioAid) }
     }
   }
 

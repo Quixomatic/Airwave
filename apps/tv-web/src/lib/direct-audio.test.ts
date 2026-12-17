@@ -26,6 +26,7 @@ describe("directAudioCandidates", () => {
 
   test("when no browser track names the language, every track is a candidate, the server's index first", () => {
     expect(directAudioCandidates(["de", "fr"], { audioIndex: 1, lang: "jpn", langBase: "ja" })).toEqual([1, 0]);
+    expect(directAudioCandidates(["und", "fr"], { audioIndex: 1, lang: "jpn", langBase: "ja" })).toEqual([1, 0]);
     expect(directAudioCandidates([], { audioIndex: 0, lang: "jpn" })).toEqual([]);
   });
 });

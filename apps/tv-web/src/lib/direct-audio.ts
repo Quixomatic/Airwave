@@ -23,13 +23,14 @@ export function directAudioCandidates(
   const add = (i: number) => {
     if (!ordered.includes(i)) ordered.push(i);
   };
+  if (!trackLangs.some(matches)) {
+    if (want.audioIndex >= 0 && want.audioIndex < n) add(want.audioIndex);
+    for (let i = 0; i < n; i++) add(i);
+    return ordered;
+  }
   const at = trackLangs[want.audioIndex];
   if (at != null && (matches(at) || unknown(at))) add(want.audioIndex);
   trackLangs.forEach((l, i) => matches(l) && add(i));
   trackLangs.forEach((l, i) => unknown(l) && add(i));
-  if (!trackLangs.some(matches)) {
-    if (want.audioIndex >= 0 && want.audioIndex < n) add(want.audioIndex);
-    for (let i = 0; i < n; i++) add(i);
-  }
   return ordered;
 }
