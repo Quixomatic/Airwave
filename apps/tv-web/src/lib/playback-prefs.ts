@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { api, type PlaybackPrefs, type SubtitleMode } from "./api";
+import { getToken } from "./auth-client";
 
 const getVal = (key: string): string => {
   try {
@@ -22,7 +23,8 @@ const setVal = (key: string, value: string): void => {
  * and SDH. They're per user on the server, so they follow the user to every device; this device keeps a copy
  * (localStorage) that it uses offline and sends on every /media request (the server resolves the track). A change is saved
  * here at once and pushed to the server; one that couldn't be pushed (offline, or an older server) is pushed again at
- * the next sync, and until then it wins over the server's copy.
+ * the next sync, and until then it wins over the server's copy. The copy belongs to the signed-in account: a different
+ * sign-in starts from the defaults and the server's copy, never another account's.
  */
 
 export type { PlaybackPrefs, SubtitleMode };
@@ -57,8 +59,21 @@ export function deviceLanguage(): string {
 }
 
 const KEY = "airwave.playbackPrefs";
-type Stored = { prefs: PlaybackPrefs; dirty: boolean };
+/** The most languages a list holds (the server's limit). */
+export const MAX_LANGUAGES = 8;
+
+/** Whose copy this is: a fingerprint of the session token (never the token itself). */
+function ownerKey(): string {
+  const token = getToken() ?? "";
+  let h = 0x811c9dc5;
+  for (let i = 0; i < token.length; i++) h = Math.imul(h ^ token.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(16);
+}
+
+type Stored = { prefs: PlaybackPrefs; dirty: boolean; owner: string };
 let state: Stored | null = null;
+// Bumped by every local edit, so a server copy fetched before one is never adopted over it.
+let edits = 0;
 const listeners = new Set<() => void>();
 
 function normalize(p: Partial<PlaybackPrefs> | null | undefined): PlaybackPrefs {
@@ -72,12 +87,14 @@ function normalize(p: Partial<PlaybackPrefs> | null | undefined): PlaybackPrefs 
 }
 
 function load(): Stored {
-  if (state) return state;
+  const owner = ownerKey();
+  if (state?.owner === owner) return state;
+  const fresh: Stored = { prefs: { ...DEFAULT_PLAYBACK_PREFS }, dirty: false, owner };
   try {
     const raw = JSON.parse(getVal(KEY) || "null") as Partial<Stored> | null;
-    state = { prefs: normalize(raw?.prefs), dirty: raw?.dirty === true };
+    state = raw?.owner === owner ? { prefs: normalize(raw.prefs), dirty: raw.dirty === true, owner } : fresh;
   } catch {
-    state = { prefs: { ...DEFAULT_PLAYBACK_PREFS }, dirty: false };
+    state = fresh;
   }
   return state;
 }
@@ -111,21 +128,43 @@ export const SUBTITLE_MODE_HINT: Record<SubtitleMode, string> = {
   auto: "Subtitles come on when the audio isn't in a language you prefer; otherwise only forced ones.",
 };
 
-/** The next language list after toggling `code`: removed if chosen, else added last. */
+/** The next language list after toggling `code`: removed if chosen, else added last (unless the list is full). */
 export function toggleLanguage(langs: readonly string[], code: string): string[] {
-  return langs.includes(code) ? langs.filter((l) => l !== code) : [...langs, code];
+  if (langs.includes(code)) return langs.filter((l) => l !== code);
+  return langs.length >= MAX_LANGUAGES ? [...langs] : [...langs, code];
 }
 
-async function push(prefs: PlaybackPrefs): Promise<void> {
-  await api.setPlaybackPrefs(prefs);
-  // Clean only if nothing changed while the request was out (a newer edit pushes itself).
-  if (state?.prefs === prefs) save({ prefs, dirty: false });
+// One write at a time, always of the latest copy, so the server can't end up with an older edit than this device.
+let pushing: Promise<void> | null = null;
+let pushAgain = false;
+
+function push(): Promise<void> {
+  if (pushing) {
+    pushAgain = true;
+    return pushing;
+  }
+  pushing = (async () => {
+    try {
+      do {
+        pushAgain = false;
+        const sent = load();
+        if (!sent.dirty) break;
+        await api.setPlaybackPrefs(sent.prefs);
+        // Clean only if nothing changed while the request was out; otherwise the loop sends the newer copy.
+        if (state === sent) save({ ...sent, dirty: false });
+      } while (pushAgain);
+    } finally {
+      pushing = null;
+    }
+  })();
+  return pushing;
 }
 
 export function setPlaybackPrefs(patch: Partial<PlaybackPrefs>): void {
-  const prefs = { ...load().prefs, ...patch };
-  save({ prefs, dirty: true });
-  void push(prefs).catch(() => {});
+  const current = load();
+  edits++;
+  save({ ...current, prefs: { ...current.prefs, ...patch }, dirty: true });
+  void push().catch(() => {});
 }
 
 /** Bring this device and the server in line: push an edit the server hasn't got, else adopt the server's copy. Best
@@ -133,9 +172,12 @@ export function setPlaybackPrefs(patch: Partial<PlaybackPrefs>): void {
 export async function syncPlaybackPrefs(): Promise<void> {
   const local = load();
   try {
-    if (local.dirty) return await push(local.prefs);
+    if (local.dirty) return await push();
+    const before = edits;
     const remote = await api.playbackPrefs();
-    if (remote.prefs && !load().dirty) save({ prefs: normalize(remote.prefs), dirty: false });
+    // Adopt it only for the same account, and only if nothing was edited while the request was out.
+    const now = load();
+    if (remote.prefs && edits === before && now === local && !now.dirty) save({ ...now, prefs: normalize(remote.prefs) });
   } catch {
     /* keep the local copy */
   }

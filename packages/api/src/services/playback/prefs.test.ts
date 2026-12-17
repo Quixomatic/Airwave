@@ -13,6 +13,12 @@ describe("playbackPrefsSchema", () => {
     expect(parsed.audioLangs).toEqual(["ja"]);
   });
 
+  test("more than eight languages is rejected rather than cut short", () => {
+    const nine = ["en", "es", "fr", "de", "it", "pt", "nl", "sv", "no"];
+    expect(playbackPrefsSchema.safeParse({ subtitleLangs: nine }).success).toBe(false);
+    expect(playbackPrefsSchema.safeParse({ subtitleLangs: nine.slice(0, 8) }).success).toBe(true);
+  });
+
   test("an unknown mode or a wrong type is rejected", () => {
     expect(playbackPrefsSchema.safeParse({ subtitleMode: "always" }).success).toBe(false);
     expect(playbackPrefsSchema.safeParse({ preferSdh: "yes" }).success).toBe(false);

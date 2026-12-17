@@ -25,6 +25,7 @@ import { clearStoredServerUrl, getStoredServerUrl, hasBakedServer } from "../../
 import {
   deviceLanguage,
   LANGUAGES,
+  MAX_LANGUAGES,
   languageName,
   setPlaybackPrefs,
   SUBTITLE_MODE_HINT,
@@ -93,7 +94,7 @@ export function GeneralPage() {
       const rank = prefs.subtitleLangs.indexOf(code);
       return {
         label: rank >= 0 ? `${rank + 1}. ${name}` : name,
-        sublabel: rank >= 0 ? "Click to remove" : "Click to add",
+        sublabel: rank >= 0 ? "Click to remove" : prefs.subtitleLangs.length >= MAX_LANGUAGES ? `Up to ${MAX_LANGUAGES} languages; remove one first` : "Click to add",
         onClick: () => setPlaybackPrefs({ subtitleLangs: toggleLanguage(prefs.subtitleLangs, code) }),
       };
     }),

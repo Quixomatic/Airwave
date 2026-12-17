@@ -9,7 +9,7 @@
  * A client that declares nothing gets `burn`, which is exactly the pre-contract behavior.
  */
 
-import { languageBase, languageValue, pickTrackByLanguage, sameLanguage } from "./language";
+import { isCaptionLabel, languageBase, languageValue, pickTrackByLanguage, sameLanguage } from "./language";
 
 /** What a client can render itself, as sent in the comma-separated `subs` query parameter. Unknown tokens are
  *  ignored so newer clients keep working against this server. */
@@ -123,7 +123,8 @@ export type SubtitlePreference = {
   audioLangs: string[];
 };
 
-const MAX_LANGS = 8;
+/** The most languages a preference list holds (Settings stops adding at this many). */
+export const MAX_LANGS = 8;
 
 /** Up to 8 distinct languages from a comma-separated query value, in order. Values that name no language are dropped. */
 export function parseLanguageList(raw: string | null | undefined): string[] {
@@ -174,11 +175,12 @@ export function resolveSubtitlePreference<S extends PlexSubtitleStream>(
   const full = pref.mode === "on" || (pref.mode === "auto" && foreignAudio);
   const candidates = languageCandidates(streams, opts);
   const passes = full ? [false, true] : [true];
-  const label = pref.sdh ? "SDH" : "";
   for (const forced of passes) {
     const pool = candidates.filter((c) => c.forced === forced);
+    // SDH-ness is ranked outright (other title words must not outweigh it), then native delivery, then file order.
+    const sdhMatch = pool.filter((c) => isCaptionLabel(c.label) === pref.sdh);
     for (const lang of pref.langs) {
-      const hit = pickTrackByLanguage(pool, { lang, label, forced });
+      const hit = pickTrackByLanguage(sdhMatch, { lang, forced }) ?? pickTrackByLanguage(pool, { lang, forced });
       if (hit) return hit.stream;
     }
   }

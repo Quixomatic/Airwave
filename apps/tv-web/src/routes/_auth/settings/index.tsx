@@ -5,6 +5,7 @@ import { PageHeader, SectionLabel, SettingRow, Toggle, useSettingsPage } from ".
 import {
   deviceLanguage,
   LANGUAGES,
+  MAX_LANGUAGES,
   languageName,
   setPlaybackPrefs,
   SUBTITLE_MODE_HINT,
@@ -34,7 +35,7 @@ function General() {
       const rank = prefs.subtitleLangs.indexOf(code);
       return {
         label: rank >= 0 ? `${rank + 1}. ${name}` : name,
-        sublabel: rank >= 0 ? "Select to remove" : "Select to add",
+        sublabel: rank >= 0 ? "Select to remove" : prefs.subtitleLangs.length >= MAX_LANGUAGES ? `Up to ${MAX_LANGUAGES} languages; remove one first` : "Select to add",
         onClick: () => setPlaybackPrefs({ subtitleLangs: toggleLanguage(prefs.subtitleLangs, code) }),
       };
     }),

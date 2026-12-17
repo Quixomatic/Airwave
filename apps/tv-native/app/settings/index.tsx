@@ -7,6 +7,7 @@ import { PageHeader, Pill, SectionLabel, SettingRow, useSettingsPage } from "@/f
 import {
   deviceLanguage,
   LANGUAGES,
+  MAX_LANGUAGES,
   languageName,
   setPlaybackPrefs,
   SUBTITLE_MODE_HINT,
@@ -35,7 +36,7 @@ export default function General() {
       const rank = prefs.subtitleLangs.indexOf(code);
       return {
         label: rank >= 0 ? `${rank + 1}. ${name}` : name,
-        sublabel: rank >= 0 ? "Select to remove" : "Select to add",
+        sublabel: rank >= 0 ? "Select to remove" : prefs.subtitleLangs.length >= MAX_LANGUAGES ? `Up to ${MAX_LANGUAGES} languages; remove one first` : "Select to add",
         onPress: () => setPlaybackPrefs({ subtitleLangs: toggleLanguage(prefs.subtitleLangs, code) }),
       };
     }),

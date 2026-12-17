@@ -16,6 +16,9 @@ mock.module("./api", () => ({
   },
 }));
 
+let token = "token-a";
+mock.module("./auth-client", () => ({ getToken: () => token }));
+
 const store = new Map<string, string>();
 globalThis.localStorage = {
   getItem: (k: string) => store.get(k) ?? null,
@@ -59,8 +62,41 @@ describe("playback prefs sync", () => {
     expect(JSON.parse(store.get("airwave.playbackPrefs")!).dirty).toBe(false);
   });
 
-  test("toggling a language appends it, and toggling it again removes it", () => {
+  test("toggling a language appends it, and toggling it again removes it, up to eight", () => {
     expect(prefs.toggleLanguage(["en"], "fr")).toEqual(["en", "fr"]);
     expect(prefs.toggleLanguage(["en", "fr"], "en")).toEqual(["fr"]);
+    const eight = ["en", "es", "fr", "de", "it", "pt", "nl", "sv"];
+    expect(prefs.toggleLanguage(eight, "no")).toEqual(eight);
+    expect(prefs.toggleLanguage(eight, "sv")).toEqual(eight.slice(0, 7));
+  });
+
+  test("a server copy fetched before a local edit is not adopted over it", async () => {
+    server.prefs = { subtitleMode: "off", subtitleLangs: [], preferSdh: false, audioLangs: [] };
+    const sync = prefs.syncPlaybackPrefs();
+    prefs.setPlaybackPrefs({ subtitleMode: "on" });
+    await sync;
+    await flush();
+    expect(prefs.getPlaybackPrefs().subtitleMode).toBe("on");
+  });
+
+  test("edits are written in order, so the server ends with the latest", async () => {
+    prefs.setPlaybackPrefs({ subtitleMode: "on" });
+    prefs.setPlaybackPrefs({ subtitleMode: "forced-only" });
+    await prefs.syncPlaybackPrefs();
+    await flush();
+    expect(server.prefs).toMatchObject({ subtitleMode: "forced-only" });
+    expect(JSON.parse(store.get("airwave.playbackPrefs")!).dirty).toBe(false);
+  });
+
+  test("another account never sees or uploads this account's copy", async () => {
+    server.fail = true;
+    prefs.setPlaybackPrefs({ subtitleMode: "auto", subtitleLangs: ["ja"] });
+    token = "token-b";
+    expect(prefs.getPlaybackPrefs()).toEqual(prefs.DEFAULT_PLAYBACK_PREFS);
+    server.fail = false;
+    server.prefs = null;
+    await prefs.syncPlaybackPrefs();
+    expect(server.posts).toHaveLength(0);
+    token = "token-a";
   });
 });

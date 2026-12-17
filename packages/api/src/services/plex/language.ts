@@ -143,6 +143,9 @@ function labelWords(label: string | undefined): { captions: boolean; words: Set<
   return { captions, words };
 }
 
+/** Whether a track title marks it as SDH / closed captions for the deaf and hard of hearing. */
+export const isCaptionLabel = (label: string | undefined) => labelWords(label).captions;
+
 const isForcedLabel = (label: string | undefined) => /\bforced\b/i.test(label ?? "");
 
 /** How alike two track labels are, 0..2: the same SDH/CC-ness counts 1, the overlap of their other words up to 1. */

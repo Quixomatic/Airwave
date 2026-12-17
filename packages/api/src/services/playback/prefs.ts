@@ -2,7 +2,7 @@ import type { PrismaClient } from "@airwave/db";
 import { z } from "zod";
 
 import { badRequest } from "../errors";
-import { parseLanguageList } from "../plex/subtitles";
+import { MAX_LANGS, parseLanguageList } from "../plex/subtitles";
 
 /**
  * Per-user playback language preferences: whether subtitles come on by themselves, in which languages, and which
@@ -13,7 +13,7 @@ import { parseLanguageList } from "../plex/subtitles";
 
 const langList = z
   .array(z.string().max(35))
-  .max(32)
+  .max(MAX_LANGS)
   .default([])
   .transform((langs) => parseLanguageList(langs.join(",")));
 

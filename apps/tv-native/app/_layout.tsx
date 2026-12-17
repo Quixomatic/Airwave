@@ -15,7 +15,7 @@ import { loadDevice } from "@/lib/device";
 import { hydrateAudioMode } from "@/lib/audio-pref";
 import { hydrateGuidePrefs } from "@/lib/guide-prefs";
 import { hydrateRemotePrefs } from "@/lib/remote-prefs";
-import { hydratePlaybackPrefs, syncPlaybackPrefs } from "@/lib/playback-prefs";
+import { hydratePlaybackPrefs } from "@/lib/playback-prefs";
 import { hydrateSubtitleCarry } from "@/lib/subtitle-pref";
 import { hydrateSubtitleRender } from "@/lib/subtitle-render-pref";
 import { notifyInputActivity, useAndroidBack, useHardwareKeyInput, useTVInput } from "@/lib/input";
@@ -81,11 +81,7 @@ export default function RootLayout() {
       // Refresh which Plex connection this device can actually reach (local → remote → relay) so
       // off-network playback streams from the right URL. Non-blocking; the first media request uses
       // the hydrated last-known value until this resolves. Only when we have a session to probe with.
-      if (hasServerUrl() && getToken()) {
-        void probeConnection();
-        // The user's playback language preferences follow them between devices: sync this device's copy.
-        void syncPlaybackPrefs();
-      }
+      if (hasServerUrl() && getToken()) void probeConnection();
     });
   }, []);
 

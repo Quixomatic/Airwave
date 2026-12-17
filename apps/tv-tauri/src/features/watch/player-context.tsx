@@ -45,6 +45,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // preference, which the server applies while nothing is picked.
   const [subPick, setSubPick] = useState<{ channelId: string | null; id: string } | null>(null);
   const subtitleStreamId = subPick && subPick.channelId === channelId ? subPick.id : undefined;
+  // The match above keeps a stale pick out of the first render on a new channel; this drops it, so coming back to a
+  // channel (or closing and retuning it) is a new session too.
+  useEffect(() => setSubPick(null), [channelId]);
 
   const tvPlayer = useTvPlayer(channelId, { quality, audioStreamId, subtitleStreamId }, layout === "full");
 

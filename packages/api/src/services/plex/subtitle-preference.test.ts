@@ -75,6 +75,13 @@ describe("resolveSubtitlePreference", () => {
     expect(resolveSubtitlePreference([flagged, eng], pref({}), "eng", opts)?.id).toBe(10);
   });
 
+  test("SDH preference is not outweighed by other words in the title", () => {
+    const sdhSigns = { ...engSdh, id: 21, index: 1, codec: "pgs", displayTitle: "English SDH Signs (PGS)" };
+    expect(resolveSubtitlePreference([eng, sdhSigns], pref({ sdh: true }), "eng", opts)?.id).toBe(21);
+    const plainSigns = { ...eng, id: 22, index: 1, displayTitle: "English Signs (SRT)" };
+    expect(resolveSubtitlePreference([engSdh, plainSigns], pref({}), "eng", opts)?.id).toBe(22);
+  });
+
   test("forced-only shows only a forced track", () => {
     expect(resolveSubtitlePreference([eng, engForced], pref({ mode: "forced-only" }), "eng", opts)?.id).toBe(12);
     expect(resolveSubtitlePreference([eng, engSdh], pref({ mode: "forced-only" }), "eng", opts)).toBeUndefined();
@@ -112,14 +119,14 @@ describe("getPlaybackInfo applies the preference while nothing is picked", () =>
   const caps = { videoCodecs: ["h264"], audioCodecs: ["aac"], directContainers: ["mkv"] };
   const video = { id: 1, streamType: 1, index: 0, codec: "h264" };
 
-  function fakePlex(audio: object[], subs: object[]) {
+  function fakePlex(audio: object[], subs: object[], audioCodec = "aac") {
     const calls: string[] = [];
     globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       calls.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`);
       if (url.pathname.startsWith("/library/metadata/")) {
         const part = { id: 88, key: "/library/parts/88/file.mkv", Stream: [video, ...audio, ...subs] };
-        const media = { container: "mkv", videoCodec: "h264", audioCodec: "aac", Part: [part] };
+        const media = { container: "mkv", videoCodec: "h264", audioCodec, Part: [part] };
         return new Response(JSON.stringify({ MediaContainer: { Metadata: [{ Media: [media] }] } }));
       }
       return new Response("{}");
@@ -157,6 +164,15 @@ describe("getPlaybackInfo applies the preference while nothing is picked", () =>
       audioStreamId: "4",
     });
     expect(english?.subtitle).toBeUndefined();
+  });
+
+  test("auto judges the decodable companion audio that a direct play switches to", async () => {
+    const dts = { id: 5, streamType: 2, index: 1, codec: "dts", languageCode: "eng", selected: true };
+    const jpnAac = { id: 6, streamType: 2, index: 2, codec: "aac", languageCode: "jpn" };
+    fakePlex([dts, jpnAac], [eng], "dts");
+    const info = await getPlaybackInfo("http://plex", "tok", "cid", "2", 0, { caps, subtitleCaps: MPV, subtitlePref: pref({ mode: "auto" }) });
+    expect(info?.directAudio?.streamId).toBe("6");
+    expect(info?.subtitle?.streamId).toBe("10");
   });
 
   test("a pick, Off, or a carry-over overrides the preference", async () => {

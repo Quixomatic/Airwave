@@ -6,6 +6,7 @@ import { AuroraGrid } from "@/features/guide/aurora-grid";
 import { usePlayer } from "@/features/watch/player-context";
 import { useFavorites, useGuide, useSetFavorite } from "@/hooks/queries";
 import { capsDoneForCurrentServer } from "@/lib/device";
+import { syncPlaybackPrefs } from "@/lib/playback-prefs";
 import { StatusBarBand } from "@/lib/ipad-status-bar";
 import { C } from "@/lib/theme";
 
@@ -28,6 +29,12 @@ export default function GuideRoute() {
   useEffect(() => {
     if (!capsDoneForCurrentServer()) router.replace("/diagnostic");
   }, [router]);
+
+  // The user's playback language preferences follow them between devices: sync this device's copy whenever the guide
+  // opens, which is right after launch with a session and right after every sign-in.
+  useEffect(() => {
+    void syncPlaybackPrefs();
+  }, []);
 
   // Only a genuine first-load (no data AND no error yet) shows the spinner.
   if (isLoading && !data && !error) {
