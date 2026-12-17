@@ -10,6 +10,7 @@ Opens the 0.17 line. This version carries no code changes of its own: it rolls u
 - See the 0.16.19 to 0.16.38 entries below for the full detail.
 - Server and clients stay compatible in both directions: older clients keep the previous behavior on a 0.17.0 server, and new clients fall back cleanly on older servers.
 - Includes the `user_preference` table migration from 0.16.35, applied automatically on server start.
+- Roku: the channel now declares `rsg_version=1.3` (Roku's current SceneGraph requirement), so the minimum Roku OS for the store build is 15.1.
 
 ## [0.16.38] - 2026-12-17
 
