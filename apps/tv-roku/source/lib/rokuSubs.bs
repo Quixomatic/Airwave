@@ -104,7 +104,9 @@ namespace RokuSubs
         end if
         byOrder = invalid
         if d.sid <> invalid and d.sid >= 1 and d.sid <= listed.count() then byOrder = listed[d.sid - 1]
-        for each c in [byNumber, byOrder]
+        candidates = [byNumber, byOrder]
+        if RokuSubs.numberedByPosition(listed) then candidates = [byOrder, byNumber]
+        for each c in candidates
             if c <> invalid and RokuSubs.langsAgree(c.lang, d.lang) then return c.name
         end for
         wantLang = RokuSubs.langBase(d.lang)
@@ -145,7 +147,9 @@ namespace RokuSubs
         end if
         byOrder = invalid
         if a.aid <> invalid and a.aid >= 1 and a.aid <= listed.count() then byOrder = listed[a.aid - 1]
-        for each c in [byNumber, byOrder]
+        candidates = [byNumber, byOrder]
+        if RokuSubs.numberedByPosition(listed) then candidates = [byOrder, byNumber]
+        for each c in candidates
             if c <> invalid and RokuSubs.langsAgree(c.lang, a.lang) then return c.name
         end for
         wantLang = RokuSubs.langBase(a.lang)
@@ -155,6 +159,17 @@ namespace RokuSubs
             end for
         end if
         return ""
+    end function
+
+    ' Whether the listed tracks are numbered 1..n by position rather than by container track number. On the device an
+    ' MKV's tracks carry their track numbers (Plex index + 1, which never starts at 1 when the video comes first); a
+    ' list numbered exactly 1..n is positional, and then the position wins over a coincidental number.
+    function numberedByPosition(listed as object) as boolean
+        if listed.count() = 0 then return false
+        for i = 0 to listed.count() - 1
+            if listed[i].num <> i + 1 then return false
+        end for
+        return true
     end function
 
     ' "2" or "mkv/2" → 2.

@@ -65,13 +65,17 @@ namespace PrefsStore
     end sub
 
     ' Adopt the server's copy fetched at `atRev` for `who`, unless an edit happened meanwhile or one is unpushed.
-    sub adopt(remote as dynamic, who as string, atRev as integer)
-        if type(remote) <> "roAssociativeArray" then return
+    ' Returns whether the copy changed.
+    function adopt(remote as dynamic, who as string, atRev as integer) as boolean
+        if type(remote) <> "roAssociativeArray" then return false
         st = PrefsStore.load()
-        if st.owner <> who or st.rev <> atRev or st.dirty then return
-        st.prefs = SubPrefs.normalize(remote)
+        if st.owner <> who or st.rev <> atRev or st.dirty then return false
+        adopted = SubPrefs.normalize(remote)
+        if FormatJson(adopted) = FormatJson(st.prefs) then return false
+        st.prefs = adopted
         PrefsStore.save(st)
-    end sub
+        return true
+    end function
 
     ' "Keep my subtitle choice between programs" (default on).
     function keepChoice() as boolean

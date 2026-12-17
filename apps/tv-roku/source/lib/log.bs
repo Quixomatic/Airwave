@@ -2,12 +2,35 @@
 ' Later: swap for rLog (georgejecook/rLog) if we want structured logging.
 namespace Log
     sub info(msg as string)
-        print "[Airwave] " + msg
+        print "[Airwave] " + Log.redact(msg)
     end sub
 
     sub warn(msg as string)
-        print "[Airwave][warn] " + msg
+        print "[Airwave][warn] " + Log.redact(msg)
     end sub
+
+    ' Mask every X-Plex-Token value (playback and sidecar URLs carry one) so the console never shows a credential.
+    function redact(msg as string) as string
+        marker = "x-plex-token="
+        out = ""
+        rest = msg
+        at = Instr(1, LCase(rest), marker)
+        while at > 0
+            out = out + Left(rest, at - 1 + Len(marker)) + "***"
+            rest = Mid(rest, at + Len(marker))
+            cut = 0
+            for i = 1 to Len(rest)
+                ch = Mid(rest, i, 1)
+                if ch = "&" or ch = " " or ch = Chr(34) or ch = "]" or ch = ","
+                    cut = i
+                    exit for
+                end if
+            end for
+            if cut = 0 then rest = "" else rest = Mid(rest, cut)
+            at = Instr(1, LCase(rest), marker)
+        end while
+        return out + rest
+    end function
 
     ' Truncate a body/string for logging so a 404 HTML page or a huge JSON blob
     ' doesn't flood the console — keeps the first `n` chars.

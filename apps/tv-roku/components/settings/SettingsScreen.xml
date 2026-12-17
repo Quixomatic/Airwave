@@ -14,6 +14,8 @@
         <field id="exitTo" type="string" alwaysNotify="true" />
         <!-- Server page "recheck" → MainScene re-runs the connection probe. -->
         <field id="reprobe" type="boolean" alwaysNotify="true" />
+        <!-- MainScene bumps this when the synced preferences changed under an open page → redraw it. -->
+        <field id="prefsChanged" type="integer" value="0" alwaysNotify="true" onChange="onPrefsChanged" />
     </interface>
     <children>
         <Rectangle id="bg" color="0x060A14FF" width="1920" height="1080" />

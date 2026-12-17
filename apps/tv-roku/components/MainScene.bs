@@ -30,6 +30,7 @@ sub init()
     ' The playback-preferences sync (subtitle defaults/languages), shared by Settings (pushes edits) and route()
     ' (syncs at launch and after each sign-in).
     m.global.addFields({ prefsSync: CreateObject("roSGNode", "PrefsSync") })
+    m.global.prefsSync.observeField("adopted", "onPrefsAdopted")
     m.prefsSyncedFor = ""
     m.pendingDeepLink = ""
     m.top.observeField("deepLink", "onDeepLink")
@@ -223,6 +224,11 @@ sub route()
     else
         showGuide()
     end if
+end sub
+
+' The synced preferences changed: an open Settings page redraws with them.
+sub onPrefsAdopted()
+    if m.screen <> invalid and m.screen.subtype() = "SettingsScreen" then m.screen.prefsChanged = m.screen.prefsChanged + 1
 end sub
 
 sub showGuide()

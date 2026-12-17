@@ -22,7 +22,7 @@ end sub
 
 sub onRemotePrefs(body as dynamic, ctx as object)
     if type(body) <> "roAssociativeArray" then return
-    PrefsStore.adopt(body.prefs, ctx.owner, ctx.rev)
+    if PrefsStore.adopt(body.prefs, ctx.owner, ctx.rev) then m.top.adopted = m.top.adopted + 1
 end sub
 
 sub onPush()

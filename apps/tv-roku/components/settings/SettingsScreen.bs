@@ -63,6 +63,17 @@ sub onCategory()
     enterContent()
 end sub
 
+' The server's preferences replaced this device's while a page shows them: redraw it in place, same row.
+sub onPrefsChanged()
+    if m.page <> "general" and m.page <> "subLangs" and m.page <> "audioLangs" then return
+    sel = m.contentSel
+    buildPage(m.page)
+    m.contentSel = sel
+    if m.contentSel >= m.rows.count() then m.contentSel = m.rows.count() - 1
+    if m.contentSel < 0 then m.contentSel = 0
+    applyContentFocus(m.zone <> "content")
+end sub
+
 sub onSidebarActivated()
     k = m.sidebar.activated
     if k = "" then return

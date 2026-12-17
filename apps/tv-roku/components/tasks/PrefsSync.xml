@@ -10,5 +10,7 @@
     <interface>
         <field id="sync" type="integer" value="0" alwaysNotify="true" onChange="onSync" />
         <field id="push" type="integer" value="0" alwaysNotify="true" onChange="onPush" />
+        <!-- Bumped when the server's copy replaced this device's (an open Settings page redraws). -->
+        <field id="adopted" type="integer" value="0" alwaysNotify="true" />
     </interface>
 </component>

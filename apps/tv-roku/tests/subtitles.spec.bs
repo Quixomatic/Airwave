@@ -62,6 +62,13 @@ sub rokuSubsTests(t as object)
     eq(t, "audio not listed yet", RokuSubs.audioTrackFor([], jpnA), "")
     eq(t, "no audio choice", RokuSubs.audioTrackFor(atr, invalid), "")
     eq(t, "track number of mkv/4", RokuSubs.trackNumber("mkv/4"), 4)
+    ' Two English tracks (main at index 1, commentary at index 2).
+    mainA = { streamId: "2", lang: "eng", aid: 1, ffIndex: 1 }
+    eq(t, "same language, MKV numbering → main", RokuSubs.audioTrackFor([{ "Track": "2", "Language": "eng" }, { "Track": "3", "Language": "eng" }], mainA), "2")
+    eq(t, "same language, positional numbering → main", RokuSubs.audioTrackFor([{ "Track": "1", "Language": "eng" }, { "Track": "2", "Language": "eng" }], mainA), "1")
+    eq(t, "positional detection", RokuSubs.numberedByPosition([{ num: 1 }, { num: 2 }]), true)
+    eq(t, "container numbering detection", RokuSubs.numberedByPosition([{ num: 2 }, { num: 3 }]), false)
+    eq(t, "positional subtitles → sid wins", RokuSubs.trackFor([{ "TrackName": "mkv/1", "Language": "eng" }, { "TrackName": "mkv/2", "Language": "eng" }], { delivery: "embedded", lang: "eng", sid: 1, ffIndex: 1 }), "mkv/1")
 
     cs = RokuSubs.captionStyle("medium", "outline")
     eq(t, "outline: no box", cs["Background/Opacity"], "Off")
@@ -77,6 +84,9 @@ sub rokuSubsTests(t as object)
     eq(t, "small", RokuSubs.captionStyle("small", "none")["Text/Size"], "Small")
     eq(t, "size cycle wraps", RokuSubs.nextSize("xlarge"), "small")
     eq(t, "background cycle", RokuSubs.nextBackground("outline"), "box")
+    eq(t, "redact a token mid-url", Log.redact("http://plex/a.srt?encoding=utf-8&X-Plex-Token=abc123&x=1"), "http://plex/a.srt?encoding=utf-8&X-Plex-Token=***&x=1")
+    eq(t, "redact a token at the end and twice", Log.redact("u?X-Plex-Token=abc [eng|] v?x-plex-token=def"), "u?X-Plex-Token=*** [eng|] v?x-plex-token=***")
+    eq(t, "nothing to redact", Log.redact("mkv/3[eng|SDH]"), "mkv/3[eng|SDH]")
     eq(t, "describe lists tracks", RokuSubs.describe([{ "TrackName": "mkv/3", "Language": "eng" }]), "mkv/3[eng|]")
 end sub
 
