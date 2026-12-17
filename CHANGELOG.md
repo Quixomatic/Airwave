@@ -2,6 +2,17 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.32] - 2026-12-17
+
+Burning in a subtitle no longer leaves Plex's subtitle (or audio) choice changed on the server for everyone else.
+
+### Fixed
+- **Plex's stream selection is now temporary.** To burn a subtitle in (or switch audio), Airwave has to set the part's selection on Plex, which is shared state on the admin's Plex account: it used to stick, changing what your own Plex apps and every other viewer of that item got. Airwave now sets it only until Plex's transcode decision returns, then puts the previous selection back. If someone changed the selection in a Plex app in the meantime, their newer choice is kept. Only the part being played is touched (`allParts=0`).
+- **Turning subtitles off no longer clears the selection on Plex.** `subtitles=none` already ignores whatever the part has selected, so "Off" sends nothing.
+
+### How it works
+- New `packages/api/src/services/plex/stream-selection.ts`: read the part's current selection, set only what differs, run the decision, restore what is still ours. Resolves of the same part are serialized by an in-process lock. While a selection is held, the decision has a 20-second deadline; a viewer waiting more than 15 seconds on the same part gets a "still busy" error instead of overlapping. A failed restore is logged and never fails playback. Resolves that don't select a track (native subtitles, direct play) are unchanged.
+
 ## [0.16.31] - 2026-12-17
 
 Your subtitle choice now follows you from program to program on a channel, matched by language instead of by a stream id that only exists on the previous item (the minor point raised in #68).
