@@ -2,9 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import Hls from "hls.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { api, type GuideMeta, type MediaInfo, type TimelineSlot } from "../../lib/api";
+import { api, type GuideMeta, type MediaInfo, type SubtitleDelivery, type TimelineSlot } from "../../lib/api";
 import { clientCaps, deviceId } from "../../lib/device";
-import { getSubtitleCarry } from "../../lib/subtitle-pref";
+import { getSubtitleCarry, getSubtitleRender, WEB_SUBTITLE_CAPS } from "../../lib/subtitle-pref";
 
 /**
  * The TV channel-player state machine — a NET-NEW, REST + native-first sibling of the
@@ -54,6 +54,8 @@ export type Delivery = {
   connection: "local" | "remote" | "relay" | null;
   /** The subtitle the server showed (null: none, or an older server that doesn't say). */
   subtitleStreamId?: string | null;
+  /** The selected subtitle: a WebVTT <track> on the <video> ("native") or burned into a Plex transcode ("burn"). */
+  subtitle?: { codec: string; how: "native" | "burn" } | null;
 };
 
 export type PlayerStatus = {
@@ -280,15 +282,55 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
 
   const now = useCallback(() => (Date.now() + clockOffsetRef.current) / 1000, []);
 
+  // The sidecar subtitle <track> on the <video> for the loaded program, and its blob URL to revoke.
+  const subtitleTrackRef = useRef<{ el: HTMLTrackElement; blobUrl: string } | null>(null);
+
+  const clearSubtitleTrack = useCallback(() => {
+    const t = subtitleTrackRef.current;
+    subtitleTrackRef.current = null;
+    if (!t) return;
+    t.el.remove();
+    URL.revokeObjectURL(t.blobUrl);
+  }, []);
+
   const stopMedia = useCallback(() => {
     hlsRef.current?.destroy();
     hlsRef.current = null;
+    clearSubtitleTrack();
     const v = videoRef.current;
     if (v) {
       v.removeAttribute("src");
       v.load();
     }
-  }, []);
+  }, [clearSubtitleTrack]);
+
+  // Show a server-served WebVTT sidecar on the direct-played <video>. The text is fetched (the route is CORS-open
+  // and the handle is its credential) and attached as a same-origin blob: a cross-origin <track> would need
+  // `crossorigin` on the <video>, which would also make the raw Plex file load as CORS, and Plex sends no CORS.
+  const attachSubtitle = useCallback(
+    async (video: HTMLVideoElement, sub: Extract<SubtitleDelivery, { delivery: "sidecar" }>, stillCurrent: () => boolean) => {
+      let vtt: string;
+      try {
+        vtt = await api.subtitleText(sub.url);
+      } catch (err) {
+        console.warn("[subtitles] sidecar unavailable:", err instanceof Error ? err.message : err);
+        return;
+      }
+      if (!stillCurrent()) return;
+      clearSubtitleTrack();
+      const blobUrl = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+      const el = document.createElement("track");
+      el.kind = "subtitles";
+      el.label = sub.label;
+      if (sub.lang && sub.lang !== "und") el.srclang = sub.lang;
+      el.src = blobUrl;
+      el.default = true;
+      video.appendChild(el);
+      el.track.mode = "showing";
+      subtitleTrackRef.current = { el, blobUrl };
+    },
+    [clearSubtitleTrack],
+  );
 
   const stopSession = useCallback(
     (session?: string | null) => {
@@ -397,6 +439,7 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
                   subtitleForced: subCarryRef.current.forced,
                 }
               : {}),
+            subs: getSubtitleRender() === "burn" ? undefined : WEB_SUBTITLE_CAPS,
           });
         } catch (err) {
           if (gen !== genRef.current) return;
@@ -433,6 +476,7 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
             directAudioLabel: info.directAudio?.label ?? null,
             connection: info.connection ?? null,
             subtitleStreamId: info.subtitle?.streamId ?? null,
+            subtitle: info.subtitle ? { codec: info.subtitle.codec, how: info.subtitle.delivery === "burn" ? "burn" : "native" } : null,
           },
           session: info.session,
           paramsKey: paramsKeyRef.current,
@@ -539,6 +583,11 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
         } else {
           // direct (raw file) — seek to the offset; also native HLS (Safari) with offset baked.
           video.src = info.url;
+          // A sidecar subtitle rides along with a direct play only (a transcode burns it in on the server).
+          const sub = info.subtitle;
+          if (info.mode === "direct" && sub?.delivery === "sidecar") {
+            void attachSubtitle(video, sub, () => gen === genRef.current && currentRef.current === loadedCur);
+          }
           video.addEventListener(
             "loadedmetadata",
             () => {
@@ -581,7 +630,7 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
         transitioningRef.current = false;
       }
     },
-    [channelId, now, stopMedia, stopSession, tryPlay, recordLog],
+    [channelId, now, stopMedia, stopSession, tryPlay, recordLog, attachSubtitle],
   );
 
   const currentEffective = useCallback((): number => {

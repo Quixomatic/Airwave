@@ -75,6 +75,29 @@ describe("localSubtitleDelivery", () => {
     expect(localSubtitleDelivery(sidecar, streams, ["embedded-text", "sidecar-vtt"], partUrl)).toBeNull();
   });
 
+  test("a sidecar-vtt client gets WebVTT from the server for an SRT or WebVTT sidecar", () => {
+    const vttUrl = (path: string, format: string) => `/api/v1/subtitles/h.vtt#${path}|${format}`;
+    expect(localSubtitleDelivery(sidecar, streams, ["sidecar-vtt"], partUrl, vttUrl)).toEqual({
+      delivery: "sidecar",
+      streamId: "20",
+      codec: "srt",
+      format: "vtt",
+      url: "/api/v1/subtitles/h.vtt#/library/streams/20.srt|srt",
+      sid: 4,
+    });
+    const vtt: PlexSubtitleStream = { id: 22, streamType: 3, codec: "vtt", key: "/library/streams/22" };
+    expect(localSubtitleDelivery(vtt, [...streams, vtt], MPV, partUrl, vttUrl)).toMatchObject({
+      format: "vtt",
+      url: "/api/v1/subtitles/h.vtt#/library/streams/22.vtt|vtt",
+    });
+    // A client that loads the native SRT keeps Plex's own URL; ASS has no WebVTT conversion.
+    expect(localSubtitleDelivery(sidecar, streams, MPV, partUrl, vttUrl)).toMatchObject({ format: "srt" });
+    const assSidecar: PlexSubtitleStream = { id: 23, streamType: 3, codec: "ass", key: "/library/streams/23" };
+    expect(localSubtitleDelivery(assSidecar, [...streams, assSidecar], ["sidecar-vtt"], partUrl, vttUrl)).toBeNull();
+    // Embedded tracks can't be read out of a direct-played file by a browser.
+    expect(localSubtitleDelivery(srt, streams, ["sidecar-vtt"], partUrl, vttUrl)).toBeNull();
+  });
+
   test("in-video captions and unknown codecs are burned in", () => {
     expect(localSubtitleDelivery(cc, streams, MPV, partUrl)).toBeNull();
     const odd: PlexSubtitleStream = { id: 14, streamType: 3, index: 5, codec: "teletext" };
@@ -148,6 +171,31 @@ describe("getPlaybackInfo subtitle delivery", () => {
       delivery: "sidecar",
       url: "https://remote.example:32400/library/streams/20.srt?encoding=utf-8&X-Plex-Token=tok",
     });
+  });
+
+  test("a sidecar-vtt sidecar rides along with a direct play, from the server", async () => {
+    const calls = fakePlex();
+    const info = await getPlaybackInfo("http://plex", "tok", "cid", "1", 0, {
+      caps,
+      subtitleStreamId: "20",
+      subtitleCaps: ["sidecar-vtt"],
+      subtitleVttUrl: (path) => `/api/v1/subtitles/x.vtt?src=${path}`,
+    });
+    expect(info?.mode).toBe("direct");
+    expect(info?.subtitle).toMatchObject({ delivery: "sidecar", format: "vtt", url: "/api/v1/subtitles/x.vtt?src=/library/streams/20.srt" });
+    expect(calls.some((c) => c.startsWith("PUT"))).toBe(false);
+  });
+
+  test("a sidecar-vtt client still burns an embedded subtitle", async () => {
+    fakePlex();
+    const info = await getPlaybackInfo("http://plex", "tok", "cid", "1", 0, {
+      caps,
+      subtitleStreamId: "10",
+      subtitleCaps: ["sidecar-vtt"],
+      subtitleVttUrl: () => "/unused",
+    });
+    expect(info?.mode).toBe("hls");
+    expect(info?.subtitle?.delivery).toBe("burn");
   });
 
   test("without declared capabilities the subtitle is burned in, as before", async () => {

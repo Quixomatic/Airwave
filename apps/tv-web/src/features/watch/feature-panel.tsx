@@ -608,6 +608,7 @@ function DeliveryReadout({ delivery, accent }: { delivery: Delivery; accent: str
         {delivery.container && chip(delivery.container)}
         {delivery.videoCodec && chip(delivery.videoCodec, delivery.videoDecision)}
         {delivery.audioCodec && chip(delivery.audioCodec, delivery.directAudioLabel ?? delivery.audioDecision)}
+        {delivery.subtitle && chip(`${delivery.subtitle.codec} subs`, delivery.subtitle.how === "native" ? "native" : "burned in")}
         {delivery.connection && (
           <span
             style={{

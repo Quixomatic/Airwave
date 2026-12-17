@@ -27,7 +27,7 @@ import { logger } from "hono/logger";
 
 import { mcpToolsApi } from "./mcp-tools";
 import { publicApi } from "./public";
-import { hlsPlaylistApi, restApi } from "./rest";
+import { hlsPlaylistApi, restApi, subtitleVttApi } from "./rest";
 import { tvAuthApi } from "./tv-auth";
 import { startWorkflowEngine } from "./workflow-engine";
 
@@ -37,9 +37,9 @@ const app = new Hono();
 // (an EventSource can't set headers) would otherwise be logged in plaintext (GHSA-fjx9-jwmr-2r58). Mask
 // secret-bearing query values before anything reaches stdout — also covers token/code/state/ticket/X-Plex-Token.
 const SECRET_QS = /([?&](?:api_key|apikey|token|x-plex-token|code|state|ticket)=)[^&\s]*/gi;
-// The trimmed-playlist handle (#68) is a path segment that authorizes its playlists on its own — mask it too.
-const HLS_HANDLE = /(\/api\/v1\/hls\/)[^/\s?]+/g;
-const redactSecrets = (s: string) => s.replace(SECRET_QS, "$1<redacted>").replace(HLS_HANDLE, "$1<redacted>");
+// The trimmed-playlist (#68) and WebVTT subtitle handles are path segments that authorize on their own — mask them too.
+const PATH_HANDLE = /(\/api\/v1\/(?:hls|subtitles)\/)[^/\s?]+/g;
+const redactSecrets = (s: string) => s.replace(SECRET_QS, "$1<redacted>").replace(PATH_HANDLE, "$1<redacted>");
 app.use(logger((message, ...rest) => console.log(redactSecrets(message), ...rest)));
 const corsMethods = ["GET", "POST", "OPTIONS"];
 const corsHeaders = ["Content-Type", "Authorization"];
@@ -352,6 +352,8 @@ app.route("/api/v1/tools", mcpToolsApi);
 // Trimmed HLS playlists for mpv clients (#68) — mounted BEFORE /api/v1 too: the player can't send our bearer, so
 // the unguessable handle /media issued is the credential (see rest.ts hlsPlaylistApi).
 app.route("/api/v1/hls", hlsPlaylistApi);
+// WebVTT sidecar subtitles for browser players — same reason: a <track> can't send our bearer.
+app.route("/api/v1/subtitles", subtitleVttApi);
 
 app.route("/api/v1", restApi);
 

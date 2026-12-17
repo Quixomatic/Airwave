@@ -917,6 +917,9 @@ export type PlaybackOptions = {
   subtitleForced?: boolean;
   /** What the client renders itself (the `subs` query). Empty → every subtitle is burned in. */
   subtitleCaps?: readonly SubtitleCapability[];
+  /** Serves a Plex sidecar (a path on this server's base) to the client as WebVTT and returns the client's URL for
+   *  it: what a `sidecar-vtt` client loads. Absent → no `sidecar-vtt` delivery. See playback/subtitle-proxy.ts. */
+  subtitleVttUrl?: (sidecarPath: string, format: "srt" | "vtt") => string;
   /** The real client's decode capabilities (a TV) — drives direct-play/direct-stream
    * vs transcode + the Plex profile. Absent → the built-in browser assumption. */
   caps?: ClientCaps;
@@ -1088,7 +1091,7 @@ export async function getPlaybackInfo(
 
   // A subtitle the client renders itself (a track of the raw file, or a sidecar it loads) rides along with a
   // direct play: no transcode and no Plex stream-selection PUT. Anything else is burned in below.
-  const localSub = subStream ? localSubtitleDelivery(subStream, streams, opts.subtitleCaps ?? [], partUrl) : null;
+  const localSub = subStream ? localSubtitleDelivery(subStream, streams, opts.subtitleCaps ?? [], partUrl, opts.subtitleVttUrl) : null;
   const subtitleInfo = (d: SubtitleDelivery): PlaybackInfo["subtitle"] =>
     subStream
       ? { ...d, lang: subtitleLanguage(subStream), label: streamLabel(subStream), forced: subStream.forced === true || subStream.forced === 1 }

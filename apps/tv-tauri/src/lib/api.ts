@@ -360,7 +360,14 @@ export const api = {
     // which comes back server-relative. An older server ignores the flag and returns Plex's URL as before.
     p.set("trimHls", "1");
     const info = await request<MediaInfo>(`/api/v1/channels/${channelId}/media?${p.toString()}`);
-    return info.url.startsWith("/") ? { ...info, url: `${getStoredServerUrl()}${info.url}` } : info;
+    // A WebVTT sidecar (`sidecar-vtt`) is served by the Airwave server too, also server-relative.
+    const onServer = (url: string) => (url.startsWith("/") ? `${getStoredServerUrl()}${url}` : url);
+    const sub = info.subtitle;
+    return {
+      ...info,
+      url: onServer(info.url),
+      ...(sub?.delivery === "sidecar" ? { subtitle: { ...sub, url: onServer(sub.url) } } : {}),
+    };
   },
 
   qualities: () => request<{ qualities: { id: string; label: string }[] }>("/api/v1/qualities"),

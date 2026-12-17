@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import Hls from "hls.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { serverBase } from "@/lib/img";
 import { trpc, trpcClient } from "@/utils/trpc";
 
 /**
@@ -147,15 +148,56 @@ export function useChannelPlayer(channelId: string, options: PlayerOptions = {})
 
   const now = useCallback(() => (Date.now() + clockOffsetRef.current) / 1000, []);
 
+  // The sidecar subtitle <track> on the <video> for the loaded program, and its blob URL to revoke.
+  const subtitleTrackRef = useRef<{ el: HTMLTrackElement; blobUrl: string } | null>(null);
+
+  const clearSubtitleTrack = useCallback(() => {
+    const t = subtitleTrackRef.current;
+    subtitleTrackRef.current = null;
+    if (!t) return;
+    t.el.remove();
+    URL.revokeObjectURL(t.blobUrl);
+  }, []);
+
   const stopMedia = useCallback(() => {
     hlsRef.current?.destroy();
     hlsRef.current = null;
+    clearSubtitleTrack();
     const video = videoRef.current;
     if (video) {
       video.removeAttribute("src");
       video.load();
     }
-  }, []);
+  }, [clearSubtitleTrack]);
+
+  // Show a server-served WebVTT sidecar on the direct-played <video>, attached as a same-origin blob (a cross-origin
+  // <track> needs `crossorigin` on the <video>, which would make the raw Plex file load as CORS; Plex sends none).
+  const attachSubtitle = useCallback(
+    async (video: HTMLVideoElement, sub: { url: string; lang: string; label: string }, stillCurrent: () => boolean) => {
+      let vtt: string;
+      try {
+        const res = await fetch(sub.url.startsWith("/") ? `${serverBase()}${sub.url}` : sub.url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        vtt = await res.text();
+      } catch (err) {
+        console.warn("[player] sidecar subtitle unavailable", err);
+        return;
+      }
+      if (!stillCurrent()) return;
+      clearSubtitleTrack();
+      const blobUrl = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
+      const el = document.createElement("track");
+      el.kind = "subtitles";
+      el.label = sub.label;
+      if (sub.lang && sub.lang !== "und") el.srclang = sub.lang;
+      el.src = blobUrl;
+      el.default = true;
+      video.appendChild(el);
+      el.track.mode = "showing";
+      subtitleTrackRef.current = { el, blobUrl };
+    },
+    [clearSubtitleTrack],
+  );
 
   const stopSession = useCallback(
     (session?: string | null) => {
@@ -247,6 +289,8 @@ export function useChannelPlayer(channelId: string, options: PlayerOptions = {})
           quality: optionsRef.current.quality,
           audioStreamId: optionsRef.current.audioStreamId,
           subtitleStreamId: optionsRef.current.subtitleStreamId,
+          // A browser <video> shows WebVTT; the server converts Plex's SRT sidecars. Everything else is burned in.
+          subs: ["sidecar-vtt"],
         });
       } catch (err) {
         if (gen !== genRef.current) return;
@@ -348,6 +392,11 @@ export function useChannelPlayer(channelId: string, options: PlayerOptions = {})
         video.addEventListener("loadedmetadata", () => tryPlay(video), { once: true });
       } else {
         video.src = info.url;
+        // A sidecar subtitle rides along with a direct play only (a transcode burns it in on the server).
+        const sub = info.subtitle;
+        if (info.mode === "direct" && sub?.delivery === "sidecar") {
+          void attachSubtitle(video, sub, () => gen === genRef.current && currentRef.current === loadedCur);
+        }
         video.addEventListener(
           "loadedmetadata",
           () => {
@@ -361,7 +410,7 @@ export function useChannelPlayer(channelId: string, options: PlayerOptions = {})
         transitioningRef.current = false;
       }
     },
-    [channelId, now, stopMedia, stopSession, tryPlay],
+    [channelId, now, stopMedia, stopSession, tryPlay, attachSubtitle],
   );
 
   /** Where we actually are on the timeline right now (seconds). */

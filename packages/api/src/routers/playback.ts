@@ -15,6 +15,7 @@ import {
   heartbeatSession,
   listActiveSessions,
 } from "../services/playback/sessions";
+import { parseSubtitleCapabilities } from "../services/plex/subtitles";
 
 /**
  * Playback brokering + in-house session tracking for the (admin-side) preview
@@ -49,6 +50,8 @@ export const playbackRouter = router({
         quality: z.string().optional(),
         audioStreamId: z.string().optional(),
         subtitleStreamId: z.string().optional(),
+        /** What the player renders itself (the REST `subs` list). See plex/subtitles.ts. */
+        subs: z.array(z.string().max(32)).max(16).optional(),
       }),
     )
     .query(({ ctx, input }) =>
@@ -56,6 +59,7 @@ export const playbackRouter = router({
         quality: input.quality,
         audioStreamId: input.audioStreamId,
         subtitleStreamId: input.subtitleStreamId,
+        subtitleCaps: parseSubtitleCapabilities(input.subs?.join(",")),
       }).catch(toTRPC),
     ),
 
