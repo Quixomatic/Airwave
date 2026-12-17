@@ -1229,7 +1229,7 @@ export async function getPlaybackInfo(
   try {
     const res2 = await fetch(`${baseUrl}/video/:/transcode/universal/decision?${qs}`, {
       headers: { ...pmsHeaders(token), Accept: "application/json" },
-      signal: opts.signal,
+      signal: selection?.signal ?? opts.signal,
     });
     if (!res2.ok) {
       console.warn(`[plex] transcode decision ${res2.status} for ratingKey ${ratingKey}`);

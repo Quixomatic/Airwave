@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { getPlaybackInfo } from "./client";
+import { selectionLimits } from "./stream-selection";
 
 const realFetch = globalThis.fetch;
+const defaultLimits = { ...selectionLimits };
 afterEach(() => {
   globalThis.fetch = realFetch;
+  Object.assign(selectionLimits, defaultLimits);
 });
 
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
@@ -28,6 +31,7 @@ function fakePlex(o: FakeOpts = {}) {
   const state = { audio: o.audio ?? "5", sub: o.sub ?? "0" };
   const calls: string[] = [];
   const decided: Array<{ session: string; audio: string; sub: string }> = [];
+  const decisionSignals: Array<AbortSignal | null | undefined> = [];
   let metadataReads = 0;
   let puts = 0;
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
@@ -80,13 +84,21 @@ function fakePlex(o: FakeOpts = {}) {
     if (url.pathname.endsWith("/decision")) {
       const snap = { session: q.get("session") ?? "", audio: state.audio, sub: state.sub };
       o.duringDecision?.(state);
-      await tick(o.decisionMs ?? 0);
+      decisionSignals.push(init?.signal);
+      const signal = init?.signal;
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, o.decisionMs ?? 0);
+        signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(signal.reason);
+        });
+      });
       decided.push(snap);
       return new Response(JSON.stringify({ MediaContainer: { Metadata: [{ Media: [{ videoDecision: "transcode" }] }] } }));
     }
     return new Response("{}");
   }) as typeof fetch;
-  return { state, calls, decided };
+  return { state, calls, decided, decisionSignals };
 }
 
 const resolve = (opts: Parameters<typeof getPlaybackInfo>[5]) =>
@@ -178,6 +190,38 @@ describe("transient stream selection", () => {
     expect(plex.decided.map((d) => d.sub)).toEqual(["10"]);
     expect(plex.calls.filter((c) => c.startsWith("PUT"))).toEqual(["PUT /library/parts/77?allParts=0&subtitleStreamID=10"]);
     expect(plex.calls.filter((c) => c.startsWith("GET /library/metadata"))).toHaveLength(4);
+  });
+
+  test("a stalled decision can't keep the part held: it's cut off, restored and released", async () => {
+    selectionLimits.decisionMs = 20;
+    const plex = fakePlex({ sub: "0", decisionMs: 5_000 });
+    const started = Date.now();
+    const info = await resolve({ subtitleStreamId: "10" });
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(info?.mode).toBe("hls");
+    expect(plex.state.sub).toBe("0");
+    expect(plex.calls.filter((c) => c.startsWith("PUT"))).toEqual([
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=10",
+      "PUT /library/parts/77?allParts=0&subtitleStreamID=0",
+    ]);
+  });
+
+  test("a resolve without a selection keeps today's unbounded decision", async () => {
+    const plex = fakePlex();
+    await resolve({ forceHls: true });
+    expect(plex.decisionSignals).toEqual([undefined]);
+  });
+
+  test("a waiter gives up when the part stays busy, without overlapping the holder", async () => {
+    selectionLimits.lockWaitMs = 10;
+    const plex = fakePlex({ sub: "0", decisionMs: 80 });
+    const first = resolve({ subtitleStreamId: "10" });
+    await tick(1);
+    await expect(resolve({ subtitleStreamId: "11" })).rejects.toThrow(/still busy/);
+    await first;
+    expect(plex.decided.map((d) => d.sub)).toEqual(["10"]);
+    expect(plex.calls.some((c) => c.includes("subtitleStreamID=11"))).toBe(false);
+    expect(plex.state.sub).toBe("0");
   });
 
   test("a failed restore never fails playback, and the part is released", async () => {

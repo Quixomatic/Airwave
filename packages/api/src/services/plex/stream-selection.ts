@@ -17,14 +17,15 @@ export type SelectionTarget = {
 };
 
 const PLEX_TIMEOUT_MS = 10_000;
-/** How long a resolve waits for another one holding the same part (e.g. a stalled /decision) before it gives
- *  up: one viewer's stuck request must not hold another up indefinitely, and going ahead would overlap it. */
-const LOCK_WAIT_MS = 15_000;
+/** Lock timing (mutable for tests). `lockWaitMs`: how long a resolve waits for another one holding the same part
+ *  before it gives up; going ahead would overlap it. `decisionMs`: how long the holder's /decision may take, so a
+ *  stalled Plex can't keep the part (and its temporary selection) held. */
+export const selectionLimits = { lockWaitMs: 15_000, decisionMs: 20_000 };
 
 const lockTails = new Map<string, Promise<void>>();
 
 /** Wait for every earlier holder of `key`, then hold it until the returned release is called. Rejects
- *  after LOCK_WAIT_MS or when `signal` aborts; the key stays held until every earlier holder is done. */
+ *  after selectionLimits.lockWaitMs or when `signal` aborts; the key stays held until every earlier holder is done. */
 async function acquire(key: string, signal?: AbortSignal): Promise<() => void> {
   const prev = lockTails.get(key);
   let unlock!: () => void;
@@ -45,8 +46,8 @@ async function acquire(key: string, signal?: AbortSignal): Promise<() => void> {
         prev,
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () => reject(new Error(`[plex] part ${key} is still busy with another resolve after ${LOCK_WAIT_MS}ms`)),
-            LOCK_WAIT_MS,
+            () => reject(new Error(`[plex] part ${key} is still busy with another resolve after ${selectionLimits.lockWaitMs}ms`)),
+            selectionLimits.lockWaitMs,
           );
         }),
         new Promise<never>((_, reject) => {
@@ -116,12 +117,13 @@ const selectionQuery = (s: Partial<Selection>) => {
  * Select `want` on the part for the duration of a transcode decision. Call `restore()` once
  * /decision has returned (in a `finally`): it puts the prior selection back, best-effort, and
  * releases the part. A field someone changed in the meantime (e.g. in a Plex app) is left alone.
+ * Run /decision under the returned `signal`: the client's, bounded by `selectionLimits.decisionMs`.
  * If this throws (the client gave up), it has already restored and released.
  */
 export async function selectStreamsTransiently(
   t: SelectionTarget,
   want: StreamSelection,
-): Promise<{ restore: () => Promise<void> }> {
+): Promise<{ restore: () => Promise<void>; signal: AbortSignal }> {
   const release = await acquire(`${t.baseUrl}|${t.partId}`, t.signal);
   let temp: Partial<Selection> | null = null;
   let prior: Selection | null = null;
@@ -169,7 +171,8 @@ export async function selectStreamsTransiently(
       }).catch(() => {});
       t.signal?.throwIfAborted();
     }
-    return { restore };
+    const deadline = AbortSignal.timeout(selectionLimits.decisionMs);
+    return { restore, signal: t.signal ? AbortSignal.any([t.signal, deadline]) : deadline };
   } catch (err) {
     await restore();
     throw err;
