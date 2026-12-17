@@ -9,6 +9,7 @@ import { onboardingRouter } from "./onboarding";
 import { packagesRouter } from "./packages";
 import { playbackRouter } from "./playback";
 import { plexRouter } from "./plex";
+import { prefsRouter } from "./prefs";
 import { presetRouter } from "./preset";
 import { remoteAccessRouter } from "./remote-access";
 import { settingsRouter } from "./settings";
@@ -37,6 +38,7 @@ export const appRouter = router({
   packages: packagesRouter,
   playback: playbackRouter,
   plex: plexRouter,
+  prefs: prefsRouter,
   preset: presetRouter,
   remoteAccess: remoteAccessRouter,
   settings: settingsRouter,

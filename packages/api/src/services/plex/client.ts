@@ -11,11 +11,14 @@ import {
   isImageSubtitle,
   isSidecarSubtitle,
   localSubtitleDelivery,
+  resolveSubtitlePreference,
   resolveSubtitleSelection,
   subtitleLanguage,
   type SubtitleCapability,
   type SubtitleDelivery,
+  type SubtitlePreference,
 } from "./subtitles";
+import { languageValue } from "./language";
 import { canonicalAudioCodec, canonicalContainer, canonicalVideoCodec } from "../capabilities/codecs";
 import { selectStreamsTransiently } from "./stream-selection";
 
@@ -920,6 +923,8 @@ export type PlaybackOptions = {
   /** Serves a Plex sidecar (a path on this server's base) to the client as WebVTT and returns the client's URL for
    *  it: what a `sidecar-vtt` client loads. Absent → no `sidecar-vtt` delivery. See playback/subtitle-proxy.ts. */
   subtitleVttUrl?: (sidecarPath: string, format: "srt" | "vtt") => string;
+  /** The user's subtitle preference. Used only when `subtitleStreamId` is absent (no pick yet on this channel). */
+  subtitlePref?: SubtitlePreference;
   /** The real client's decode capabilities (a TV) — drives direct-play/direct-stream
    * vs transcode + the Plex profile. Absent → the built-in browser assumption. */
   caps?: ClientCaps;
@@ -964,6 +969,10 @@ type PlexStream = {
   index?: number;
   key?: string;
   embeddedInVideo?: number | string | boolean;
+  hearingImpaired?: number | boolean;
+  /** The track Plex plays by default (audio: the part's selected stream, else the file's default flag). */
+  selected?: number | boolean;
+  default?: number | boolean;
 };
 
 const streamLang = (s: PlexStream): string =>
@@ -980,6 +989,13 @@ const streamLabel = (s: PlexStream): string => {
   const extra = [s.codec?.toUpperCase(), s.channels ? CH_LABEL[s.channels] : ""].filter(Boolean).join(" ");
   return extra ? `${name} (${extra})` : name;
 };
+
+const flag = (v: unknown) => v === true || v === 1 || v === "1";
+
+/** The audio Plex plays by default: its selected stream, else the file's default, else the first. */
+function defaultAudioStream(audioStreams: PlexStream[]): PlexStream | undefined {
+  return audioStreams.find((a) => flag(a.selected)) ?? audioStreams.find((a) => flag(a.default)) ?? audioStreams[0];
+}
 
 /** Every track (NOT deduped by language — same-language tracks are distinct), each carrying
  *  its Plex stream id so the client can select the exact one. */
@@ -1065,14 +1081,6 @@ export async function getPlaybackInfo(
       : undefined;
   const partUrl = (path: string, query: string) =>
     `${clientBase}${path}?${query ? `${query}&` : ""}X-Plex-Token=${encodeURIComponent(token)}`;
-  // The requested stream id, or on another item (a new program) the best track in the requested language.
-  const subStream = resolveSubtitleSelection(
-    subStreams,
-    { streamId: opts.subtitleStreamId, lang: opts.subtitleLang, label: opts.subtitleLabel, forced: opts.subtitleForced },
-    { label: streamLabel, native: (s) => localSubtitleDelivery(s, streams, opts.subtitleCaps ?? [], partUrl) != null },
-  );
-  const subStreamId = subStream?.id != null ? String(subStream.id) : undefined;
-
   // Device-aware capability check: use the real client's codec support when it reports
   // it (a TV), else the built-in browser assumption (h264/aac/mp4 — the admin preview).
   const caps = opts.caps;
@@ -1088,6 +1096,58 @@ export async function getPlaybackInfo(
     const n = canonicalContainer(c);
     return caps ? caps.directContainers.includes(n) : DIRECT_CONTAINERS.has(n);
   };
+  const directContainer = cOk(container);
+  const directVideo = vOk(videoCodec);
+  const directDefaultAudio = aOk(audioCodec);
+
+  // The best DECODABLE audio stream, for when the file's default audio isn't (see directAudio below). Its index is
+  // among the decodable streams in file order — this is EXACTLY what the client's native <video>.audioTracks exposes
+  // (measured on the C2: it filters out tracks it can't decode, e.g. the undecodable TrueHD default, keeping the rest
+  // in order — exposedCount always equals the decodable count). So the client's handle must be the index WITHIN this
+  // decodable subset, NOT among all audio streams (which would point past the hidden tracks and land on the wrong one
+  // — e.g. a commentary). Prefer a real program track over a commentary, then most channels.
+  const isCommentary = (s: PlexStream) =>
+    /comment/i.test(`${s.title ?? ""} ${s.extendedDisplayTitle ?? ""} ${s.displayTitle ?? ""}`);
+  const best = audioStreams
+    .filter((s) => aOk((s.codec ?? "").toLowerCase()))
+    .map((s, k) => ({ s, k }))
+    .sort((a, b) => {
+      const c = (isCommentary(a.s) ? 1 : 0) - (isCommentary(b.s) ? 1 : 0);
+      return c !== 0 ? c : (b.s.channels ?? 0) - (a.s.channels ?? 0);
+    })[0];
+  // The audio that will play: the requested stream, else that decodable companion when only the default audio keeps
+  // the file from direct-playing, else Plex's default.
+  const companionPlays = !opts.forceHls && !quality && audioStreamId == null && directContainer && directVideo && !directDefaultAudio;
+  const playingAudio =
+    (audioStreamId != null ? audioStreams.find((s) => String(s.id) === audioStreamId) : undefined) ??
+    (companionPlays ? best?.s : undefined) ??
+    defaultAudioStream(audioStreams);
+
+  // The requested stream id, or on another item (a new program) the best track in the requested language. With no
+  // pick yet, the user's preference decides (judging `auto` by the audio that will play).
+  const subPick = {
+    label: streamLabel,
+    native: (s: PlexStream) => localSubtitleDelivery(s, streams, opts.subtitleCaps ?? [], partUrl, opts.subtitleVttUrl) != null,
+  };
+  const audioLanguage = (s: PlexStream | undefined) => (s ? languageValue([s.languageTag, s.languageCode, s.language]) : undefined);
+  const byPreference = (audio: PlexStream | undefined) =>
+    resolveSubtitlePreference(subStreams, opts.subtitlePref!, audioLanguage(audio), subPick);
+  const subStream =
+    opts.subtitleStreamId == null && opts.subtitlePref
+      ? (() => {
+          const chosen = byPreference(playingAudio);
+          // A subtitle that has to be burned in sends playback to a transcode, which plays Plex's default audio, not the
+          // decodable companion: judge `auto` by that audio instead.
+          const fallback = defaultAudioStream(audioStreams);
+          if (chosen && playingAudio !== fallback && audioStreamId == null && !subPick.native(chosen)) return byPreference(fallback);
+          return chosen;
+        })()
+      : resolveSubtitleSelection(
+          subStreams,
+          { streamId: opts.subtitleStreamId, lang: opts.subtitleLang, label: opts.subtitleLabel, forced: opts.subtitleForced },
+          subPick,
+        );
+  const subStreamId = subStream?.id != null ? String(subStream.id) : undefined;
 
   // A subtitle the client renders itself (a track of the raw file, or a sidecar it loads) rides along with a
   // direct play: no transcode and no Plex stream-selection PUT. Anything else is burned in below.
@@ -1102,37 +1162,19 @@ export async function getPlaybackInfo(
   // container + video + the file's DEFAULT audio, we direct-play the raw part (client seeks
   // to the offset).
   const noOverride = !opts.forceHls && !quality && audioStreamId == null && (subStreamId == null || localSub != null);
-  const directContainer = cOk(container);
-  const directVideo = vOk(videoCodec);
-  const directDefaultAudio = aOk(audioCodec);
   const canDirect = noOverride && directContainer && directVideo && directDefaultAudio;
 
   // Middle case — direct-play WITH a client-side audio-track switch. The container + video are
   // natively decodable but the file's DEFAULT audio isn't (DTS/TrueHD/ALAC), YET the file carries
   // a companion track the client CAN decode (e.g. Avatar's AC3 alongside its TrueHD default). We
   // STILL direct-play the raw file — no transcode, HDR/HEVC intact, off the MSE/HLS buffering path
-  // entirely — and tell the client which track to select on load. Why the client and not a server
+  // entirely — and tell the client which track to select on load (`best` above). Why the client and not a server
   // PUT: a raw-file direct-play serves the file as-is, so Plex's "selected stream" DB state doesn't
   // ride along (the embedded default stays undecodable), and the browser's AudioTrack API exposes
-  // no codec — so the SERVER must name the track. The handle is its index AMONG audio tracks (file
-  // order). Proven server-side by sim-audio-directplay.ts; see [[project-tv-playback-protocol]].
+  // no codec — so the SERVER must name the track. Proven server-side by sim-audio-directplay.ts; see
+  // [[project-tv-playback-protocol]].
   let directAudio: PlaybackInfo["directAudio"];
   if (!canDirect && noOverride && directContainer && directVideo && !directDefaultAudio) {
-    // The DECODABLE audio streams, in file order — this is EXACTLY what the client's native
-    // <video>.audioTracks exposes (measured on the C2: it filters out tracks it can't decode,
-    // e.g. the undecodable TrueHD default, keeping the rest in order — exposedCount always equals
-    // the decodable count). So the client's handle must be the index WITHIN this decodable subset,
-    // NOT among all audio streams (which would point past the hidden tracks and land on the wrong
-    // one — e.g. a commentary). Prefer a real program track over a commentary, then most channels.
-    const decodable = audioStreams.filter((s) => aOk((s.codec ?? "").toLowerCase()));
-    const isCommentary = (s: PlexStream) =>
-      /comment/i.test(`${s.title ?? ""} ${s.extendedDisplayTitle ?? ""} ${s.displayTitle ?? ""}`);
-    const best = decodable
-      .map((s, k) => ({ s, k }))
-      .sort((a, b) => {
-        const c = (isCommentary(a.s) ? 1 : 0) - (isCommentary(b.s) ? 1 : 0);
-        return c !== 0 ? c : (b.s.channels ?? 0) - (a.s.channels ?? 0);
-      })[0];
     if (best) {
       directAudio = {
         streamId: best.s.id != null ? String(best.s.id) : "",

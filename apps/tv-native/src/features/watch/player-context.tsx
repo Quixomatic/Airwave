@@ -173,7 +173,13 @@ function PlayerHost({
   const accent = accentForChannel(channel);
   const [quality, setQuality] = useState("original");
   const [audioStreamId, setAudioStreamId] = useState<string | undefined>(undefined);
-  const [subtitleStreamId, setSubtitleStreamId] = useState<string | undefined>(undefined);
+  // A subtitle pick (Off included) lasts for the channel session; a new channel starts again from the user's language
+  // preference, which the server applies while nothing is picked.
+  const [subPick, setSubPick] = useState<{ channelId: string | null; id: string } | null>(null);
+  const subtitleStreamId = subPick && subPick.channelId === channelId ? subPick.id : undefined;
+  // The match above keeps a stale pick out of the first render on a new channel; this drops it, so coming back to a
+  // channel (or closing and retuning it) is a new session too.
+  useEffect(() => setSubPick(null), [channelId]);
   // Device audio-output pref (Settings → Audio). Reactive: flipping it reloads the current program with
   // the new mpv `audio-channels` (see useTvPlayer's reload key + the MpvPlayerView `audioMode` prop).
   const audioMode = useAudioMode();
@@ -188,13 +194,14 @@ function PlayerHost({
   // work while a mini feed is docked / off.
   const tv = useTvPlayer(channelId, { quality, audioStreamId, subtitleStreamId, audioMode }, layout === "full");
   const { status } = tv;
-  // What's on is what the server said it showed: on a later program that's the track it carried the choice onto. An
-  // older server names no track, so fall back to the pick while it's one of this program's tracks.
+  // What's on is what the server said it showed: the track it carried the choice onto on a later program, or the one
+  // the language preference turned on before any pick. An older server names no track, so fall back to the pick while
+  // it's one of this program's tracks.
   const subtitleOn =
-    !subtitleStreamId || subtitleStreamId === "off"
+    subtitleStreamId === "off"
       ? undefined
       : (status.delivery?.subtitleStreamId ??
-        (tv.tracks.subtitle.some((t) => t.id === subtitleStreamId) ? subtitleStreamId : undefined));
+        (subtitleStreamId && tv.tracks.subtitle.some((t) => t.id === subtitleStreamId) ? subtitleStreamId : undefined));
 
   // The remote's dedicated PLAY/PAUSE button (Apple TV Siri remote; any media remote) toggles the playing
   // channel. Routed through the SAME centralized zoned dispatcher as every other key: a top-priority layer
@@ -281,7 +288,7 @@ function PlayerHost({
           qualities={qualities}
           onSelectQuality={setQuality}
           onSelectAudio={setAudioStreamId}
-          onSelectSub={setSubtitleStreamId}
+          onSelectSub={(id) => setSubPick(id ? { channelId, id } : null)}
           onBack={onBack}
         />
       )}

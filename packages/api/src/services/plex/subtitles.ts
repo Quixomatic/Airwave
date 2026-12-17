@@ -9,7 +9,7 @@
  * A client that declares nothing gets `burn`, which is exactly the pre-contract behavior.
  */
 
-import { languageValue, pickTrackByLanguage } from "./language";
+import { isCaptionLabel, languageBase, languageValue, pickTrackByLanguage, sameLanguage } from "./language";
 
 /** What a client can render itself, as sent in the comma-separated `subs` query parameter. Unknown tokens are
  *  ignored so newer clients keep working against this server. */
@@ -46,6 +46,8 @@ export type PlexSubtitleStream = {
   languageCode?: string;
   languageTag?: string;
   language?: string;
+  /** Plex's SDH / hearing-impaired flag (newer servers; older ones only say so in the title). */
+  hearingImpaired?: number | boolean;
 };
 
 /**
@@ -74,16 +76,115 @@ export function resolveSubtitleSelection<S extends PlexSubtitleStream>(
   const exact = streams.find((s) => s.id != null && String(s.id) === request.streamId);
   if (exact) return exact;
   if (!request.lang) return undefined;
-  // File order breaks the last tie, so sort by the demuxer index (sidecars, which have none, after).
-  const fileOrder = [...streams].sort((a, b) => (a.index ?? Infinity) - (b.index ?? Infinity));
-  const candidates = fileOrder.map((s) => ({
-    stream: s,
-    langs: [s.languageTag, s.languageCode, s.language],
-    forced: truthy(s.forced),
-    label: opts.label(s),
-    native: opts.native(s),
-  }));
-  return pickTrackByLanguage(candidates, { lang: request.lang, label: request.label, forced: request.forced })?.stream;
+  return pickTrackByLanguage(languageCandidates(streams, opts), { lang: request.lang, label: request.label, forced: request.forced })
+    ?.stream;
+}
+
+/** `streams` as language-pick candidates in file order (the demuxer index; sidecars, which have none, last), so file
+ *  order breaks the last tie. */
+function languageCandidates<S extends PlexSubtitleStream>(
+  streams: readonly S[],
+  opts: { label: (s: S) => string; native: (s: S) => boolean },
+) {
+  return [...streams]
+    .sort((a, b) => (a.index ?? Infinity) - (b.index ?? Infinity))
+    .map((s) => ({
+      stream: s,
+      langs: [s.languageTag, s.languageCode, s.language],
+      forced: truthy(s.forced),
+      label: truthy(s.hearingImpaired) ? `${opts.label(s)} SDH` : opts.label(s),
+      native: opts.native(s),
+    }));
+}
+
+/**
+ * When subtitles come on by themselves (the `subMode` query):
+ *  - `off`: never;
+ *  - `on`: always, in the first preferred language the item has;
+ *  - `forced-only`: only a forced track (the foreign-dialogue snippets);
+ *  - `auto`: like `on` when the audio isn't in a language the user prefers, else like `forced-only`.
+ */
+export type SubtitleMode = "off" | "on" | "forced-only" | "auto";
+
+const SUBTITLE_MODES = new Set<SubtitleMode>(["off", "on", "forced-only", "auto"]);
+
+/**
+ * A user's language preference, sent by the client on every /media request. It applies only while the viewer hasn't
+ * picked a subtitle on this channel: a pick (or Off), and the carry-over that follows it, always win.
+ */
+export type SubtitlePreference = {
+  mode: SubtitleMode;
+  /** Subtitle languages, most preferred first. */
+  langs: string[];
+  /** Prefer SDH / hearing-impaired tracks over plain ones in the same language. */
+  sdh: boolean;
+  /** Audio languages the user prefers, most preferred first: in `auto` mode audio in any of these, or in a
+   *  subtitle language, counts as understood. */
+  audioLangs: string[];
+};
+
+/** The most languages a preference list holds (Settings stops adding at this many). */
+export const MAX_LANGS = 8;
+
+/** Up to 8 distinct languages from a comma-separated query value, in order. Values that name no language are dropped. */
+export function parseLanguageList(raw: string | null | undefined): string[] {
+  const out: string[] = [];
+  for (const token of (raw ?? "").split(",")) {
+    const lang = token.trim();
+    if (languageBase(lang) == null || out.some((l) => sameLanguage(l, lang))) continue;
+    out.push(lang);
+    if (out.length === MAX_LANGS) break;
+  }
+  return out;
+}
+
+/** The preference from the /media query (`subMode`, `subLangs`, `subSdh`, `audioLangs`), or undefined when the client
+ *  sent none (an older client: subtitles start off, as before). */
+export function parseSubtitlePreference(query: {
+  subMode?: string | null;
+  subLangs?: string | null;
+  subSdh?: string | null;
+  audioLangs?: string | null;
+}): SubtitlePreference | undefined {
+  const mode = query.subMode?.trim().toLowerCase() as SubtitleMode | undefined;
+  if (!mode || !SUBTITLE_MODES.has(mode)) return undefined;
+  return {
+    mode,
+    langs: parseLanguageList(query.subLangs),
+    sdh: query.subSdh === "1",
+    audioLangs: parseLanguageList(query.audioLangs),
+  };
+}
+
+/**
+ * The subtitle a preference turns on for an item, or undefined to leave subtitles off. `audioLang` is the language of
+ * the audio that will play (for `auto`); unknown audio never counts as foreign. Languages are tried in the user's
+ * order and the first one the item has wins; within it a full track is preferred to a forced one (a forced track only
+ * when the item has nothing else in any preferred language), SDH as the user prefers, then a track the client renders
+ * itself, then file order. No track in any preferred language leaves subtitles off.
+ */
+export function resolveSubtitlePreference<S extends PlexSubtitleStream>(
+  streams: readonly S[],
+  pref: SubtitlePreference,
+  audioLang: string | null | undefined,
+  opts: { label: (s: S) => string; native: (s: S) => boolean },
+): S | undefined {
+  if (pref.mode === "off") return undefined;
+  const understood = [...pref.langs, ...pref.audioLangs];
+  const foreignAudio = languageBase(audioLang) != null && !understood.some((l) => sameLanguage(l, audioLang));
+  const full = pref.mode === "on" || (pref.mode === "auto" && foreignAudio);
+  const candidates = languageCandidates(streams, opts);
+  const passes = full ? [false, true] : [true];
+  for (const forced of passes) {
+    const pool = candidates.filter((c) => c.forced === forced);
+    // SDH-ness is ranked outright (other title words must not outweigh it), then native delivery, then file order.
+    const sdhMatch = pool.filter((c) => isCaptionLabel(c.label) === pref.sdh);
+    for (const lang of pref.langs) {
+      const hit = pickTrackByLanguage(sdhMatch, { lang, forced }) ?? pickTrackByLanguage(pool, { lang, forced });
+      if (hit) return hit.stream;
+    }
+  }
+  return undefined;
 }
 
 const TEXT_CODECS = new Set(["srt", "subrip", "ass", "ssa", "mov_text", "tx3g", "webvtt", "vtt", "text", "smi"]);

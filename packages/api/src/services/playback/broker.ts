@@ -4,7 +4,7 @@ import { getDeviceNativeCaps } from "../capabilities/native-caps";
 import { notFound, preconditionFailed } from "../errors";
 import { getPlaybackInfo, stopTranscode } from "../plex/client";
 import { QUALITY_PRESETS, type ClientCaps } from "../plex/quality";
-import type { SubtitleCapability } from "../plex/subtitles";
+import type { SubtitleCapability, SubtitlePreference } from "../plex/subtitles";
 import { withDecryptedToken } from "../plex/token";
 import { getChannelTimeline } from "../schedule/generate";
 import { forgetHlsSession, hlsStartPath, registerHlsHandle } from "./hls-proxy";
@@ -52,6 +52,9 @@ export type ResolveMediaOptions = {
   /** What the client renders itself (the `subs` query): selected subtitles it can render ride along with a direct
    *  play instead of forcing a burn-in transcode. See plex/subtitles.ts. */
   subtitleCaps?: readonly SubtitleCapability[];
+  /** The user's subtitle preference (the `subMode`/`subLangs`/`subSdh`/`audioLangs` query), applied while nothing is
+   *  picked. See plex/subtitles.ts resolveSubtitlePreference. */
+  subtitlePref?: SubtitlePreference;
   /** The client's canPlayType self-report — a fallback used only until the device
    * has run the capability diagnostic (canPlayType lies on TVs). */
   caps?: ClientCaps;
@@ -120,6 +123,7 @@ export async function resolveMedia(
             format,
           }),
         ),
+      subtitlePref: opts.subtitlePref,
       caps: measured ?? opts.caps,
       forceHls: opts.forceHls,
       hlsContainer: opts.hlsContainer,

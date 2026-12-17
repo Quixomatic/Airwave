@@ -224,6 +224,11 @@ export type MediaInfo = {
   };
 };
 
+/** When subtitles come on by themselves (resolved by the server at /media). */
+export type SubtitleMode = "off" | "on" | "forced-only" | "auto";
+/** The user's playback language preferences, as the server stores them (per user). */
+export type PlaybackPrefs = { subtitleMode: SubtitleMode; subtitleLangs: string[]; preferSdh: boolean; audioLangs: string[] };
+
 export type CapKind = "video" | "audio" | "container";
 export type CapTokenState = {
   token: string;
@@ -335,6 +340,8 @@ export const api = {
       subtitleForced?: boolean;
       /** The subtitle formats this player renders itself (the server's `subs` contract). */
       subs?: string[];
+      /** The user's language preferences. The server applies them while nothing is picked; an older one ignores them. */
+      prefs?: { subMode: SubtitleMode; subLangs: string[]; subSdh: boolean; audioLangs: string[] };
     } = {},
   ) => {
     const p = new URLSearchParams({ ratingKey, offsetSeconds: String(offsetSeconds) });
@@ -349,6 +356,12 @@ export const api = {
       if (opts.subtitleForced != null) p.set("subtitleForced", opts.subtitleForced ? "1" : "0");
     }
     if (opts.subs?.length) p.set("subs", opts.subs.join(","));
+    if (opts.prefs) {
+      p.set("subMode", opts.prefs.subMode);
+      if (opts.prefs.subLangs.length) p.set("subLangs", opts.prefs.subLangs.join(","));
+      if (opts.prefs.subSdh) p.set("subSdh", "1");
+      if (opts.prefs.audioLangs.length) p.set("audioLangs", opts.prefs.audioLangs.join(","));
+    }
     if (opts.caps) {
       p.set("vcodecs", opts.caps.videoCodecs.join(","));
       p.set("acodecs", opts.caps.audioCodecs.join(","));
@@ -371,6 +384,12 @@ export const api = {
   },
 
   qualities: () => request<{ qualities: { id: string; label: string }[] }>("/api/v1/qualities"),
+
+  /** This user's playback language preferences (`prefs: null` until first saved). */
+  playbackPrefs: () => request<{ prefs: PlaybackPrefs | null; updatedAt: string | null }>("/api/v1/prefs/playback"),
+
+  setPlaybackPrefs: (prefs: PlaybackPrefs) =>
+    request<{ prefs: PlaybackPrefs; updatedAt: string }>("/api/v1/prefs/playback", { method: "POST", body: JSON.stringify(prefs) }),
 
   stop: (channelId: string, session: string) =>
     request<{ ok: true }>(`/api/v1/channels/${channelId}/stop`, {

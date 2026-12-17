@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import { PlayerProvider } from "../../features/watch/player-context";
 import { getToken } from "../../lib/auth-client";
+import { syncPlaybackPrefs } from "../../lib/playback-prefs";
 import { probeConnection } from "../../lib/plex-connection";
 
 /**
@@ -23,6 +24,8 @@ function AuthedLayout() {
   // off-network playback streams from the right base. See lib/plex-connection.ts.
   useEffect(() => {
     void probeConnection();
+    // The user's playback language preferences follow them between devices: sync this device's copy once a launch.
+    void syncPlaybackPrefs();
   }, []);
 
   return (

@@ -2,6 +2,7 @@ import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { getToken } from "../../lib/auth-client";
+import { syncPlaybackPrefs } from "../../lib/playback-prefs";
 import { probeConnection } from "../../lib/plex-connection";
 import { PlayerProvider } from "../../features/watch/player-context";
 
@@ -23,6 +24,8 @@ function AuthedLayout() {
   // so off-network playback streams from the right base. See lib/plex-connection.ts.
   useEffect(() => {
     void probeConnection();
+    // The user's playback language preferences follow them between devices: sync this device's copy once a launch.
+    void syncPlaybackPrefs();
   }, []);
 
   return (
