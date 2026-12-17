@@ -22,6 +22,14 @@ describe("languageBase", () => {
     expect(languageBase("es-419")).toBe("es");
   });
 
+  test("Cantonese stays distinct from Mandarin/Chinese", () => {
+    for (const v of ["yue", "zh-yue", "yue-HK"]) expect(languageBase(v)).toBe("yue");
+    for (const v of ["cmn", "zh-cmn", "zh-CN"]) expect(languageBase(v)).toBe("zh");
+    expect(sameLanguage("yue", "cmn")).toBe(false);
+    expect(sameLanguage("yue", "chi")).toBe(false);
+    expect(pickTrackByLanguage([{ id: "m", langs: ["cmn"] }], { lang: "yue" })).toBeNull();
+  });
+
   test("missing and non-language codes name no language", () => {
     for (const v of [undefined, null, "", "  ", "und", "UND", "zxx", "mis", "mul", "unknown", "und-US"]) {
       expect(languageBase(v)).toBeNull();

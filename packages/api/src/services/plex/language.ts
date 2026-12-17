@@ -60,7 +60,6 @@ for (const [alias, base] of [
   ["scc", "sr"],
   ["scr", "hr"],
   ["cmn", "zh"],
-  ["yue", "zh"],
   ["norwegian bokmål", "nb"],
   ["español", "es"],
   ["français", "fr"],
@@ -87,7 +86,9 @@ export function languageBase(raw: string | null | undefined): string | null {
   if (NO_LANGUAGE.has(v)) return null;
   const named = BASE.get(v);
   if (named) return named;
-  const primary = v.split("-")[0]!;
+  const [primary, extlang] = v.split("-") as [string, string | undefined];
+  // An extended-language subtag names the language itself: zh-yue is Cantonese, distinct from zh (Mandarin).
+  if (extlang && /^[a-z]{3}$/.test(extlang)) return languageBase(extlang);
   if (NO_LANGUAGE.has(primary)) return null;
   if (!/^[a-z]{2,3}$/.test(primary)) return null;
   return BASE.get(primary) ?? primary;
