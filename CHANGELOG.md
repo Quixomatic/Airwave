@@ -2,6 +2,21 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.38] - 2026-12-17
+
+Roku catches up with the other clients on subtitles and audio: native subtitles, carry-over between programs, the subtitle and audio-language preferences, a cleaner caption look, and it no longer leaves old Plex transcodes running when you change channel from the guide.
+
+### Added
+- **Native subtitles on Roku.** An SRT track in a direct-played MKV is now drawn by the Roku itself (no transcode, no change to Plex's selection), and Plex SRT sidecar files are sideloaded. The server gains a `roku-mkv` delivery for this; ASS, image subtitles (PGS/VobSub), MP4 text and anything already transcoding still burn in.
+- **Carry-over and preferences.** Roku echoes the subtitle language so your choice follows you to the next program (0.16.31), and Settings > General > Subtitles adds Subtitles by default, preferred subtitle languages, Prefer SDH, Keep my choice between programs and Always burn in (0.16.35). Preferred audio languages (0.16.37) work too: the Roku selects the chosen track itself on direct play.
+- **A cleaner caption look.** Captions the Roku draws use a sans font with a drop shadow and no black box by default, with Subtitle size and Subtitle background rows. (Roku's caption "white" renders as a light grey; that's the platform's palette.)
+- The Info panel shows whether subtitles are native or burned in.
+
+### Fixed
+- **Changing channel from the guide stops the previous Plex transcode.** Every path that replaces or closes a stream (guide tune, surfing, scrubbing, bumpers, the error retry, closing the player) now goes through one place that stops the outgoing session when it changes, so transcodes no longer pile up on the Plex server. A same-session reload is never stopped.
+- **Video no longer hides under the guide after visiting Settings.** Returning from Settings stacked the guide over the player, so a program played with sound but no picture.
+- Choosing Default audio after picking another track now really returns to the file's default track. Plex tokens are masked in the Roku console log.
+
 ## [0.16.37] - 2026-12-17
 
 Audio now plays in your preferred language when a program has it, and picking a track your device can decode no longer forces a transcode (closes #20).
