@@ -2,6 +2,19 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.34] - 2026-12-17
+
+Apple TV, iPad, Android TV and Fire TV now draw subtitles themselves on direct play, so turning subtitles on no longer forces a Plex transcode (the same change desktop got in 0.16.30).
+
+### Added
+- **tv-native renders subtitles natively.** The app declares what its mpv player can draw (`subs=`), and the server's delivery instruction is passed straight into the player: embedded SRT, ASS, PGS, VobSub and mov_text tracks, plus Plex sidecar files, play with the direct stream untouched and without changing the subtitle selection on the Plex server. Switching tracks during a program applies in place. Content that is already transcoding still gets burned-in subtitles.
+- **Android HDR and the TCL QM8 keep burn-in.** Their video output (`mediacodec_embed`) can't draw subtitles, so the app doesn't declare native rendering there.
+- **Android subtitle fonts:** libmpv-android has no fontconfig, so the player copies one system font (Roboto, falling back to Noto Sans or Droid Sans) for libass. Scripts that font lacks may need the file's own embedded fonts.
+- **Settings > Audio > Subtitles > Subtitle rendering:** Automatic, or Always burn in as an escape hatch. The Playback readout shows whether subtitles are native or burned in.
+
+### Fixed
+- A subtitle picked in place no longer carries into the next file that has none, and on Android a pick made while the player is still starting is no longer dropped. On tvOS every mpv call stays asynchronous.
+
 ## [0.16.33] - 2026-12-17
 
 The TV web player (browser, webOS, Tizen) now shows external subtitle files itself instead of burning them in, so turning on a sidecar subtitle keeps the direct play.
