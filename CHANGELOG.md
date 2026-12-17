@@ -2,6 +2,17 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.33] - 2026-12-17
+
+The TV web player (browser, webOS, Tizen) now shows external subtitle files itself instead of burning them in, so turning on a sidecar subtitle keeps the direct play.
+
+### Added
+- **Sidecar subtitles render natively in tv-web.** A new route, `GET /api/v1/subtitles/<handle>.vtt`, fetches a Plex sidecar subtitle file over the server's local connection, converts SRT to WebVTT and serves it with CORS. The handle is a short-lived, unguessable credential, the same pattern as the HLS playlist proxy. tv-web declares `subs=sidecar-vtt` and, on direct play, attaches the subtitle as a `<track>` on its video. Embedded and image-based subtitles, and anything already transcoding, still burn in as before.
+- **Settings > General > "Always burn in"** on tv-web, matching tv-tauri, as an escape hatch.
+- The Info panel's playback readout shows whether the subtitle is native or burned in.
+- The admin preview player uses the same sidecar path.
+- tv-tauri can follow a server-relative sidecar URL.
+
 ## [0.16.32] - 2026-12-17
 
 Burning in a subtitle no longer leaves Plex's subtitle (or audio) choice changed on the server for everyone else.
