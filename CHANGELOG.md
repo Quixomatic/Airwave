@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.31] - 2026-12-17
+
+Your subtitle choice now follows you from program to program on a channel, matched by language instead of by a stream id that only exists on the previous item (the minor point raised in #68).
+
+### Added
+- **Subtitles carry over to the next program by language.** Clients echo back the language, label and forced flag the server reported for the current subtitle (`subtitleLang`, `subtitleLabel`, `subtitleForced` on `GET /api/v1/channels/{id}/media`). On the next program the server keeps the exact track if it exists; otherwise it picks the best track in the same language (same forced-ness, then a similar label such as SDH, then region, then a track the client renders natively over one that burns in); otherwise subtitles go off. Clients add no matching logic of their own.
+- **Language matching that tolerates how files are tagged** (`packages/api/src/services/plex/language.ts`): ISO 639-1, 639-2/B, 639-2/T, BCP-47 and plain language names all normalise to one language (`fre` = `fra` = `fr` = `fr-FR`, `ger` = `deu`), regions are kept (`pt-BR`), tracks with no language never match, and Cantonese (`yue`, `zh-yue`) stays distinct from Mandarin/Chinese.
+- **"Keep my subtitle choice between programs"** setting (on by default) in tv-tauri (General), tv-native (Audio > Subtitles) and tv-web (Device). Off restores the old behaviour. The carry resets when you change channel.
+
+### Notes
+- Roku keeps the previous behaviour for now. A pick made during a bumper carries its own language, and a response for an older pick can't overwrite a newer one.
+
 ## [0.16.30] - 2026-12-16
 
 Subtitles on the desktop app no longer force a Plex transcode: the server now decides how a chosen subtitle is delivered, and tv-tauri draws it itself on direct play. First step of the subtitles-across-clients plan.
