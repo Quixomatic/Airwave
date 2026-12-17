@@ -7,6 +7,7 @@ import { api, type BumperMusic, type GuideMeta, type MediaInfo, type Track, type
 import { getServerUrl, getToken } from "@/lib/auth";
 import { APP_VERSION } from "@/lib/app-info";
 import { deviceId } from "@/lib/device";
+import { playbackPrefsQuery } from "@/lib/playback-prefs";
 import { getSubtitleCarry } from "@/lib/subtitle-pref";
 import { getSubtitleRender } from "@/lib/subtitle-render-pref";
 
@@ -338,7 +339,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           // Ask for subtitles mpv can draw itself, unless this program will play on a video output that draws none
           // (Android's mediacodec_embed: HDR, or SDR on the SoCs that use it): then the server burns them in.
           const subs = subtitleCaps(getSubtitleRender(), mpvDisplay.drawsSubtitles(!!entry.slot.guide.hdr));
-          info = await api.media(channelId, entry.slot.ratingKey, offset, { deviceId: deviceId(), quality: optionsRef.current.quality, audioStreamId: optionsRef.current.audioStreamId, subtitleStreamId: optionsRef.current.subtitleStreamId, subs, ...(getSubtitleCarry() && subCarryRef.current ? { subtitleLang: subCarryRef.current.lang, subtitleLabel: subCarryRef.current.label, subtitleForced: subCarryRef.current.forced } : {}) });
+          info = await api.media(channelId, entry.slot.ratingKey, offset, { prefs: playbackPrefsQuery(), deviceId: deviceId(), quality: optionsRef.current.quality, audioStreamId: optionsRef.current.audioStreamId, subtitleStreamId: optionsRef.current.subtitleStreamId, subs, ...(getSubtitleCarry() && subCarryRef.current ? { subtitleLang: subCarryRef.current.lang, subtitleLabel: subCarryRef.current.label, subtitleForced: subCarryRef.current.forced } : {}) });
         } catch (err) {
           if (gen !== genRef.current) return;
           note(`media request failed: ${err instanceof Error ? err.message : "unknown"}`);

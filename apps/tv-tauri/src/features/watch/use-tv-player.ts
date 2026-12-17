@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, type GuideMeta, type MediaInfo, type Track, type TimelineSlot } from "../../lib/api";
 import { deviceId } from "../../lib/device";
+import { playbackPrefsQuery } from "../../lib/playback-prefs";
 import { getSubtitleCarry, getSubtitleRender, MPV_SUBTITLE_CAPS } from "../../lib/subtitle-pref";
 import { mpv, mpvEvents, type MpvLoaded } from "./mpv";
 
@@ -214,6 +215,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
                 }
               : {}),
             subs: getSubtitleRender() === "burn" ? undefined : MPV_SUBTITLE_CAPS,
+            prefs: playbackPrefsQuery(),
           });
         } catch (err) {
           if (gen !== genRef.current) return;

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type GuideMeta, type MediaInfo, type SubtitleDelivery, type TimelineSlot } from "../../lib/api";
 import { clientCaps, deviceId } from "../../lib/device";
 import { getSubtitleCarry, getSubtitleRender, WEB_SUBTITLE_CAPS } from "../../lib/subtitle-pref";
+import { playbackPrefsQuery } from "../../lib/playback-prefs";
 
 /**
  * The TV channel-player state machine — a NET-NEW, REST + native-first sibling of the
@@ -440,6 +441,7 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
                 }
               : {}),
             subs: getSubtitleRender() === "burn" ? undefined : WEB_SUBTITLE_CAPS,
+            prefs: playbackPrefsQuery(),
           });
         } catch (err) {
           if (gen !== genRef.current) return;

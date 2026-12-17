@@ -177,6 +177,11 @@ export type TimelineSlot = {
 export type Timeline = { serverTime: string; slots: TimelineSlot[] };
 
 export type Track = { id: string; lang: string; label: string; codec?: string; forced?: boolean; external?: boolean; image?: boolean };
+/** When subtitles come on by themselves (resolved by the server at /media). */
+export type SubtitleMode = "off" | "on" | "forced-only" | "auto";
+/** The user's playback language preferences, as the server stores them (per user). */
+export type PlaybackPrefs = { subtitleMode: SubtitleMode; subtitleLangs: string[]; preferSdh: boolean; audioLangs: string[] };
+
 
 /** The server's instruction for the selected subtitle: select the file's track `sid`, load the sidecar at `url`
  *  (it becomes track `sid`), or nothing to do because Plex burned it into the video. `lang`/`label`/`forced` are
@@ -267,6 +272,8 @@ export const api = {
     ratingKey: string,
     offsetSeconds: number,
     opts: {
+      /** The user's language preferences. The server applies them while nothing is picked; an older one ignores them. */
+      prefs?: { subMode: SubtitleMode; subLangs: string[]; subSdh: boolean; audioLangs: string[] };
       deviceId?: string;
       forceHls?: boolean;
       quality?: string;
@@ -296,6 +303,12 @@ export const api = {
     // server default). The server maps this to the source's stored remote/relay URL.
     const net = getNetwork();
     if (net === "remote" || net === "relay") p.set("network", net);
+    if (opts.prefs) {
+      p.set("subMode", opts.prefs.subMode);
+      if (opts.prefs.subLangs.length) p.set("subLangs", opts.prefs.subLangs.join(","));
+      if (opts.prefs.subSdh) p.set("subSdh", "1");
+      if (opts.prefs.audioLangs.length) p.set("audioLangs", opts.prefs.audioLangs.join(","));
+    }
     // mpv walks Plex's whole-program HLS playlist from segment 0 (#68): ask for the server's trimmed playlist,
     // which comes back server-relative. An older server ignores the flag and returns Plex's URL as before.
     p.set("trimHls", "1");
@@ -304,6 +317,12 @@ export const api = {
   },
 
   qualities: () => request<{ qualities: { id: string; label: string }[] }>("/api/v1/qualities"),
+
+  /** This user's playback language preferences (`prefs: null` until first saved). */
+  playbackPrefs: () => request<{ prefs: PlaybackPrefs | null; updatedAt: string | null }>("/api/v1/prefs/playback"),
+
+  setPlaybackPrefs: (prefs: PlaybackPrefs) =>
+    request<{ prefs: PlaybackPrefs; updatedAt: string }>("/api/v1/prefs/playback", { method: "POST", body: JSON.stringify(prefs) }),
 
   stop: (channelId: string, session: string) =>
     request<{ ok: true }>(`/api/v1/channels/${channelId}/stop`, { method: "POST", body: JSON.stringify({ session }) }),

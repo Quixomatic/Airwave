@@ -1,7 +1,18 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
-import { PageHeader, SettingRow, useSettingsPage } from "../../../features/settings/settings-ui";
+import { PageHeader, SectionLabel, SettingRow, Toggle, useSettingsPage } from "../../../features/settings/settings-ui";
+import {
+  deviceLanguage,
+  LANGUAGES,
+  languageName,
+  setPlaybackPrefs,
+  SUBTITLE_MODE_HINT,
+  SUBTITLE_MODE_LABEL,
+  type SubtitleMode,
+  toggleLanguage,
+  usePlaybackPrefs,
+} from "../../../lib/playback-prefs";
 import { getSubtitleRender, setSubtitleRender, type SubtitleRender } from "../../../lib/subtitle-pref";
 
 /** /settings — General (the landing subpage). */
@@ -9,10 +20,46 @@ export const Route = createFileRoute("/_auth/settings/")({
   component: General,
 });
 
+const MODES: SubtitleMode[] = ["off", "on", "forced-only", "auto"];
+
 function General() {
   const navigate = useNavigate();
   const [subRender, setSubRenderState] = useState<SubtitleRender>(getSubtitleRender);
-  const rows = [
+  const prefs = usePlaybackPrefs();
+  const [editingLangs, setEditingLangs] = useState(false);
+
+  const langRows = [
+    { label: "Done", sublabel: "Pick languages in order of preference; select one again to remove it.", onClick: () => setEditingLangs(false) },
+    ...LANGUAGES.map(([code, name]) => {
+      const rank = prefs.subtitleLangs.indexOf(code);
+      return {
+        label: rank >= 0 ? `${rank + 1}. ${name}` : name,
+        sublabel: rank >= 0 ? "Select to remove" : "Select to add",
+        onClick: () => setPlaybackPrefs({ subtitleLangs: toggleLanguage(prefs.subtitleLangs, code) }),
+      };
+    }),
+  ];
+  const subtitleRows: Array<{ label: string; sublabel: string; onClick: () => void; right?: ReactNode }> = [
+    {
+      label: `Subtitles by default: ${SUBTITLE_MODE_LABEL[prefs.subtitleMode]}`,
+      sublabel: `${SUBTITLE_MODE_HINT[prefs.subtitleMode]} Saved to your account. A subtitle you pick in the player wins for the rest of that channel.`,
+      onClick: () => setPlaybackPrefs({ subtitleMode: MODES[(MODES.indexOf(prefs.subtitleMode) + 1) % MODES.length]! }),
+    },
+    {
+      label: "Preferred subtitle languages",
+      sublabel: prefs.subtitleLangs.length
+        ? prefs.subtitleLangs.map(languageName).join(", ")
+        : `This TV's language (${languageName(deviceLanguage())}). The first one a program has is used.`,
+      onClick: () => setEditingLangs(true),
+    },
+    {
+      label: "Prefer SDH subtitles",
+      sublabel: prefs.preferSdh
+        ? "Subtitles for the deaf and hard of hearing are chosen when a program has them."
+        : "Plain subtitles are chosen over SDH ones when a program has both.",
+      onClick: () => setPlaybackPrefs({ preferSdh: !prefs.preferSdh }),
+      right: <Toggle on={prefs.preferSdh} />,
+    },
     {
       label: subRender === "burn" ? "Subtitles: always burn in" : "Subtitles: automatic",
       sublabel:
@@ -27,17 +74,29 @@ function General() {
     },
     { label: "Back to guide", sublabel: "Return to live TV", onClick: () => void navigate({ to: "/" }) },
   ];
+  const rows = editingLangs ? langRows : subtitleRows;
   const { sel } = useSettingsPage(rows.length, (i) => rows[i]!.onClick());
 
   return (
     <div>
       <PageHeader title="General" subtitle="App-wide preferences." />
-      {rows.map((r, i) => (
-        <SettingRow key={r.label} label={r.label} sublabel={r.sublabel} focused={sel === i} onClick={r.onClick} />
-      ))}
-      <p style={{ marginTop: 20, fontSize: 15, color: "#64748b", maxWidth: 620 }}>
-        Airwave — your media server as live TV channels. More general preferences will live here.
-      </p>
+      {editingLangs ? (
+        <>
+          <SectionLabel>Preferred subtitle languages</SectionLabel>
+          {langRows.map((r, i) => (
+            <SettingRow key={r.label} label={r.label} sublabel={r.sublabel} focused={sel === i} onClick={r.onClick} />
+          ))}
+        </>
+      ) : (
+        <>
+          {subtitleRows.map((r, i) => (
+            <SettingRow key={r.label} label={r.label} sublabel={r.sublabel} focused={sel === i} onClick={r.onClick} right={r.right} />
+          ))}
+          <p style={{ marginTop: 20, fontSize: 15, color: "#64748b", maxWidth: 620 }}>
+            Airwave — your media server as live TV channels. More general preferences will live here.
+          </p>
+        </>
+      )}
     </div>
   );
 }

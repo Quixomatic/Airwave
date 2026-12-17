@@ -15,6 +15,7 @@ import { loadDevice } from "@/lib/device";
 import { hydrateAudioMode } from "@/lib/audio-pref";
 import { hydrateGuidePrefs } from "@/lib/guide-prefs";
 import { hydrateRemotePrefs } from "@/lib/remote-prefs";
+import { hydratePlaybackPrefs, syncPlaybackPrefs } from "@/lib/playback-prefs";
 import { hydrateSubtitleCarry } from "@/lib/subtitle-pref";
 import { hydrateSubtitleRender } from "@/lib/subtitle-render-pref";
 import { notifyInputActivity, useAndroidBack, useHardwareKeyInput, useTVInput } from "@/lib/input";
@@ -75,12 +76,16 @@ export default function RootLayout() {
 
   useEffect(() => {
     // The guide prefs only hold the Android TV renderer choice: other platforms never read them.
-    void Promise.all([loadSession(), loadDevice(), hydrateNetwork(), hydrateAudioMode(), hydrateSubtitleCarry(), hydrateSubtitleRender(), Platform.OS === "android" ? hydrateGuidePrefs() : undefined, Platform.isTV && Platform.OS === "ios" ? hydrateRemotePrefs() : undefined]).finally(() => {
+    void Promise.all([loadSession(), loadDevice(), hydrateNetwork(), hydrateAudioMode(), hydrateSubtitleCarry(), hydrateSubtitleRender(), hydratePlaybackPrefs(), Platform.OS === "android" ? hydrateGuidePrefs() : undefined, Platform.isTV && Platform.OS === "ios" ? hydrateRemotePrefs() : undefined]).finally(() => {
       setReady(true);
       // Refresh which Plex connection this device can actually reach (local → remote → relay) so
       // off-network playback streams from the right URL. Non-blocking; the first media request uses
       // the hydrated last-known value until this resolves. Only when we have a session to probe with.
-      if (hasServerUrl() && getToken()) void probeConnection();
+      if (hasServerUrl() && getToken()) {
+        void probeConnection();
+        // The user's playback language preferences follow them between devices: sync this device's copy.
+        void syncPlaybackPrefs();
+      }
     });
   }, []);
 

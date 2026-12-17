@@ -77,3 +77,18 @@ model WatchSession {
   @@index([lastHeartbeatAt])
   @@map("watch_session")
 }
+
+/// A user's own preferences, stored server-side so they follow the user to every device (each client keeps a local
+/// copy that works offline and syncs with this). One row per user, created on first save.
+model UserPreference {
+  userId String @id
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Playback language preferences: { subtitleMode, subtitleLangs, preferSdh, audioLangs }.
+  /// Validated by services/playback/prefs.ts.
+  playback Json?
+
+  updatedAt DateTime @updatedAt
+
+  @@map("user_preference")
+}

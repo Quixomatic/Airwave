@@ -41,7 +41,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const [quality, setQuality] = useState("original");
   const [audioStreamId, setAudioStreamId] = useState<string | undefined>(undefined);
-  const [subtitleStreamId, setSubtitleStreamId] = useState<string | undefined>(undefined);
+  // A subtitle pick (Off included) lasts for the channel session; a new channel starts again from the user's language
+  // preference, which the server applies while nothing is picked.
+  const [subPick, setSubPick] = useState<{ channelId: string | null; id: string } | null>(null);
+  const subtitleStreamId = subPick && subPick.channelId === channelId ? subPick.id : undefined;
 
   const tvPlayer = useTvPlayer(channelId, { quality, audioStreamId, subtitleStreamId }, layout === "full");
 
@@ -262,7 +265,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           qualities={qData?.qualities ?? []}
           onSelectQuality={setQuality}
           onSelectAudio={(id) => setAudioStreamId(id || undefined)}
-          onSelectSub={(id) => setSubtitleStreamId(id === "off" ? undefined : id || undefined)}
+          onSelectSub={(id) => setSubPick(id ? { channelId, id } : null)}
           onBack={goMini}
           onTune={tune}
         />

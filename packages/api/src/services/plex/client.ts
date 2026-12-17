@@ -11,11 +11,14 @@ import {
   isImageSubtitle,
   isSidecarSubtitle,
   localSubtitleDelivery,
+  resolveSubtitlePreference,
   resolveSubtitleSelection,
   subtitleLanguage,
   type SubtitleCapability,
   type SubtitleDelivery,
+  type SubtitlePreference,
 } from "./subtitles";
+import { languageValue } from "./language";
 import { canonicalAudioCodec, canonicalContainer, canonicalVideoCodec } from "../capabilities/codecs";
 import { selectStreamsTransiently } from "./stream-selection";
 
@@ -920,6 +923,8 @@ export type PlaybackOptions = {
   /** Serves a Plex sidecar (a path on this server's base) to the client as WebVTT and returns the client's URL for
    *  it: what a `sidecar-vtt` client loads. Absent → no `sidecar-vtt` delivery. See playback/subtitle-proxy.ts. */
   subtitleVttUrl?: (sidecarPath: string, format: "srt" | "vtt") => string;
+  /** The user's subtitle preference. Used only when `subtitleStreamId` is absent (no pick yet on this channel). */
+  subtitlePref?: SubtitlePreference;
   /** The real client's decode capabilities (a TV) — drives direct-play/direct-stream
    * vs transcode + the Plex profile. Absent → the built-in browser assumption. */
   caps?: ClientCaps;
@@ -964,6 +969,10 @@ type PlexStream = {
   index?: number;
   key?: string;
   embeddedInVideo?: number | string | boolean;
+  hearingImpaired?: number | boolean;
+  /** The track Plex plays by default (audio: the part's selected stream, else the file's default flag). */
+  selected?: number | boolean;
+  default?: number | boolean;
 };
 
 const streamLang = (s: PlexStream): string =>
@@ -980,6 +989,19 @@ const streamLabel = (s: PlexStream): string => {
   const extra = [s.codec?.toUpperCase(), s.channels ? CH_LABEL[s.channels] : ""].filter(Boolean).join(" ");
   return extra ? `${name} (${extra})` : name;
 };
+
+const flag = (v: unknown) => v === true || v === 1 || v === "1";
+
+/** The language of the audio that will play: the requested stream, else Plex's selected one, else the file's default,
+ *  else the first. */
+function playingAudioLanguage(audioStreams: PlexStream[], requestedId: string | undefined): string | undefined {
+  const s =
+    (requestedId != null ? audioStreams.find((a) => String(a.id) === requestedId) : undefined) ??
+    audioStreams.find((a) => flag(a.selected)) ??
+    audioStreams.find((a) => flag(a.default)) ??
+    audioStreams[0];
+  return s ? languageValue([s.languageTag, s.languageCode, s.language]) : undefined;
+}
 
 /** Every track (NOT deduped by language — same-language tracks are distinct), each carrying
  *  its Plex stream id so the client can select the exact one. */
@@ -1065,12 +1087,17 @@ export async function getPlaybackInfo(
       : undefined;
   const partUrl = (path: string, query: string) =>
     `${clientBase}${path}?${query ? `${query}&` : ""}X-Plex-Token=${encodeURIComponent(token)}`;
-  // The requested stream id, or on another item (a new program) the best track in the requested language.
-  const subStream = resolveSubtitleSelection(
-    subStreams,
-    { streamId: opts.subtitleStreamId, lang: opts.subtitleLang, label: opts.subtitleLabel, forced: opts.subtitleForced },
-    { label: streamLabel, native: (s) => localSubtitleDelivery(s, streams, opts.subtitleCaps ?? [], partUrl) != null },
-  );
+  // The requested stream id, or on another item (a new program) the best track in the requested language. With no
+  // pick yet, the user's preference decides (judging `auto` by the audio that will play).
+  const subPick = { label: streamLabel, native: (s: PlexStream) => localSubtitleDelivery(s, streams, opts.subtitleCaps ?? [], partUrl) != null };
+  const subStream =
+    opts.subtitleStreamId == null && opts.subtitlePref
+      ? resolveSubtitlePreference(subStreams, opts.subtitlePref, playingAudioLanguage(audioStreams, audioStreamId), subPick)
+      : resolveSubtitleSelection(
+          subStreams,
+          { streamId: opts.subtitleStreamId, lang: opts.subtitleLang, label: opts.subtitleLabel, forced: opts.subtitleForced },
+          subPick,
+        );
   const subStreamId = subStream?.id != null ? String(subStream.id) : undefined;
 
   // Device-aware capability check: use the real client's codec support when it reports

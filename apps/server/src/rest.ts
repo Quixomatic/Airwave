@@ -11,8 +11,9 @@ import { getGuideGrid, listGuideChannels } from "@airwave/api/services/guide";
 import { listActivePackages } from "@airwave/api/services/packages";
 import { listRecentChannelIds } from "@airwave/api/services/recents";
 import { acceptsGzip, hlsIndex, hlsMaster, type HlsServe } from "@airwave/api/services/playback/hls-proxy";
-import { parseSubtitleCapabilities } from "@airwave/api/services/plex/subtitles";
 import { subtitleVtt } from "@airwave/api/services/playback/subtitle-proxy";
+import { parseSubtitleCapabilities, parseSubtitlePreference } from "@airwave/api/services/plex/subtitles";
+import { getPlaybackPrefs, setPlaybackPrefs } from "@airwave/api/services/playback/prefs";
 import {
   getTimelineWindow,
   qualityList,
@@ -149,6 +150,22 @@ api.get("/recents", async (c) =>
   }),
 );
 
+// --- Playback language preferences (per-user, synced across devices) ----------
+
+/** This user's subtitle/audio language preferences (`prefs: null` until first saved) and when they last changed. */
+api.get("/prefs/playback", async (c) => c.json(await getPlaybackPrefs(prisma, c.get("session").user.id)));
+
+/** Replace this user's preferences (the whole object; missing fields take their defaults). POST like the rest of this
+ *  surface (CORS allows GET/POST only). */
+api.post("/prefs/playback", async (c) => {
+  const body = await c.req.json().catch(() => null);
+  try {
+    return c.json(await setPlaybackPrefs(prisma, c.get("session").user.id, body));
+  } catch (err) {
+    return onError(err);
+  }
+});
+
 /** Cross-channel guide grid over a forward window — scoped to the viewer's access. */
 api.get("/guide", async (c) => {
   const forwardMinutes = intParam(c.req.query("forwardMinutes"), 150, 30, 720);
@@ -220,6 +237,12 @@ api.get("/channels/:id/media", async (c) => {
         subtitleLabel: c.req.query("subtitleLabel"),
         subtitleForced: c.req.query("subtitleForced") === "1" ? true : c.req.query("subtitleForced") === "0" ? false : undefined,
         subtitleCaps,
+        subtitlePref: parseSubtitlePreference({
+          subMode: c.req.query("subMode"),
+          subLangs: c.req.query("subLangs"),
+          subSdh: c.req.query("subSdh"),
+          audioLangs: c.req.query("audioLangs"),
+        }),
         caps,
         deviceId: c.req.query("deviceId"),
         forceHls: c.req.query("forceHls") === "1",

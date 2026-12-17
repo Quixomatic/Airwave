@@ -22,6 +22,17 @@ import {
   type Network,
 } from "../../lib/plex-connection";
 import { clearStoredServerUrl, getStoredServerUrl, hasBakedServer } from "../../lib/server-url";
+import {
+  deviceLanguage,
+  LANGUAGES,
+  languageName,
+  setPlaybackPrefs,
+  SUBTITLE_MODE_HINT,
+  SUBTITLE_MODE_LABEL,
+  type SubtitleMode,
+  toggleLanguage,
+  usePlaybackPrefs,
+} from "../../lib/playback-prefs";
 import { serverVersionLine, serverVersionValue } from "../../lib/server-version";
 import {
   getSubtitleCarry,
@@ -69,8 +80,46 @@ export function GeneralPage() {
   const busy = upd.state === "checking" || upd.state === "downloading";
   const [subRender, setSubRenderState] = useState<SubtitleRender>(getSubtitleRender);
   const [subCarry, setSubCarryState] = useState(getSubtitleCarry);
+  const prefs = usePlaybackPrefs();
+  const [editingLangs, setEditingLangs] = useState(false);
 
-  const rows = [
+  const langRows = [
+    {
+      label: "Done",
+      sublabel: "Pick languages in order of preference; click one again to remove it.",
+      onClick: () => setEditingLangs(false),
+    },
+    ...LANGUAGES.map(([code, name]) => {
+      const rank = prefs.subtitleLangs.indexOf(code);
+      return {
+        label: rank >= 0 ? `${rank + 1}. ${name}` : name,
+        sublabel: rank >= 0 ? "Click to remove" : "Click to add",
+        onClick: () => setPlaybackPrefs({ subtitleLangs: toggleLanguage(prefs.subtitleLangs, code) }),
+      };
+    }),
+  ];
+
+  const modes: SubtitleMode[] = ["off", "on", "forced-only", "auto"];
+  const generalRows = [
+    {
+      label: `Subtitles by default: ${SUBTITLE_MODE_LABEL[prefs.subtitleMode]}`,
+      sublabel: `${SUBTITLE_MODE_HINT[prefs.subtitleMode]} Saved to your account. Applies from the next program; a subtitle you pick in the player wins for the rest of that channel. Click to change.`,
+      onClick: () => setPlaybackPrefs({ subtitleMode: modes[(modes.indexOf(prefs.subtitleMode) + 1) % modes.length]! }),
+    },
+    {
+      label: `Preferred subtitle languages: ${
+        prefs.subtitleLangs.length ? prefs.subtitleLangs.map(languageName).join(", ") : `device language (${languageName(deviceLanguage())})`
+      }`,
+      sublabel: "The first one a program has is used. With none, subtitles stay off. Click to choose.",
+      onClick: () => setEditingLangs(true),
+    },
+    {
+      label: prefs.preferSdh ? "Prefer SDH subtitles: on" : "Prefer SDH subtitles: off",
+      sublabel: prefs.preferSdh
+        ? "Subtitles for the deaf and hard of hearing (with sound descriptions) are chosen when a program has them. Click to turn off."
+        : "Plain subtitles are chosen over SDH ones when a program has both. Click to turn on.",
+      onClick: () => setPlaybackPrefs({ preferSdh: !prefs.preferSdh }),
+    },
     {
       label: subRender === "burn" ? "Subtitles: always burn in" : "Subtitles: automatic",
       sublabel:
@@ -102,6 +151,7 @@ export function GeneralPage() {
     },
     { label: "Back to guide", sublabel: "Return to live TV", onClick: () => void navigate({ to: "/" }) },
   ];
+  const rows = editingLangs ? langRows : generalRows;
   const { sel } = useSettingsPage(rows.length, (i) => rows[i]!.onClick());
 
   return (
