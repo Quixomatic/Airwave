@@ -269,6 +269,8 @@ namespace Api
         if opts.subtitlePairs <> invalid then q.append(opts.subtitlePairs)
         if opts.prefPairs <> invalid then q.append(opts.prefPairs)
         if opts.subs <> invalid and opts.subs <> "" then q.push(["subs", opts.subs])
+        ' How Roku selects an audio track itself on a direct play: by the server's aid/ffIndex (RokuSubs.audioTrackFor).
+        if opts.audioSelect <> invalid then q.push(["audioSelect", opts.audioSelect])
         ' Roku's native HLS player can't read the audio muxed into Plex's fMP4/CMAF segments
         ' (availableAudioTracks=0 → no audio); MPEG-TS segments mux audio in a way it demuxes reliably.
         ' Always request TS for the transcode (server defaults everyone else to fMP4). See broker/quality.ts.

@@ -347,6 +347,7 @@ end sub
 sub onTracks()
     tr = m.top.tracks
     if tr <> invalid and tr.subtitleOn <> invalid then m.selSub = tr.subtitleOn
+    if tr <> invalid and tr.audioOn <> invalid then m.selAudio = tr.audioOn
 end sub
 
 sub openPanel(loading as boolean)

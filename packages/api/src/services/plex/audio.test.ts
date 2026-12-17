@@ -107,8 +107,8 @@ describe("getPlaybackInfo chooses audio by pick and preferred language", () => {
     const calls = fakePlex([engAacDefault, jpnAac], "aac");
     const info = await resolve({ caps: mpvCaps, audioSelect: ["aid"], audioLangs: ["ja"] });
     expect(info?.mode).toBe("direct");
-    expect(info?.audio).toMatchObject({ streamId: "5", source: "preference", delivery: "direct", aid: 2, audioIndex: 1 });
-    expect(info?.directAudio).toMatchObject({ streamId: "5", audioIndex: 1, aid: 2 });
+    expect(info?.audio).toMatchObject({ streamId: "5", source: "preference", delivery: "direct", aid: 2, ffIndex: 4, audioIndex: 1 });
+    expect(info?.directAudio).toMatchObject({ streamId: "5", audioIndex: 1, aid: 2, ffIndex: 4 });
     expect(puts(calls)).toEqual([]);
   });
 
@@ -215,7 +215,7 @@ describe("getPlaybackInfo chooses audio by pick and preferred language", () => {
     fakePlex([engTrueHd, engAc3], "truehd");
     const info = await resolve({ caps: mpvCaps, audioSelect: ["aid"] });
     expect(info?.mode).toBe("direct");
-    expect(info?.audio).toMatchObject({ streamId: "3", source: "companion", aid: 2 });
+    expect(info?.audio).toMatchObject({ streamId: "3", source: "companion", aid: 2, ffIndex: 2 });
   });
 
   test("auto subtitles judge the audio the preference chose", async () => {

@@ -116,6 +116,54 @@ namespace RokuSubs
         return ""
     end function
 
+    ' The Video node's audio track id ("Track") for the audio the server chose on a direct play (the /media `audio`
+    ' with `aid`/`ffIndex`, declared by `audioSelect=aid`), or "" when it isn't listed (yet). Roku names a file's audio
+    ' tracks by MKV track number (`ffIndex` + 1); else the track's position (`aid`) among the listed ones; the language
+    ' must agree either way, and a language match is the last resort.
+    function audioTrackFor(available as dynamic, a as dynamic) as string
+        if a = invalid or available = invalid then return ""
+        listed = []
+        for each t in available
+            id = t.LookupCI("Track")
+            if id <> invalid and id <> ""
+                entry = { name: id, num: RokuSubs.trackNumber(id), lang: t.LookupCI("Language") }
+                at = listed.count()
+                for i = 0 to listed.count() - 1
+                    if entry.num < listed[i].num
+                        at = i
+                        exit for
+                    end if
+                end for
+                if at = listed.count() then listed.push(entry) else listed = RokuSubs.insertAt(listed, at, entry)
+            end if
+        end for
+        byNumber = invalid
+        if a.ffIndex <> invalid
+            for each c in listed
+                if c.num = a.ffIndex + 1 then byNumber = c
+            end for
+        end if
+        byOrder = invalid
+        if a.aid <> invalid and a.aid >= 1 and a.aid <= listed.count() then byOrder = listed[a.aid - 1]
+        for each c in [byNumber, byOrder]
+            if c <> invalid and RokuSubs.langsAgree(c.lang, a.lang) then return c.name
+        end for
+        wantLang = RokuSubs.langBase(a.lang)
+        if wantLang <> ""
+            for each c in listed
+                if RokuSubs.langBase(c.lang) = wantLang then return c.name
+            end for
+        end if
+        return ""
+    end function
+
+    ' "2" or "mkv/2" → 2.
+    function trackNumber(id as string) as integer
+        slash = Instr(1, id, "/")
+        if slash > 0 then return Mid(id, slash + 1).ToInt()
+        return id.ToInt()
+    end function
+
     ' content.SubtitleTracks for a load: the sidecar to sideload, else none (embedded tracks are listed by Roku).
     function sideloadTracks(d as dynamic) as object
         if d = invalid or d.delivery <> "sidecar" or d.url = invalid or d.url = "" then return []
@@ -130,13 +178,15 @@ namespace RokuSubs
     end function
 
     ' The Video node's captionStyle for the Subtitle size / background settings (tv-web's subtitle-style parity):
-    ' white text, outlined with no box by default instead of Roku's black box. Roku has three sizes, so
+    ' white text (Roku draws its white as a light grey) in a sans font with a drop shadow and no box by default,
+    ' instead of Roku's typewriter font on a black box. Roku has three sizes, so
     ' "xlarge" shows as Large. "box" keeps a black box behind the text; "none" is bare text.
     function captionStyle(size as dynamic, background as dynamic) as object
         st = {}
         st.setModeCaseSensitive()
         st["Text/Color"] = "White"
         st["Text/Opacity"] = "100%"
+        st["Text/Font"] = "Sans Serif Proportional"
         rokuSize = "Medium"
         if size = "small" then rokuSize = "Small"
         if size = "large" or size = "xlarge" then rokuSize = "Large"
@@ -146,7 +196,7 @@ namespace RokuSubs
             st["Background/Color"] = "Black"
             st["Background/Opacity"] = "75%"
         else
-            if background = "none" then st["Text/Effect"] = "None" else st["Text/Effect"] = "Uniform"
+            if background = "none" then st["Text/Effect"] = "None" else st["Text/Effect"] = "Drop shadow (right)"
             st["Background/Opacity"] = "Off"
         end if
         return st
@@ -163,7 +213,7 @@ namespace RokuSubs
     function backgroundLabel(background as dynamic) as string
         if background = "none" then return "None"
         if background = "box" then return "Box"
-        return "Outline"
+        return "Shadow"
     end function
 
     function nextSize(size as dynamic) as string

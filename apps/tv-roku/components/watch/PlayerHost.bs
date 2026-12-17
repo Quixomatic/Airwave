@@ -519,7 +519,8 @@ sub seekTo(target as double, forceHls as boolean, audioCandidate as integer)
         deviceId: Device.id(), forceHls: forceHls, quality: m.quality, audioStreamId: m.audioStreamId,
         subtitlePairs: SubPrefs.choicePairs(m.subtitleStreamId, m.subCarry, PrefsStore.keepChoice()),
         prefPairs: SubPrefs.mediaPairs(PrefsStore.prefs(), PrefsStore.deviceLang()),
-        subs: subsCaps
+        subs: subsCaps,
+        audioSelect: "aid"
     })
     onThen(p, onMedia, pending)
     onCatch(p, onMediaErr, pending)
@@ -547,6 +548,10 @@ sub onMedia(info as object, pend as object)
     ' Only a response to the current pick updates the carry (a newer pick already set its own).
     if info.subtitle <> invalid and samePick(pend.pick, m.subtitleStreamId) then m.subCarry = SubPrefs.carryOfResponse(info.subtitle)
     m.subtitle = info.subtitle
+    ' The audio track the server chose for this direct play (a pick, a preferred language or a decodable companion);
+    ' Roku selects it itself. A transcode carries only its one track.
+    m.audioSel = invalid
+    if info.mode = "direct" and info.audio <> invalid and info.audio.delivery = "direct" then m.audioSel = info.audio
 
     m.current = {
         index: pend.idx, kind: "PROGRAM", startS: entry.startS, endS: entry.endS,
@@ -561,7 +566,13 @@ sub onMedia(info as object, pend as object)
         stracks = info.subtitleTracks
         if stracks = invalid then stracks = []
         m.subTracks = stracks
-        m.chrome.tracks = { audio: atracks, subtitle: stracks, subtitleOn: SubPrefs.shownTrack(m.subtitleStreamId, info.subtitle, stracks) }
+        audioOn = ""
+        if info.audio <> invalid and info.audio.streamId <> invalid
+            audioOn = info.audio.streamId
+        else if m.audioStreamId <> invalid
+            audioOn = m.audioStreamId
+        end if
+        m.chrome.tracks = { audio: atracks, subtitle: stracks, subtitleOn: SubPrefs.shownTrack(m.subtitleStreamId, info.subtitle, stracks), audioOn: audioOn }
     end if
 
     ' PlaybackLog context (parity with tv-web/tv-native): one row per fresh load carries the server's
@@ -620,6 +631,7 @@ sub onMedia(info as object, pend as object)
     end if
 
     applySubtitle()
+    applyAudio()
     m.status.text = "mode=" + info.mode + " fmt=" + fmt + " off=" + Str(offset).Trim()
     Log.info("[player] seekTo slot=" + Str(pend.idx).Trim() + " off=" + Str(offset).Trim() + " mode=" + info.mode + " same=" + sameMedia.toStr() + " url=" + Log.trunc(info.url))
     m.transitioning = false
@@ -865,7 +877,10 @@ end sub
 sub onAudioTracks()
     cur = m.current
     if cur = invalid then return
-    if cur.mode = "direct" then return
+    if cur.mode = "direct"
+        applyAudio()
+        return
+    end if
     tracks = m.video.availableAudioTracks
     if tracks = invalid or tracks.Count() = 0 then return
     target = tracks[0].LookupCI("Track")
@@ -972,6 +987,7 @@ sub stopMedia()
     m.currentUrl = ""
     m.currentSideload = ""
     m.subtitle = invalid
+    m.audioSel = invalid
 end sub
 
 ' ---- subtitles ---------------------------------------------------------------
@@ -1004,6 +1020,32 @@ sub applySubtitle()
     if m.video.globalCaptionMode <> "Off" then m.video.globalCaptionMode = "Off"
     if m.video.subtitleTrack <> "" then m.video.subtitleTrack = ""
 end sub
+
+' Select the audio track the server chose for this direct play (none chosen: the file's own default plays).
+sub applyAudio()
+    a = m.audioSel
+    if a = invalid then return
+    tracks = m.video.availableAudioTracks
+    target = RokuSubs.audioTrackFor(tracks, a)
+    if target = ""
+        Log.info("[audio] waiting for stream=" + Api.asStr(a.streamId) + " lang=" + Api.asStr(a.lang) + " aid=" + Api.asStr(a.aid) + " ffIndex=" + Api.asStr(a.ffIndex) + " in " + describeAudio(tracks))
+        return
+    end if
+    if m.video.currentAudioTrack = target then return
+    m.video.audioTrack = target
+    Log.info("[audio] " + Api.asStr(a.source) + " stream=" + Api.asStr(a.streamId) + " lang=" + Api.asStr(a.lang) + " aid=" + Api.asStr(a.aid) + " ffIndex=" + Api.asStr(a.ffIndex) + " -> " + target + " of " + describeAudio(tracks))
+end sub
+
+function describeAudio(tracks as dynamic) as string
+    if tracks = invalid then return "(none)"
+    out = ""
+    for each t in tracks
+        if out <> "" then out = out + ", "
+        out = out + RokuSubs.text(t.LookupCI("Track")) + "[" + RokuSubs.text(t.LookupCI("Language")) + "|" + RokuSubs.text(t.LookupCI("Name")) + "]"
+    end for
+    if out = "" then return "(none)"
+    return out
+end function
 
 sub onSubtitleTracks()
     Log.info("[subs] tracks: " + RokuSubs.describe(m.video.availableSubtitleTracks) + " current=" + Api.asStr(m.video.currentSubtitleTrack))

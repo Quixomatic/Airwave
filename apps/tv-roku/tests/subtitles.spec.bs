@@ -53,9 +53,20 @@ sub rokuSubsTests(t as object)
     eq(t, "burn is not native", RokuSubs.isNative(burn), false)
     eq(t, "none is not native", RokuSubs.isNative(invalid), false)
     eq(t, "embedded is native", RokuSubs.isNative(eng), true)
+    ' Audio: video 0, eng AC3 at index 1, jpn AAC at index 2.
+    atr = [{ "Track": "2", "Language": "eng" }, { "Track": "3", "Language": "jpn" }]
+    jpnA = { streamId: "5", lang: "jpn", aid: 2, ffIndex: 2, delivery: "direct" }
+    eq(t, "audio by track number", RokuSubs.audioTrackFor(atr, jpnA), "3")
+    eq(t, "audio by order when numbered 1..n", RokuSubs.audioTrackFor([{ "Track": "1", "Language": "eng" }, { "Track": "2", "Language": "jpn" }], jpnA), "2")
+    eq(t, "audio by language when Roku hides a track", RokuSubs.audioTrackFor([{ "Track": "3", "Language": "jpn" }], { lang: "ja", aid: 2, ffIndex: 9 }), "3")
+    eq(t, "audio not listed yet", RokuSubs.audioTrackFor([], jpnA), "")
+    eq(t, "no audio choice", RokuSubs.audioTrackFor(atr, invalid), "")
+    eq(t, "track number of mkv/4", RokuSubs.trackNumber("mkv/4"), 4)
+
     cs = RokuSubs.captionStyle("medium", "outline")
     eq(t, "outline: no box", cs["Background/Opacity"], "Off")
-    eq(t, "outline: uniform edge", cs["Text/Effect"], "Uniform")
+    eq(t, "outline: drop shadow", cs["Text/Effect"], "Drop shadow (right)")
+    eq(t, "sans font", cs["Text/Font"], "Sans Serif Proportional")
     eq(t, "outline: medium", cs["Text/Size"], "Medium")
     eq(t, "style keys keep their case", FormatJson(cs).Instr("""Text/Size""") >= 0, true)
     cs = RokuSubs.captionStyle("xlarge", "box")

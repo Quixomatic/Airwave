@@ -105,7 +105,7 @@ end function
 
 function onContentKey(key as string) as boolean
     ' The subtitle-languages list is a page inside General: Back/◄ returns to its row there.
-    if m.page = "subLangs" and (key = "left" or key = "back")
+    if (m.page = "subLangs" or m.page = "audioLangs") and (key = "left" or key = "back")
         backToGeneral()
         return true
     end if
@@ -209,6 +209,8 @@ sub buildPage(category as string)
     m.page = category
     if category = "subLangs"
         pageSubLangs()
+    else if category = "audioLangs"
+        pageAudioLangs()
     else if category = "general"
         pageGeneral()
     else if category = "about"
@@ -243,10 +245,13 @@ sub pageGeneral()
     look = PrefsStore.subtitleStyle()
     sizeRow = mkRow({ label: "Subtitle size", sublabel: "How big the subtitles this Roku draws are", cmd: "cycleSubSize" })
     setRowPill(sizeRow, RokuSubs.sizeLabel(look.size))
-    bgRow = mkRow({ label: "Subtitle background", sublabel: "An outline, nothing, or a box behind the text", cmd: "cycleSubBg" })
+    bgRow = mkRow({ label: "Subtitle background", sublabel: "A shadow, nothing, or a box behind the text", cmd: "cycleSubBg" })
     setRowPill(bgRow, RokuSubs.backgroundLabel(look.background))
     renderRow = mkRow({ label: "Subtitle rendering", sublabel: renderSub(PrefsStore.render()), cmd: "cycleRender" })
     setRowPill(renderRow, renderLabel(PrefsStore.render()))
+    mkSectionLabel("Audio", false)
+    m.audioLangsRowIndex = m.rows.count()
+    mkRow({ label: "Preferred audio languages", sublabel: audioLangsSummary(prefs.audioLangs), cmd: "audioLangs" })
     mkParagraph("Your subtitle defaults and languages follow your account to every TV. A subtitle you pick in the player wins over them until you change channel.")
 end sub
 
@@ -272,8 +277,31 @@ sub pageSubLangs()
     renderLangRanks()
 end sub
 
+function audioLangsSummary(chosen as object) as string
+    if chosen.count() = 0 then return "The program's own audio track"
+    return SubPrefs.langsSummary(chosen, "en")
+end function
+
+' The ranked audio-language list (a page inside General), same as the subtitle one.
+sub pageAudioLangs()
+    mkHeader("Audio languages", "Up to 8, most preferred first. The first one a program has plays.")
+    m.langNote = mkParagraphRef("Press OK to add or remove a language. None chosen: the program's own audio track.")
+    m.langRows = []
+    for each l in SubPrefs.languages()
+        r = mkRow({ label: l.name, cmd: "toggleLang", ctx: { code: l.code } })
+        m.langRows.push(r)
+    end for
+    renderLangRanks()
+end sub
+
+' The list the language page edits.
+function pageLangs(p as object) as object
+    if m.page = "audioLangs" then return p.audioLangs
+    return p.subtitleLangs
+end function
+
 sub renderLangRanks()
-    chosen = PrefsStore.prefs().subtitleLangs
+    chosen = pageLangs(PrefsStore.prefs())
     for each r in m.langRows
         rank = SubPrefs.rankOf(chosen, r.ctx.code)
         if rank > 0 then setRowPill(r, rank.toStr()) else setRowPill(r, invalid)
@@ -281,15 +309,18 @@ sub renderLangRanks()
 end sub
 
 sub backToGeneral()
+    fromAudio = (m.page = "audioLangs")
     buildPage("general")
     m.contentSel = m.langsRowIndex
+    if fromAudio then m.contentSel = m.audioLangsRowIndex
     applyContentFocus()
 end sub
 
 ' Save an edited copy of the preferences here and push it to the server (PrefsSync).
-sub savePrefs(mode as string, subLangList as object, sdh as boolean)
+sub savePrefs(mode as string, subLangList as object, sdh as boolean, audioLangList = invalid as dynamic)
     cur = PrefsStore.prefs()
-    PrefsStore.edit(SubPrefs.make(mode, subLangList, sdh, cur.audioLangs))
+    if audioLangList = invalid then audioLangList = cur.audioLangs
+    PrefsStore.edit(SubPrefs.make(mode, subLangList, sdh, audioLangList))
     if m.global.hasField("prefsSync") then m.global.prefsSync.push = m.global.prefsSync.push + 1
 end sub
 
@@ -355,14 +386,19 @@ sub doRowAction(row as object)
         buildPage("subLangs")
         m.contentSel = 0
         applyContentFocus()
+    else if cmd = "audioLangs"
+        buildPage("audioLangs")
+        m.contentSel = 0
+        applyContentFocus()
     else if cmd = "toggleLang"
         p = PrefsStore.prefs()
-        nextList = SubPrefs.toggleLang(p.subtitleLangs, row.ctx.code)
-        if nextList.count() = p.subtitleLangs.count() and SubPrefs.rankOf(p.subtitleLangs, row.ctx.code) = 0
+        curList = pageLangs(p)
+        nextList = SubPrefs.toggleLang(curList, row.ctx.code)
+        if nextList.count() = curList.count() and SubPrefs.rankOf(curList, row.ctx.code) = 0
             m.langNote.text = "You can choose up to 8 languages. Remove one to add another."
             return
         end if
-        savePrefs(p.subtitleMode, nextList, p.preferSdh)
+        if m.page = "audioLangs" then savePrefs(p.subtitleMode, p.subtitleLangs, p.preferSdh, nextList) else savePrefs(p.subtitleMode, nextList, p.preferSdh)
         renderLangRanks()
     else if cmd = "toggleSdh"
         p = PrefsStore.prefs()

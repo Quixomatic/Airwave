@@ -894,6 +894,8 @@ export type PlaybackInfo = {
     codec: string;
     /** mpv's audio track id for the track (1-based, demuxer order), for a client that declared `audioSelect=aid`. */
     aid?: number;
+    /** The track's demuxer stream index, alongside `aid` (Roku names a file's tracks by it). */
+    ffIndex?: number;
     /** The track's language as one ISO 639-1-style key (`ja` for `jpn`): a browser checks its own track there against it. */
     langBase?: string;
   };
@@ -908,6 +910,7 @@ export type PlaybackInfo = {
     source: "pick" | "preference" | "companion";
     delivery: "direct" | "transcode";
     aid?: number;
+    ffIndex?: number;
     audioIndex?: number;
   };
   /** How the selected subtitle is delivered (absent when none is selected). See services/plex/subtitles.ts. */
@@ -1226,15 +1229,16 @@ export async function getPlaybackInfo(
   let directAudio: PlaybackInfo["directAudio"];
   let audio: PlaybackInfo["audio"];
   if (chosenAudio && chosenSelection && noOverride) {
-    const aid = chosenSelection.aid != null ? { aid: chosenSelection.aid } : {};
+    const aid = chosenSelection.aid != null ? { aid: chosenSelection.aid, ...(chosenSelection.ffIndex != null ? { ffIndex: chosenSelection.ffIndex } : {}) } : {};
     directAudio = { ...audioInfo(chosenAudio), audioIndex: chosenSelection.audioIndex, ...aid, ...langBaseOf(chosenAudio) };
     audio = { ...audioInfo(chosenAudio), source: audioSource, delivery: "direct", audioIndex: chosenSelection.audioIndex, ...aid };
   } else if (!chosenAudio && !canDirect && noOverride && !directDefaultAudio && best) {
     // index AMONG DECODABLE tracks = the panel's exposed audioTracks index
-    const aid = audioSelect.includes("aid") ? directAudioSelection(best.s, audioStreams, streamDecodable, ["aid"])?.aid : undefined;
-    directAudio = { ...audioInfo(best.s), audioIndex: best.k, ...(aid != null ? { aid } : {}), ...langBaseOf(best.s) };
+    const sel = audioSelect.includes("aid") ? directAudioSelection(best.s, audioStreams, streamDecodable, ["aid"]) : null;
+    const aid = sel?.aid != null ? { aid: sel.aid, ...(sel.ffIndex != null ? { ffIndex: sel.ffIndex } : {}) } : {};
+    directAudio = { ...audioInfo(best.s), audioIndex: best.k, ...aid, ...langBaseOf(best.s) };
     if (audioSelect.length > 0) {
-      audio = { ...audioInfo(best.s), source: "companion", delivery: "direct", audioIndex: best.k, ...(aid != null ? { aid } : {}) };
+      audio = { ...audioInfo(best.s), source: "companion", delivery: "direct", audioIndex: best.k, ...aid };
     }
   }
 
