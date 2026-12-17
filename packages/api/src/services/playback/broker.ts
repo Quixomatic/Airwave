@@ -4,6 +4,7 @@ import { getDeviceNativeCaps } from "../capabilities/native-caps";
 import { notFound, preconditionFailed } from "../errors";
 import { getPlaybackInfo, stopTranscode } from "../plex/client";
 import { QUALITY_PRESETS, type ClientCaps } from "../plex/quality";
+import type { AudioSelectCapability } from "../plex/audio";
 import type { SubtitleCapability, SubtitlePreference } from "../plex/subtitles";
 import { withDecryptedToken } from "../plex/token";
 import { getChannelTimeline } from "../schedule/generate";
@@ -44,6 +45,10 @@ export async function resolveMediaSource(prisma: PrismaClient, mediaSourceId: st
 export type ResolveMediaOptions = {
   quality?: string;
   audioStreamId?: string;
+  /** How the client selects an audio track itself on a direct play (the `audioSelect` query). See plex/audio.ts. */
+  audioSelect?: readonly AudioSelectCapability[];
+  /** The user's preferred audio languages (the `audioLangs` query), applied while no audio track is picked. */
+  audioLangs?: readonly string[];
   subtitleStreamId?: string;
   /** Carry-over by language: what the last response's `subtitle` said was on (see PlaybackOptions.subtitleLang). */
   subtitleLang?: string;
@@ -109,6 +114,8 @@ export async function resolveMedia(
     {
       quality: opts.quality,
       audioStreamId: opts.audioStreamId,
+      audioSelect: opts.audioSelect,
+      audioLangs: opts.audioLangs,
       subtitleStreamId: opts.subtitleStreamId,
       subtitleLang: opts.subtitleLang,
       subtitleLabel: opts.subtitleLabel,

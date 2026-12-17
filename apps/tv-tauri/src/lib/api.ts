@@ -212,6 +212,18 @@ export type MediaInfo = {
     lang: string;
     label: string;
     codec: string;
+    aid?: number;
+  };
+  /** The audio track the server chose (a pick, a preferred language, or a decodable companion) and how it plays:
+   *  `aid` is the track mpv selects on a direct play. Absent when the file plays its own default, or from an older server. */
+  audio?: {
+    streamId: string;
+    lang: string;
+    label: string;
+    codec: string;
+    source: "pick" | "preference" | "companion";
+    delivery: "direct" | "transcode";
+    aid?: number;
   };
   /** How the selected subtitle is delivered. Absent from an older server (it always burns). */
   subtitle?: SubtitleDelivery;
@@ -340,6 +352,8 @@ export const api = {
       subtitleForced?: boolean;
       /** The subtitle formats this player renders itself (the server's `subs` contract). */
       subs?: string[];
+      /** How this player selects an audio track itself on a direct play (the server's `audioSelect` contract). */
+      audioSelect?: string[];
       /** The user's language preferences. The server applies them while nothing is picked; an older one ignores them. */
       prefs?: { subMode: SubtitleMode; subLangs: string[]; subSdh: boolean; audioLangs: string[] };
     } = {},
@@ -356,6 +370,7 @@ export const api = {
       if (opts.subtitleForced != null) p.set("subtitleForced", opts.subtitleForced ? "1" : "0");
     }
     if (opts.subs?.length) p.set("subs", opts.subs.join(","));
+    if (opts.audioSelect?.length) p.set("audioSelect", opts.audioSelect.join(","));
     if (opts.prefs) {
       p.set("subMode", opts.prefs.subMode);
       if (opts.prefs.subLangs.length) p.set("subLangs", opts.prefs.subLangs.join(","));

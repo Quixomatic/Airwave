@@ -57,6 +57,8 @@ export type Delivery = {
   subtitleStreamId?: string | null;
   /** The selected subtitle: a WebVTT <track> on the <video> ("native") or burned into a Plex transcode ("burn"). */
   subtitle?: { codec: string; how: "native" | "burn" } | null;
+  /** The audio track the server chose (a pick, a preferred language, or a decodable companion), for the picker. */
+  audio?: { streamId: string; source: "pick" | "preference" | "companion" } | null;
 };
 
 export type PlayerStatus = {
@@ -124,6 +126,10 @@ type NativeAudioTrack = { id: string; label: string; language: string; enabled: 
 type NativeAudioTrackList = { length: number; [i: number]: NativeAudioTrack };
 const nativeAudioTracks = (v: HTMLVideoElement): NativeAudioTrackList | undefined =>
   (v as unknown as { audioTracks?: NativeAudioTrackList }).audioTracks;
+/** Whether this browser can switch a direct-played file's audio track (`<video>.audioTracks`): then the server keeps
+ *  a picked or preferred track it can decode on the direct play (the `audioSelect=index` contract) instead of a transcode. */
+const AUDIO_SELECT: string[] | undefined =
+  typeof HTMLMediaElement !== "undefined" && "audioTracks" in HTMLMediaElement.prototype ? ["index"] : undefined;
 
 /**
  * Ordered list of native audio-track indices to try on a direct-play whose file DEFAULT audio is
@@ -441,6 +447,7 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
                 }
               : {}),
             subs: getSubtitleRender() === "burn" ? undefined : WEB_SUBTITLE_CAPS,
+            audioSelect: AUDIO_SELECT,
             prefs: playbackPrefsQuery(),
           });
         } catch (err) {
@@ -479,6 +486,7 @@ export function useTvPlayer(channelId: string, options: PlayerOptions = {}) {
             connection: info.connection ?? null,
             subtitleStreamId: info.subtitle?.streamId ?? null,
             subtitle: info.subtitle ? { codec: info.subtitle.codec, how: info.subtitle.delivery === "burn" ? "burn" : "native" } : null,
+            audio: info.audio ? { streamId: info.audio.streamId, source: info.audio.source } : null,
           },
           session: info.session,
           paramsKey: paramsKeyRef.current,

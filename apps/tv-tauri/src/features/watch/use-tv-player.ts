@@ -44,8 +44,10 @@ export type Delivery = {
   videoDecision: string | null;
   audioDecision: string | null;
   connection: "local" | "remote" | "relay" | null;
-  /** tv-web's direct-play companion-audio label (the FeaturePanel readout). Not wired yet in tv-tauri. */
+  /** The label of the audio track mpv was told to select on a direct play (the FeaturePanel readout). */
   directAudioLabel?: string | null;
+  /** The audio track the server chose (a pick, a preferred language, or a decodable companion), for the picker. */
+  audio?: { streamId: string; source: "pick" | "preference" | "companion" } | null;
   /** The selected subtitle: drawn by mpv ("native") or burned into a Plex transcode ("burn"). */
   subtitle?: { streamId: string; codec: string; how: "native" | "burn" } | null;
 };
@@ -119,6 +121,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   // The subtitle instruction mpv is carrying out for the loaded file ("" = none), so a subtitle switch that keeps
   // the same file is applied in place instead of reloading it.
   const appliedSubRef = useRef("");
+  // The audio track mpv was told to select for the loaded file (0 = its own choice), switched in place on the same file.
+  const appliedAidRef = useRef(0);
   // The language and label of the subtitle the server last said was on, echoed on the next request so the next
   // program shows the same language (its stream ids all differ). Kept when a program lacks the language.
   const subCarryRef = useRef<{ lang: string; label: string; forced?: boolean } | null>(null);
@@ -216,6 +220,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
                 }
               : {}),
             subs: getSubtitleRender() === "burn" ? undefined : MPV_SUBTITLE_CAPS,
+            audioSelect: ["aid"],
             prefs: playbackPrefsQuery(),
           });
         } catch (err) {
@@ -228,6 +233,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         if (info.subtitle && optionsRef.current.subtitleStreamId === requestedSub) {
           subCarryRef.current = { lang: info.subtitle.lang, label: info.subtitle.label, forced: info.subtitle.forced };
         }
+        // The server's audio instruction for this file: the mpv track to select on a direct play (0 = mpv's own choice).
+        const aid = info.mode === "direct" && info.audio?.delivery === "direct" ? (info.audio.aid ?? 0) : 0;
         const delivery: Delivery = {
           mode: info.mode,
           container: info.decision?.container ?? info.container ?? null,
@@ -237,6 +244,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           audioDecision: info.decision?.audioDecision ?? null,
           connection: info.connection ?? null,
           subtitle: info.subtitle ? { streamId: info.subtitle.streamId, codec: info.subtitle.codec, how: info.subtitle.delivery === "burn" ? "burn" : "native" } : null,
+          directAudioLabel: aid > 0 ? info.audio?.label ?? null : null,
+          audio: info.audio ? { streamId: info.audio.streamId, source: info.audio.source } : null,
         };
         // The server's subtitle instruction for this file: select an embedded track, or load a sidecar file.
         const sub = info.subtitle;
@@ -278,6 +287,13 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           } else {
             baselineArmedRef.current = true; // transcode URL already positioned; anchor off next progress
           }
+          if (aid !== appliedAidRef.current) {
+            // An audio switch on the same file: select the track in place (the load option scopes it to this file).
+            appliedAidRef.current = aid;
+            void mpv.setAudioTrack(aid > 0 ? String(aid) : "auto").catch(() => {
+              if (currentUrlRef.current === info.url) appliedAidRef.current = -1;
+            });
+          }
           if (subKey !== appliedSubRef.current) {
             // A subtitle switch on the same file: apply it in place (an embedded track keeps its number; a sidecar
             // is added, then selected only if it's still the choice for this file once its download finishes, so a
@@ -303,7 +319,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           loggedRef.current = false;
           // A raw file opens AT the offset (mpv start=); a transcode URL already encodes it → open at 0.
           appliedSubRef.current = subKey;
-          void mpv.load(info.url, info.mode === "direct" ? offset : 0, local);
+          appliedAidRef.current = aid;
+          void mpv.load(info.url, info.mode === "direct" ? offset : 0, local, aid);
           if (!pausedRef.current) void mpv.play();
           setTimeout(() => {
             if (gen === genRef.current && !loggedRef.current) recordLog();

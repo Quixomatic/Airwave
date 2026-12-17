@@ -10,9 +10,10 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export const mpv = {
   /** Load a URL, opening AT `startAt` seconds (mpv `start=` — a fast byte-range seek). `sub` selects a subtitle
-   *  for this file only: track `sid`, after loading the external `subFile` when given. Omitted → subtitles off. */
-  load: (url: string, startAt: number, sub?: { sid: number; subFile?: string }) =>
-    invoke("mpv_load", { url, startAt, sid: sub?.sid ?? null, subFile: sub?.subFile ?? null }),
+   *  for this file only: track `sid`, after loading the external `subFile` when given. Omitted → subtitles off.
+   *  `aid` selects the audio track for this file only; 0 or omitted → mpv's own choice. */
+  load: (url: string, startAt: number, sub?: { sid: number; subFile?: string }, aid = 0) =>
+    invoke("mpv_load", { url, startAt, sid: sub?.sid ?? null, subFile: sub?.subFile ?? null, aid: aid > 0 ? aid : null }),
   /** Load an external subtitle into the playing file without selecting it; resolves to its mpv track id. */
   addSubtitle: (url: string) => invoke<number>("mpv_add_subtitle", { url }),
   play: () => invoke("mpv_set_pause", { paused: false }),

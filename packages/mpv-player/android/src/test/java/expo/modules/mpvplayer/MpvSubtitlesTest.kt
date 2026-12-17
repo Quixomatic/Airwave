@@ -8,6 +8,13 @@ import org.junit.Test
 
 class MpvSubtitlesTest {
   @Test
+  fun audioTrackIsAFileLocalAidOrAuto() {
+    assertEquals("aid=2", audioLoadOption(2))
+    assertEquals("aid=auto", audioLoadOption(0))
+    assertEquals("aid=auto", audioLoadOption(-1))
+  }
+
+  @Test
   fun noSubtitleIsAFileLocalSidNo() {
     assertEquals(listOf("sid=no"), subtitleLoadOptions(0, null))
     assertEquals(listOf("sid=no"), subtitleLoadOptions(0, "http://plex/x.srt"))

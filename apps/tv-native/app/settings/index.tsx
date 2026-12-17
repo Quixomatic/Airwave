@@ -24,20 +24,26 @@ const MODES: SubtitleMode[] = ["off", "on", "forced-only", "auto"];
 export default function General() {
   const router = useRouter();
   const prefs = usePlaybackPrefs();
-  const [editingLangs, setEditingLangs] = useState(false);
+  // Which ranked language list the page is editing in place, if any.
+  const [editingLangs, setEditingLangs] = useState<"subtitleLangs" | "audioLangs" | null>(null);
   // Pick up a change made on another device (the launch sync only runs when already signed in).
   useEffect(() => {
     void syncPlaybackPrefs();
   }, []);
 
+  const editedLangs = editingLangs ? prefs[editingLangs] : [];
   const langRows = [
-    { label: "Done", sublabel: "Pick languages in order of preference; select one again to remove it.", onPress: () => setEditingLangs(false) },
+    { label: "Done", sublabel: "Pick languages in order of preference; select one again to remove it.", onPress: () => setEditingLangs(null) },
     ...LANGUAGES.map(([code, name]) => {
-      const rank = prefs.subtitleLangs.indexOf(code);
+      const rank = editedLangs.indexOf(code);
       return {
         label: rank >= 0 ? `${rank + 1}. ${name}` : name,
-        sublabel: rank >= 0 ? "Select to remove" : prefs.subtitleLangs.length >= MAX_LANGUAGES ? `Up to ${MAX_LANGUAGES} languages; remove one first` : "Select to add",
-        onPress: () => setPlaybackPrefs({ subtitleLangs: toggleLanguage(prefs.subtitleLangs, code) }),
+        sublabel: rank >= 0 ? "Select to remove" : editedLangs.length >= MAX_LANGUAGES ? `Up to ${MAX_LANGUAGES} languages; remove one first` : "Select to add",
+        onPress: () => {
+          const next = toggleLanguage(editedLangs, code);
+          if (editingLangs === "audioLangs") setPlaybackPrefs({ audioLangs: next });
+          else if (editingLangs) setPlaybackPrefs({ subtitleLangs: next });
+        },
       };
     }),
   ];
@@ -53,7 +59,7 @@ export default function General() {
       sublabel: prefs.subtitleLangs.length
         ? prefs.subtitleLangs.map(languageName).join(", ")
         : `This device's language (${languageName(deviceLanguage())}). The first one a program has is used.`,
-      onPress: () => setEditingLangs(true),
+      onPress: () => setEditingLangs("subtitleLangs"),
       right: undefined,
     },
     {
@@ -63,6 +69,14 @@ export default function General() {
         : "Plain subtitles are chosen over SDH ones when a program has both.",
       onPress: () => setPlaybackPrefs({ preferSdh: !prefs.preferSdh }),
       right: <Pill tone={prefs.preferSdh ? "accent" : "muted"}>{prefs.preferSdh ? "On" : "Off"}</Pill>,
+    },
+    {
+      label: "Preferred audio languages",
+      sublabel: prefs.audioLangs.length
+        ? `${prefs.audioLangs.map(languageName).join(", ")}. An audio track you pick in the player wins.`
+        : "The program's default audio. Choose languages to play the first one a program has, never a commentary.",
+      onPress: () => setEditingLangs("audioLangs"),
+      right: undefined,
     },
     { label: "Back to guide", sublabel: "Return to live TV", onPress: () => router.replace("/guide"), right: undefined },
   ];
@@ -74,14 +88,14 @@ export default function General() {
       <PageHeader title="General" subtitle="App-wide preferences." />
       {editingLangs ? (
         <>
-          <SectionLabel>Preferred subtitle languages</SectionLabel>
+          <SectionLabel>{editingLangs === "audioLangs" ? "Preferred audio languages" : "Preferred subtitle languages"}</SectionLabel>
           {langRows.map((r, i) => (
             <SettingRow key={r.label} label={r.label} sublabel={r.sublabel} focused={sel === i} onPress={r.onPress} />
           ))}
         </>
       ) : (
         <>
-          <SectionLabel>Subtitles</SectionLabel>
+          <SectionLabel>Subtitles and audio</SectionLabel>
           <Text style={scaled({ fontSize: 14, color: "#64748b", marginBottom: 14, maxWidth: 640 })}>
             Saved to your account, so they apply on every device you sign in to. Changes apply from the next program.
           </Text>

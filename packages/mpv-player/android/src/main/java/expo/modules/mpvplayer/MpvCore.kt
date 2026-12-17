@@ -146,6 +146,8 @@ class MpvCore(private val appContext: Context) {
   // The subtitle for the NEXT load (track `sid`, 0 = none; plus a sidecar file to load first). Set with the url.
   private var pendingLoadSubSid = 0
   private var pendingLoadSubFile: String? = null
+  // The audio track for the NEXT load (`aid`, 0 = mpv's own choice). Set with the url.
+  private var pendingLoadAudioAid = 0
   // Bumped by every load and every in-place subtitle switch (main thread only), so a sidecar download that finishes
   // after a newer pick or a new file never selects its track.
   private var subtitleGen = 0
@@ -241,7 +243,7 @@ class MpvCore(private val appContext: Context) {
       // the VO up front for the (possibly HDR) program before its loadfile.
       pendingLoadUrl?.let {
         applyVoForLoad(p, pendingLoadMode, pendingLoadDynamicRange)
-        doLoad(p, it, pendingLoadStart, pendingLoadMode, pendingLoadSubSid, pendingLoadSubFile)
+        doLoad(p, it, pendingLoadStart, pendingLoadMode, pendingLoadSubSid, pendingLoadSubFile, pendingLoadAudioAid)
       }
     }
   }
@@ -256,8 +258,17 @@ class MpvCore(private val appContext: Context) {
    * `dynamicRange` ("hdr"|"sdr") is the program's KNOWN dynamic range (server guide.hdr) — used to pick the
    * VO UP FRONT via applyVoForLoad, before the loadfile. `null` (bumper/audio) leaves the VO untouched.
    * `subSid`/`subFile` are the server's subtitle instruction for THIS file (see `subtitleLoadOptions`); 0 = none.
+   * `audioAid` is its audio instruction for THIS file (see `audioLoadOption`); 0 = mpv's own choice.
    */
-  fun load(url: String, startTime: Double, mode: String = "video", dynamicRange: String? = null, subSid: Int = 0, subFile: String? = null) {
+  fun load(
+    url: String,
+    startTime: Double,
+    mode: String = "video",
+    dynamicRange: String? = null,
+    subSid: Int = 0,
+    subFile: String? = null,
+    audioAid: Int = 0,
+  ) {
     subtitleGen++
     loadedEmitted = false
     firstFrameEmitted = false
@@ -270,14 +281,25 @@ class MpvCore(private val appContext: Context) {
     pendingLoadDynamicRange = dynamicRange
     pendingLoadSubSid = subSid
     pendingLoadSubFile = subFile
+    pendingLoadAudioAid = audioAid
     // If the player is already up, load immediately; otherwise setup()'s create() runs it on completion.
     val p = player ?: return
     scope.launch {
       // Pick the VO for THIS program up front (HDR → mediacodec_embed, SDR → sdrVo), BEFORE the loadfile —
       // no first-frame probe, no mid-stream switch, no re-open. Bumper/audio loads leave the VO as-is.
       applyVoForLoad(p, mode, dynamicRange)
-      doLoad(p, url, startTime, mode, subSid, subFile)
+      doLoad(p, url, startTime, mode, subSid, subFile, audioAid)
     }
+  }
+
+  /** Switch the PLAYING file's audio track in place (no reload): track `aid`, or mpv's own choice for 0. */
+  fun setAudio(aid: Int) {
+    if (player == null) {
+      // Still being created: the load queued for when it's ready carries the latest choice instead.
+      pendingLoadAudioAid = aid
+      return
+    }
+    launchOnPlayer { p -> p.setProperty("aid", if (aid > 0) aid.toString() else "auto") }
   }
 
   /**
@@ -358,10 +380,13 @@ class MpvCore(private val appContext: Context) {
    * radio sets its level) + suppresses cover-art-as-video. Per-file options are ONE comma-joined arg, scoped
    * to this file (they survive seeks, not reloads).
    */
-  private suspend fun doLoad(p: MpvPlayer, url: String, startTime: Double, mode: String, subSid: Int, subFile: String?) {
+  private suspend fun doLoad(p: MpvPlayer, url: String, startTime: Double, mode: String, subSid: Int, subFile: String?, audioAid: Int) {
     val fileOpts = mutableListOf<String>()
     if (startTime > 0) fileOpts.add("start=${startTime.toInt()}")
-    if (mode != "audio") fileOpts.addAll(subtitleLoadOptions(subSid, subFile))
+    if (mode != "audio") {
+      fileOpts.addAll(subtitleLoadOptions(subSid, subFile))
+      fileOpts.add(audioLoadOption(audioAid))
+    }
     if (mode == "audio") {
       fileOpts.add("vid=no")
       fileOpts.add("audio-display=no")

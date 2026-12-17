@@ -23,6 +23,12 @@ internal fun subtitleLoadOptions(sid: Int, file: String?): List<String> {
 }
 
 /**
+ * The per-file `loadfile` option for the audio track the server chose: track `aid`, or an explicit file-local
+ * `aid=auto` (mpv's own choice), so an in-place switch on one file ends with it instead of carrying into the next.
+ */
+internal fun audioLoadOption(aid: Int): String = if (aid > 0) "aid=$aid" else "aid=auto"
+
+/**
  * Whether mpv can draw subtitles over a program on this device. `mediacodec_embed` shows MediaCodec output
  * straight on the surface and draws nothing of mpv's own (no OSD, no subtitles), and it renders every HDR program
  * and, on the SoCs in `needsEmbedForSdr`, SDR too (the same rule as `MpvCore.applyVoForLoad`). There the app
