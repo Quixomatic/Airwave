@@ -56,6 +56,24 @@ final class MpvCore {
   private let pendingRequestsLock = NSLock()
   private var nextRequestId: UInt64 = 1
 
+  // Bumped by every load and every in-place subtitle switch, so a sidecar download that finishes after a newer
+  // pick or a new file never selects its track. Locked: loads can arrive off the main thread (view AsyncFunctions).
+  private var subtitleGeneration: UInt64 = 0
+  private let subtitleLock = NSLock()
+
+  private func nextSubtitleGeneration() -> UInt64 {
+    subtitleLock.lock()
+    defer { subtitleLock.unlock() }
+    subtitleGeneration &+= 1
+    return subtitleGeneration
+  }
+
+  private func isCurrentSubtitle(_ generation: UInt64) -> Bool {
+    subtitleLock.lock()
+    defer { subtitleLock.unlock() }
+    return subtitleGeneration == generation
+  }
+
   // MARK: setup
 
   /// Create + initialize mpv, rendering into `layer` (its pointer is handed to mpv as `wid`, which the
@@ -87,9 +105,9 @@ final class MpvCore {
     // Defaults (overridable via `options`).
     var opts: [String: String] = [
       "vo": "avfoundation",
-      // Don't composite the OSD (subtitles) onto frames in the VO: our subtitles are burned/selected
-      // SERVER-SIDE (Plex PUT ?subtitleStreamID= + transcode), so mpv's OSD isn't our render path. Compositing
-      // does per-frame CoreImage work that widens the VO↔main coupling on tvOS. Matches plezy + streamyfin.
+      // Don't composite the OSD onto the video frames: the VO draws it (subtitles included) in its own overlay
+      // layer above the video instead. Compositing does per-frame CoreImage work that widens the VO↔main
+      // coupling on tvOS.
       "avfoundation-composite-osd": "no",
       "hwdec": "videotoolbox",
       "hwdec-codecs": "all",
@@ -158,7 +176,11 @@ final class MpvCore {
   /// ONE shared engine, persistent properties an audio track set (`loop-file`, faded-down `volume`, `speed`)
   /// would otherwise bleed into the next program — so a video load RESETS them, and an audio load starts
   /// SILENT (JS fades the bumper bed in / a radio caller sets its level) + suppresses cover-art-as-video.
-  func load(url: String, startTime: Double, mode: String = "video") {
+  ///
+  /// `subtitleSid` / `subtitleFile` are the server's subtitle instruction for THIS file (video loads only): select
+  /// track `sid` (0 = none, the `sid=no` baseline stays), after loading the sidecar file when given.
+  func load(url: String, startTime: Double, mode: String = "video", subtitleSid: Int = 0, subtitleFile: String? = nil) {
+    _ = nextSubtitleGeneration()
     loadedEmitted = false
     firstFrameEmitted = false
     cancelFade()
@@ -169,6 +191,7 @@ final class MpvCore {
     // comma-joined arg, and are scoped to THIS file's playback (they persist through seeks, not reloads).
     var fileOpts: [String] = []
     if startTime > 0 { fileOpts.append("start=\(Int(startTime))") }
+    if mode != "audio" { fileOpts.append(contentsOf: Self.subtitleLoadOptions(sid: subtitleSid, file: subtitleFile)) }
     if mode == "audio" {
       // Audio-only: never decode a video track or draw an mp3/m4a's embedded cover art to the surface.
       fileOpts.append("vid=no")
@@ -200,6 +223,67 @@ final class MpvCore {
     var args = ["loadfile", url, "append", "-1"]
     if startTime > 0 { args.append("start=\(Int(startTime))") }
     command(args)
+  }
+
+  /// The per-file `loadfile` options for a subtitle: the sidecar first (`sub-files-append`, so it exists when the
+  /// file opens), then the track to select. The file goes through mpv's fixed-length quoting (`%<bytes>%value`),
+  /// so a `,` `=` or `:` in a URL can never split into another option. No subtitle → no options.
+  static func subtitleLoadOptions(sid: Int, file: String?) -> [String] {
+    guard sid > 0 else { return [] }
+    var opts: [String] = []
+    if let file, !file.isEmpty { opts.append("sub-files-append=%\(file.utf8.count)%\(file)") }
+    opts.append("sid=\(sid)")
+    return opts
+  }
+
+  /// Switch the PLAYING file's subtitle in place (no reload): select track `sid` (0 = off), or load the sidecar
+  /// `file` and select it. Everything is async: `sub-add` waits for the download inside mpv, and the track-list
+  /// reads run on our mpv queue, never on main. The new track is selected only if no newer pick or load happened
+  /// meanwhile, so the latest choice always wins. A sidecar this file already loaded is reused, not added twice.
+  func setSubtitle(sid: Int, file: String?) {
+    let generation = nextSubtitleGeneration()
+    guard let file, !file.isEmpty else {
+      setProperty("sid", sid > 0 ? String(sid) : "no")
+      return
+    }
+    queue.async { [weak self] in
+      guard let self, self.mpv != nil else { return }
+      if let id = self.externalSubtitleId(file) {
+        self.selectSubtitle(id, ifCurrent: generation)
+        return
+      }
+      self.commandAsync(["sub-add", file, "auto"]) { [weak self] result in
+        guard let self, case .success = result else { return }
+        self.queue.async {
+          guard let id = self.externalSubtitleId(file) else {
+            self.log.error("subtitle sidecar didn't load")
+            return
+          }
+          self.selectSubtitle(id, ifCurrent: generation)
+        }
+      }
+    }
+  }
+
+  private func selectSubtitle(_ id: Int64, ifCurrent generation: UInt64) {
+    guard isCurrentSubtitle(generation) else { return }
+    setProperty("sid", String(id))
+  }
+
+  /// The track id of the external subtitle loaded from `file`, or nil. Synchronous reads: call on `queue` only.
+  private func externalSubtitleId(_ file: String) -> Int64? {
+    guard let mpv else { return nil }
+    var count = Int64(0)
+    mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count)
+    var i = count - 1
+    while i >= 0 {
+      if getString("track-list/\(i)/type") == "sub", getString("track-list/\(i)/external-filename") == file {
+        var id = Int64(0)
+        if mpv_get_property(mpv, "track-list/\(i)/id", MPV_FORMAT_INT64, &id) >= 0 { return id }
+      }
+      i -= 1
+    }
+    return nil
   }
 
   func stop() { command(["stop"]) }

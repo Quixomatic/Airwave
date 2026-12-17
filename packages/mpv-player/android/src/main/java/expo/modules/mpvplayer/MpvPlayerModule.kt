@@ -18,6 +18,7 @@ import expo.modules.kotlin.modules.ModuleDefinition
 class MpvPlayerModule : Module() {
   /** Headless audio-only core, created lazily on first `audioLoad`, independent of the video `View`. */
   private var audio: MpvAudioCore? = null
+  private val sdrIsEmbed by lazy { deviceSdrIsEmbed() }
 
   override fun definition() = ModuleDefinition {
     Name("MpvPlayer")
@@ -81,6 +82,11 @@ class MpvPlayerModule : Module() {
       mapOf("width" to w, "height" to h, "hdr" to (hdrTypes?.isNotEmpty() == true))
     }
 
+    // Whether the player draws subtitles itself over a program of this dynamic range: not on the
+    // `mediacodec_embed` video output (HDR everywhere, SDR on the SoCs in `needsEmbedForSdr`), which shows no mpv
+    // overlay. The app then asks the server to burn subtitles in. Synchronous, view-less.
+    Function("drawsSubtitles") { hdr: Boolean -> drawsSubtitles(hdr, sdrIsEmbed) }
+
     OnDestroy {
       audio?.dispose()
       audio = null
@@ -105,6 +111,10 @@ class MpvPlayerModule : Module() {
       Prop("contentFit") { view: MpvPlayerView, fit: String -> view.setContentFit(fit) }
       Prop("audioTrack") { view: MpvPlayerView, id: Int -> view.setAudioTrack(id) }
       Prop("subtitleTrack") { view: MpvPlayerView, id: Int -> view.setSubtitleTrack(id) }
+      // The server's subtitle instruction for the current source: track `sid` (0 = none), after loading the
+      // sidecar file when given. Per-file load options; a change on the same source switches in place.
+      Prop("subtitleSid") { view: MpvPlayerView, sid: Int -> view.setSubtitleSid(sid) }
+      Prop("subtitleFile") { view: MpvPlayerView, file: String? -> view.setSubtitleFile(file) }
       Prop("audioMode") { view: MpvPlayerView, mode: String -> view.setAudioMode(mode) }
       Prop("options") { view: MpvPlayerView, options: Map<String, String>? -> view.options = options ?: emptyMap() }
 

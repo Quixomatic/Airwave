@@ -6,6 +6,7 @@ import { scaled } from "@/features/guide/layout";
 import { PageHeader, Pill, SectionLabel, SettingRow, useSettingsPage } from "@/features/settings/settings-ui";
 import { type AudioMode, setAudioMode, useAudioMode } from "@/lib/audio-pref";
 import { getSubtitleCarry, setSubtitleCarry, useSubtitleCarry } from "@/lib/subtitle-pref";
+import { getSubtitleRender, setSubtitleRender, useSubtitleRender } from "@/lib/subtitle-render-pref";
 
 /**
  * /settings/audio — how this device sends audio to your TV / receiver. The native player (mpv) decodes
@@ -38,6 +39,7 @@ function channelLabel(n: number): string {
 export default function AudioSettings() {
   const mode = useAudioMode();
   const carry = useSubtitleCarry();
+  const subRender = useSubtitleRender();
 
   // Live probe of what the current output route advertises — NOT a cached diagnostic (it changes when a
   // soundbar/receiver is plugged in or switched). If maxChannels ≥ 6 in Multichannel mode, real surround
@@ -49,12 +51,13 @@ export default function AudioSettings() {
     return () => { alive = false; };
   }, []);
 
+  const toggleSubRender = () => setSubtitleRender(getSubtitleRender() === "burn" ? "auto" : "burn");
   const toggleCarry = () => setSubtitleCarry(!getSubtitleCarry());
-  const { sel } = useSettingsPage(OPTIONS.length + 1, (i) => (i < OPTIONS.length ? setAudioMode(OPTIONS[i]!.mode) : toggleCarry()));
+  const { sel } = useSettingsPage(OPTIONS.length + 2, (i) => (i < OPTIONS.length ? setAudioMode(OPTIONS[i]!.mode) : i === OPTIONS.length ? toggleCarry() : toggleSubRender()));
 
   return (
     <View>
-      <PageHeader title="Audio" subtitle="How this device sends audio to your TV or receiver, and keeps your subtitles." />
+      <PageHeader title="Audio" subtitle="How this device sends audio to your TV or receiver, and handles subtitles." />
 
       {out && out.maxChannels > 0 && (
         <View style={scaled({ flexDirection: "row", flexWrap: "wrap", gap: 28, paddingVertical: 16, paddingHorizontal: 22, borderRadius: 14, backgroundColor: "rgba(148,163,184,0.06)", marginBottom: 8 })}>
@@ -88,9 +91,20 @@ export default function AudioSettings() {
         onPress={toggleCarry}
         right={<Pill tone={carry ? "accent" : "muted"}>{carry ? "On" : "Off"}</Pill>}
       />
+      <SettingRow
+        label="Subtitle rendering"
+        sublabel={
+          subRender === "burn"
+            ? "Always burn in: your server burns every subtitle into the video, which needs a transcode. Applies from the next subtitle pick or program."
+            : "Automatic: this device draws subtitles itself whenever the program plays directly, with no transcode, and your server burns them in otherwise. Applies from the next subtitle pick or program."
+        }
+        focused={sel === OPTIONS.length + 1}
+        onPress={toggleSubRender}
+        right={<Pill tone={subRender === "burn" ? "muted" : "accent"}>{subRender === "burn" ? "Always burn in" : "Automatic"}</Pill>}
+      />
 
       <Text style={scaled({ marginTop: 22, fontSize: 14, lineHeight: 21, color: "#64748b", maxWidth: 640 })}>
-        The player streams directly from your server and decodes the audio on-device — this setting only
+        The player streams directly from your server and decodes the audio on-device — the audio output setting only
         changes the speaker layout it outputs, so switching it never forces a transcode or breaks a track.
       </Text>
     </View>

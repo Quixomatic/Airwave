@@ -391,6 +391,7 @@ function DeliveryReadout({ delivery, accent }: { delivery: Delivery; accent: str
         {delivery.container && <DeliveryChip main={delivery.container} />}
         {delivery.videoCodec && <DeliveryChip main={delivery.videoCodec} sub={delivery.videoDecision} />}
         {delivery.audioCodec && <DeliveryChip main={delivery.audioCodec} sub={delivery.audioDecision} />}
+        {delivery.subtitle && <DeliveryChip main={`${delivery.subtitle.codec} subs`} sub={delivery.subtitle.how === "native" ? "native" : "burned in"} />}
         {delivery.connection && (
           <View style={scaled({ paddingVertical: 5, paddingHorizontal: 12, borderRadius: 6, backgroundColor: delivery.connection === "local" ? "rgba(148,163,184,0.14)" : hexA(accent, 0.13) })}>
             <Text style={scaled({ fontSize: 15, fontWeight: "700", color: delivery.connection === "local" ? "#dfe4ec" : accent })}>{CONN_LABEL[delivery.connection].toUpperCase()}</Text>

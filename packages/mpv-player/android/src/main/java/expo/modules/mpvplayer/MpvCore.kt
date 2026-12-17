@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
 /** Events surfaced from the mpv flows up to the Expo view (mirrors the iOS `MpvCoreDelegate`). */
@@ -72,7 +73,7 @@ class MpvCore(private val appContext: Context) {
   // This says what the DEVICE does with SDR; it is not "the VO in use right now" (an HDR program is on embed
   // everywhere). The view asks `isEmbed` for that, and uses this only for the "cover" rule (see `embedLetterboxRatio`).
   private val boardPlatform = systemProperty("ro.board.platform")
-  internal val sdrIsEmbed = needsEmbedForSdr(Build.HARDWARE, Build.BOARD, boardPlatform)
+  internal val sdrIsEmbed = deviceSdrIsEmbed()
   private val sdrVo = when {
     isNvidiaShield() -> "gpu"
     sdrIsEmbed -> "mediacodec_embed"
@@ -137,6 +138,12 @@ class MpvCore(private val appContext: Context) {
   // The program's dynamic range for the NEXT load ("hdr"|"sdr", or null = leave the VO alone: bumper/audio).
   // Set alongside url/start/mode; read by applyVoForLoad to pick the VO BEFORE the loadfile.
   private var pendingLoadDynamicRange: String? = null
+  // The subtitle for the NEXT load (track `sid`, 0 = none; plus a sidecar file to load first). Set with the url.
+  private var pendingLoadSubSid = 0
+  private var pendingLoadSubFile: String? = null
+  // Bumped by every load and every in-place subtitle switch (main thread only), so a sidecar download that finishes
+  // after a newer pick or a new file never selects its track.
+  private var subtitleGen = 0
 
   /** Stage the panel's HDR capability (see `supportsHdr`). Stored; not yet consulted by the VO decision. */
   fun setSupportsHdr(supported: Boolean) { supportsHdr = supported }
@@ -146,6 +153,9 @@ class MpvCore(private val appContext: Context) {
   /** Create + initialize mpv, then observe the state we surface to JS. `options` override the defaults. */
   fun setup(options: Map<String, String>) {
     scope.launch {
+      // libass here has no system font provider, so hand it a system font to draw subtitles with (a small file
+      // copy, done once, off the main thread). Null → only fonts a file embeds; text subtitles may not show.
+      val subtitleFont = withContext(Dispatchers.IO) { prepareSubtitleFont(appContext.filesDir) }
       val p = try {
         MpvPlayer.create(appContext) {
           // Android render path — the mpv-android / findroid recipe. Opens on the SDR VO; a program known to
@@ -187,6 +197,10 @@ class MpvCore(private val appContext: Context) {
           // Don't init the VO until a surface exists — mpv-android sets this to avoid a premature VO init
           // before surfaceCreated(); attachSurface() flips it back to "yes".
           setOption("force-window", "no")
+          subtitleFont?.let { (dir, family) ->
+            setOption("sub-fonts-dir", dir)
+            setOption("sub-font", family)
+          }
           for ((k, v) in options) setOption(k, v)
         }
       } catch (e: Exception) {
@@ -221,7 +235,7 @@ class MpvCore(private val appContext: Context) {
       // the VO up front for the (possibly HDR) program before its loadfile.
       pendingLoadUrl?.let {
         applyVoForLoad(p, pendingLoadMode, pendingLoadDynamicRange)
-        doLoad(p, it, pendingLoadStart, pendingLoadMode)
+        doLoad(p, it, pendingLoadStart, pendingLoadMode, pendingLoadSubSid, pendingLoadSubFile)
       }
     }
   }
@@ -235,8 +249,10 @@ class MpvCore(private val appContext: Context) {
    *
    * `dynamicRange` ("hdr"|"sdr") is the program's KNOWN dynamic range (server guide.hdr) — used to pick the
    * VO UP FRONT via applyVoForLoad, before the loadfile. `null` (bumper/audio) leaves the VO untouched.
+   * `subSid`/`subFile` are the server's subtitle instruction for THIS file (see `subtitleLoadOptions`); 0 = none.
    */
-  fun load(url: String, startTime: Double, mode: String = "video", dynamicRange: String? = null) {
+  fun load(url: String, startTime: Double, mode: String = "video", dynamicRange: String? = null, subSid: Int = 0, subFile: String? = null) {
+    subtitleGen++
     loadedEmitted = false
     firstFrameEmitted = false
     lastSizeW = 0
@@ -246,14 +262,49 @@ class MpvCore(private val appContext: Context) {
     pendingLoadStart = startTime
     pendingLoadMode = mode
     pendingLoadDynamicRange = dynamicRange
+    pendingLoadSubSid = subSid
+    pendingLoadSubFile = subFile
     // If the player is already up, load immediately; otherwise setup()'s create() runs it on completion.
     val p = player ?: return
     scope.launch {
       // Pick the VO for THIS program up front (HDR → mediacodec_embed, SDR → sdrVo), BEFORE the loadfile —
       // no first-frame probe, no mid-stream switch, no re-open. Bumper/audio loads leave the VO as-is.
       applyVoForLoad(p, mode, dynamicRange)
-      doLoad(p, url, startTime, mode)
+      doLoad(p, url, startTime, mode, subSid, subFile)
     }
+  }
+
+  /**
+   * Switch the PLAYING file's subtitle in place (no reload): select track `sid` (0 = off), or load the sidecar
+   * `file` and select it. `sub-add` waits for the download, which the wrapper runs off the main thread; the new
+   * track is selected only if no newer pick or load happened meanwhile, so the latest choice always wins. A sidecar
+   * this file already loaded is reused rather than added twice.
+   */
+  fun setSubtitle(sid: Int, file: String?) {
+    val gen = ++subtitleGen
+    launchOnPlayer { p ->
+      if (file.isNullOrEmpty()) {
+        p.setProperty("sid", if (sid > 0) sid.toString() else "no")
+        return@launchOnPlayer
+      }
+      val id = externalSubtitleId(p, file) ?: run {
+        p.command("sub-add", file, "auto")
+        externalSubtitleId(p, file)
+      }
+      if (id == null) android.util.Log.w("MpvCore", "subtitle sidecar didn't load")
+      else if (gen == subtitleGen) p.setProperty("sid", id.toString())
+    }
+  }
+
+  /** The track id of the external subtitle loaded from `file`, or null. */
+  private suspend fun externalSubtitleId(p: MpvPlayer, file: String): Int? {
+    val count = p.getInt("track-list/count") ?: 0
+    for (i in count - 1 downTo 0) {
+      if (p.getString("track-list/$i/type") == "sub" && p.getString("track-list/$i/external-filename") == file) {
+        return p.getInt("track-list/$i/id")
+      }
+    }
+    return null
   }
 
   /**
@@ -295,9 +346,10 @@ class MpvCore(private val appContext: Context) {
    * radio sets its level) + suppresses cover-art-as-video. Per-file options are ONE comma-joined arg, scoped
    * to this file (they survive seeks, not reloads).
    */
-  private suspend fun doLoad(p: MpvPlayer, url: String, startTime: Double, mode: String) {
+  private suspend fun doLoad(p: MpvPlayer, url: String, startTime: Double, mode: String, subSid: Int, subFile: String?) {
     val fileOpts = mutableListOf<String>()
     if (startTime > 0) fileOpts.add("start=${startTime.toInt()}")
+    if (mode != "audio") fileOpts.addAll(subtitleLoadOptions(subSid, subFile))
     if (mode == "audio") {
       fileOpts.add("vid=no")
       fileOpts.add("audio-display=no")
@@ -476,20 +528,6 @@ class MpvCore(private val appContext: Context) {
   private fun isNvidiaShield(): Boolean =
     Build.MANUFACTURER.equals("NVIDIA", ignoreCase = true) &&
       Build.MODEL.contains("SHIELD", ignoreCase = true)
-
-  /**
-   * A system property via the hidden `android.os.SystemProperties.get`, or null when it is unset or unreadable.
-   * Used for `ro.board.platform`, which has no public `Build` field before API 31 (`Build.SOC_MODEL`) and is where
-   * MediaTek TV builds keep the SoC name when `Build.BOARD` is a vendor codename (e.g. TCL's "C05").
-   */
-  private fun systemProperty(key: String): String? {
-    val value = try {
-      Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, key) as? String
-    } catch (e: Exception) {
-      null
-    }
-    return value?.takeIf { it.isNotBlank() }
-  }
 
   private inline fun launchOnPlayer(crossinline block: suspend (MpvPlayer) -> Unit) {
     scope.launch { player?.let { block(it) } }

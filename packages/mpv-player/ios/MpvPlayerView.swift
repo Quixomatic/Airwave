@@ -27,6 +27,12 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
   // Stored only so the props exist. See .plans/android-hdr-vo-predetect.md §2a.
   private var pendingDynamicRange: String?
   private var supportsHdr = false
+  // The subtitle for the current source, from the server's instruction: track `sid` (0 = none), after loading the
+  // sidecar `file` when there is one. Passed as per-file load options; a change on the SAME source switches in
+  // place. `appliedSubtitle` is what the loaded file was last told to show ("" = none, or an audio load).
+  private var pendingSubSid = 0
+  private var pendingSubFile: String?
+  private var appliedSubtitle = ""
   private var lastLoadedSource: String?
   private var applyScheduled = false
   private var lastWidth: Int = 0
@@ -79,6 +85,22 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     scheduleApply()
   }
   func setPendingStartTime(_ t: Double) { pendingStartTime = t }
+  func setSubtitleSid(_ sid: Int) {
+    pendingSubSid = sid
+    scheduleApply()
+  }
+  func setSubtitleFile(_ file: String?) {
+    pendingSubFile = (file?.isEmpty ?? true) ? nil : file
+    scheduleApply()
+  }
+  private var subtitleKey: String { pendingSubSid > 0 ? "\(pendingSubSid)|\(pendingSubFile ?? "")" : "" }
+
+  /// Load `src` with the staged mode and (video only) subtitle, and remember what the file shows.
+  private func loadStaged(_ src: String, startTime: Double) {
+    let video = currentMode != "audio"
+    appliedSubtitle = video ? subtitleKey : ""
+    core.load(url: src, startTime: startTime, mode: currentMode, subtitleSid: video ? pendingSubSid : 0, subtitleFile: video ? pendingSubFile : nil)
+  }
   func setPendingMode(_ mode: String) { pendingMode = (mode == "audio") ? "audio" : "video" }
   // Accepted for the 1:1 JS contract; iOS/tvOS handle HDR via display criteria, so these stay inert here.
   func setPendingHdr(_ dynamicRange: String?) { pendingDynamicRange = dynamicRange }
@@ -111,7 +133,7 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
   /// dead input: once a network stream has ended early (keep-open EOF), mpv won't reconnect on a seek.
   func reload(_ startTime: Double) {
     guard didSetup, let src = lastLoadedSource, !src.isEmpty else { return }
-    core.load(url: src, startTime: startTime, mode: currentMode)
+    loadStaged(src, startTime: startTime)
   }
   // Audio-only capabilities (bumper bed + radio) on the same single engine.
   func fadeVolume(_ target: Double, _ durationMs: Double) { core.fadeVolume(to: target, durationMs: durationMs) }
@@ -139,9 +161,17 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
       opts["audio-channels"] = audioMode
       didSetup = core.setup(layer: videoLayer, options: opts)
     }
-    guard pendingSource != lastLoadedSource else { return }
+    guard pendingSource != lastLoadedSource else {
+      // Same file: a subtitle change is switched in place (a video file only; an audio load shows none).
+      if let src = lastLoadedSource, !src.isEmpty, currentMode != "audio", subtitleKey != appliedSubtitle {
+        appliedSubtitle = subtitleKey
+        core.setSubtitle(sid: pendingSubSid, file: pendingSubFile)
+      }
+      return
+    }
     lastLoadedSource = pendingSource
     guard let src = pendingSource, !src.isEmpty else {
+      appliedSubtitle = ""
       core.stop()
       // Leaving playback (back to the guide) — drop the HDMI back to SDR for the UI.
       #if os(tvOS)
@@ -150,7 +180,7 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
       return
     }
     currentMode = pendingMode
-    core.load(url: src, startTime: pendingStartTime, mode: pendingMode)
+    loadStaged(src, startTime: pendingStartTime)
   }
 
   // MARK: MpvCoreDelegate → JS events

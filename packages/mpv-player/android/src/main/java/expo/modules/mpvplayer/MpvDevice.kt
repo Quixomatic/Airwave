@@ -1,5 +1,7 @@
 package expo.modules.mpvplayer
 
+import android.os.Build
+
 /**
  * The SoCs on which SDR is rendered through `mediacodec_embed` instead of gpu-next (see `MpvCore.sdrIsEmbed`),
  * as the start of their `Build.HARDWARE` / `Build.BOARD` / `ro.board.platform` (lowercase). Only a SoC where the gpu-next stall has been
@@ -33,4 +35,22 @@ private fun isListedSoc(value: String?): Boolean {
   return EMBED_FOR_SDR_SOCS.any { id ->
     soc.startsWith(id, ignoreCase = true) && soc.getOrNull(id.length)?.isDigit() != true
   }
+}
+
+/** This device's answer to [needsEmbedForSdr], from `Build` and `ro.board.platform`. */
+internal fun deviceSdrIsEmbed(): Boolean =
+  needsEmbedForSdr(Build.HARDWARE, Build.BOARD, systemProperty("ro.board.platform"))
+
+/**
+ * A system property via the hidden `android.os.SystemProperties.get`, or null when it is unset or unreadable.
+ * Used for `ro.board.platform`, which has no public `Build` field before API 31 (`Build.SOC_MODEL`) and is where
+ * MediaTek TV builds keep the SoC name when `Build.BOARD` is a vendor codename (e.g. TCL's "C05").
+ */
+internal fun systemProperty(key: String): String? {
+  val value = try {
+    Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, key) as? String
+  } catch (e: Exception) {
+    null
+  }
+  return value?.takeIf { it.isNotBlank() }
 }
