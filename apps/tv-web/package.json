@@ -1,6 +1,6 @@
 {
   "name": "tv-web",
-  "version": "0.16.36",
+  "version": "0.16.37",
   "private": true,
   "type": "module",
   "scripts": {

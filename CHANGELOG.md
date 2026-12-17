@@ -2,6 +2,19 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.37] - 2026-12-17
+
+Audio now plays in your preferred language when a program has it, and picking a track your device can decode no longer forces a transcode (closes #20).
+
+### Added
+- **Preferred audio languages.** A ranked "Preferred audio languages" setting on tv-tauri, tv-native and tv-web, saved per user with the 0.16.35 preferences. On tune-in the server plays the first of your languages the program has, never a commentary track, and within that language prefers a track the device can decode. An explicit audio pick still wins.
+- **Language-chosen and picked audio stay on direct play.** When the chosen track is one the device can decode and select itself, the server keeps the direct play and tells the client which track to use: an mpv track number on tv-tauri and tv-native, or the browser's track index on tv-web (now matched by language). Only a track the device can't decode or select falls back to a transcode, using the temporary Plex selection from 0.16.32.
+- **Per-file audio track on mpv clients.** tv-native (iOS, tvOS, Android) and tv-tauri pass the track as a per-file load option, so a pick never carries into the next file and the next program starts on its own track. In-place switches on Android are applied in order and can't land on the next file.
+- Automatic subtitles (0.16.35) now judge the audio that will actually play.
+
+### Notes
+- Clients that don't declare how they select audio (Roku, older builds) behave exactly as before. A saved preference never changes Plex's selection on a part whose prior selection can't be restored.
+
 ## [0.16.36] - 2026-12-17
 
 Subtitles you see drawn by the player can now be styled: size, colour, background and position, on desktop, Apple TV, iPad, Android TV and Fire TV, with size and background on the web player.
