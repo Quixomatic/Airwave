@@ -248,7 +248,7 @@ class MpvCore(private val appContext: Context) {
       // the VO up front for the (possibly HDR) program before its loadfile.
       pendingLoadUrl?.let {
         applyVoForLoad(p, pendingLoadMode, pendingLoadDynamicRange)
-        doLoad(p, it, pendingLoadStart, pendingLoadMode, pendingLoadSubSid, pendingLoadSubFile, pendingLoadAudioAid)
+        audioLock.withLock { doLoad(p, it, pendingLoadStart, pendingLoadMode, pendingLoadSubSid, pendingLoadSubFile, pendingLoadAudioAid) }
       }
     }
   }
@@ -294,7 +294,8 @@ class MpvCore(private val appContext: Context) {
       // Pick the VO for THIS program up front (HDR → mediacodec_embed, SDR → sdrVo), BEFORE the loadfile —
       // no first-frame probe, no mid-stream switch, no re-open. Bumper/audio loads leave the VO as-is.
       applyVoForLoad(p, mode, dynamicRange)
-      doLoad(p, url, startTime, mode, subSid, subFile, pendingLoadAudioAid)
+      // Under the audio lock: an in-place switch for the previous file finishes before this loadfile, never after it.
+      audioLock.withLock { doLoad(p, url, startTime, mode, subSid, subFile, pendingLoadAudioAid) }
     }
   }
 

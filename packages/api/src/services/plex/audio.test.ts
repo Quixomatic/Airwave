@@ -153,6 +153,16 @@ describe("getPlaybackInfo chooses audio by pick and preferred language", () => {
     expect(info?.audio).toBeUndefined();
   });
 
+  test("a preference never changes a part with no audio selection to restore", async () => {
+    const engNoSel = { id: 2, streamType: 2, index: 1, codec: "aac", channels: 2, languageCode: "eng", default: true };
+    const jpnDts = { id: 6, streamType: 2, index: 2, codec: "dts", channels: 6, languageCode: "jpn" };
+    const calls = fakePlex([engNoSel, jpnDts], "aac");
+    const info = await resolve({ caps: mpvCaps, audioSelect: ["aid"], audioLangs: ["ja"] });
+    expect(info?.mode).toBe("hls");
+    expect(puts(calls)).toEqual([]);
+    expect(info?.audio).toBeUndefined();
+  });
+
   test("ties among preferred tracks follow the file's default flag, not Plex's live selection", async () => {
     const engA = { id: 7, streamType: 2, index: 1, codec: "aac", channels: 2, languageCode: "eng", default: true };
     const engB = { id: 8, streamType: 2, index: 2, codec: "aac", channels: 2, languageCode: "eng", selected: true };

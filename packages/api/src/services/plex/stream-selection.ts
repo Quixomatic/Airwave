@@ -121,8 +121,8 @@ const selectionQuery = (s: Partial<Selection>) => {
  * If this throws (the client gave up), it has already restored and released.
  *
  * `audioApplied` says whether the part's audio is `want.audioStreamId` for the decision: already selected, or the PUT
- * succeeded. With `audioOnlyIfRestorable`, the audio is left alone (not applied) when the prior selection can't be
- * read, so a change nobody asked for explicitly is never left behind on the shared part.
+ * succeeded. With `audioOnlyIfRestorable`, the audio is left alone (not applied) when the prior audio selection can't
+ * be read back (restore needs it), so a change nobody asked for explicitly is never left behind on the shared part.
  */
 export async function selectStreamsTransiently(
   t: SelectionTarget,
@@ -164,7 +164,7 @@ export async function selectStreamsTransiently(
     prior = await readSelection(t, t.signal);
     const set: Partial<Selection> = {};
     let audioApplied = want.audioStreamId == null || want.audioStreamId === prior?.audioStreamId;
-    if (!audioApplied && (prior || !opts.audioOnlyIfRestorable)) set.audioStreamId = want.audioStreamId;
+    if (!audioApplied && (prior?.audioStreamId || !opts.audioOnlyIfRestorable)) set.audioStreamId = want.audioStreamId;
     if (want.subtitleStreamId != null && want.subtitleStreamId !== prior?.subtitleStreamId)
       set.subtitleStreamId = want.subtitleStreamId;
     if (set.audioStreamId != null || set.subtitleStreamId != null) {
