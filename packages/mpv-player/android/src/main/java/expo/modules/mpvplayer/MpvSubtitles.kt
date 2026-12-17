@@ -63,3 +63,9 @@ internal fun prepareSubtitleFont(filesDir: File): Pair<String, String>? = runCat
   if (!target.exists() || target.length() != src.length()) src.copyTo(target, overwrite = true)
   dir.absolutePath to font.family
 }.getOrNull()
+
+/** The mpv properties the subtitle style may set (appearance only: never track selection or discovery like sub-auto). */
+val SUBTITLE_STYLE_PROPERTIES = setOf(
+  "sub-scale", "sub-color", "sub-border-style", "sub-border-size", "sub-border-color",
+  "sub-back-color", "sub-shadow-offset", "sub-pos", "sub-ass-override",
+)

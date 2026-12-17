@@ -97,6 +97,12 @@ export interface MpvPlayerViewProps extends ViewProps {
   subtitleSid?: number;
   subtitleFile?: string | null;
   /**
+   * How subtitles mpv draws look: mpv `sub-*` property/value pairs (size, color, border style, position, ASS
+   * override). Applied at setup and live on every change, so the subtitle on screen restyles with no reload.
+   * Only appearance properties are applied (never `sub-auto` or track selection). Burned-in subtitles are part of the video and can't change.
+   */
+  subtitleStyle?: Record<string, string>;
+  /**
    * Audio channel handling (mpv `audio-channels`). `"auto"` (default) uses the full negotiated route —
    * real 5.1/7.1 LPCM to an AVR/soundbar; `"stereo"` forces a fold-down. Applied at init and switchable
    * live (the caller reloads the current program for a switch to take effect).

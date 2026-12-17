@@ -10,6 +10,7 @@ import { useGuide } from "@/hooks/queries";
 import { api } from "@/lib/api";
 import { useAudioMode } from "@/lib/audio-pref";
 import { LAYER, onInputActivity, useKeyLayer } from "@/lib/input";
+import { useMpvSubtitleStyle } from "@/lib/subtitle-style";
 import { C } from "@/lib/theme";
 
 import { BumperCard } from "./bumper-card";
@@ -183,6 +184,7 @@ function PlayerHost({
   // Device audio-output pref (Settings → Audio). Reactive: flipping it reloads the current program with
   // the new mpv `audio-channels` (see useTvPlayer's reload key + the MpvPlayerView `audioMode` prop).
   const audioMode = useAudioMode();
+  const subtitleStyle = useMpvSubtitleStyle();
   // The panel's HDR capability (Android Display probe; null off Android → false). A device constant, staged
   // for the future display-gated VO decision — the native side stores but doesn't yet consult it.
   const supportsHdr = useMemo(() => mpvDisplay.getInfo()?.hdr ?? false, []);
@@ -264,7 +266,7 @@ function PlayerHost({
         // Subtitles OFF by default: mpv otherwise auto-selects the embedded/forced sub track (sid=auto). A picked
         // subtitle comes from the server's instruction: a track (or sidecar) mpv draws on a direct play, passed per
         // file as subtitleSid/subtitleFile; otherwise Plex burns it into a transcode and mpv shows none.
-        <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} options={{ sid: "no", "sub-auto": "no" }} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full ? "contain" : "cover"} />
+        <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} options={{ sid: "no", "sub-auto": "no" }} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full ? "contain" : "cover"} />
       )}
 
       {/* bumper interstitial — full (blurred art + big title + donut) or compact (mini feed) */}

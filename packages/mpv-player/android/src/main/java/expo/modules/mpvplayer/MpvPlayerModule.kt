@@ -116,6 +116,8 @@ class MpvPlayerModule : Module() {
       Prop("subtitleSid") { view: MpvPlayerView, sid: Int -> view.setSubtitleSid(sid) }
       Prop("subtitleFile") { view: MpvPlayerView, file: String? -> view.setSubtitleFile(file) }
       Prop("audioMode") { view: MpvPlayerView, mode: String -> view.setAudioMode(mode) }
+      // How subtitles look: mpv sub-* properties, applied once mpv exists and live on change (no reload).
+      Prop("subtitleStyle") { view: MpvPlayerView, style: Map<String, String>? -> view.setSubtitleStyle(style ?: emptyMap()) }
       Prop("options") { view: MpvPlayerView, options: Map<String, String>? -> view.options = options ?: emptyMap() }
 
       AsyncFunction("play") { view: MpvPlayerView -> view.play() }

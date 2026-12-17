@@ -52,6 +52,7 @@ import {
   useArmedAction,
   useSettingsPage,
 } from "./settings-ui";
+import { useSubtitleStyleRows } from "./subtitle-style-rows";
 
 /**
  * The settings section bodies — faithful ports of tv-web `routes/_auth/settings/*`. tv-tauri seams:
@@ -99,6 +100,7 @@ export function GeneralPage() {
       };
     }),
   ];
+  const subStyleRows = useSubtitleStyleRows();
 
   const modes: SubtitleMode[] = ["off", "on", "forced-only", "auto"];
   const generalRows = [
@@ -143,6 +145,7 @@ export function GeneralPage() {
         setSubCarryState(!subCarry);
       },
     },
+    ...subStyleRows,
     {
       label: "Check for updates",
       sublabel: updateSublabel(upd),

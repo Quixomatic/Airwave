@@ -301,6 +301,16 @@ final class MpvCore {
   /// Audio channel layout: `"auto"` uses the full negotiated route (real 5.1/7.1), `"stereo"` forces a
   /// fold-down. Applied when the audio chain is next (re)initialized, so callers reload the current file.
   func setAudioChannels(_ layout: String) { setProperty("audio-channels", layout) }
+  /// Restyle the subtitles mpv draws (`sub-*` runtime properties: size, color, border style, position, ASS override).
+  /// Async like every mutation here, so it never blocks main; the subtitle on screen changes with no reload.
+  func setSubtitleStyle(_ style: [String: String]) {
+    for (name, value) in style where Self.subtitleStyleProperties.contains(name) { setProperty(name, value) }
+  }
+  /// The mpv properties the subtitle style may set: appearance only, never track selection or discovery (sub-auto).
+  static let subtitleStyleProperties: Set<String> = [
+    "sub-scale", "sub-color", "sub-border-style", "sub-border-size", "sub-border-color",
+    "sub-back-color", "sub-shadow-offset", "sub-pos", "sub-ass-override",
+  ]
 
   /// Loop the current file at EOF (mpv `loop-file`) — for the ambient bumper bed + looping radio. A video
   /// load resets this to `no`, so it never bleeds into a program.

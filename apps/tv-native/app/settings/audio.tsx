@@ -4,6 +4,7 @@ import { Text, View } from "react-native";
 
 import { scaled } from "@/features/guide/layout";
 import { PageHeader, Pill, SectionLabel, SettingRow, useSettingsPage } from "@/features/settings/settings-ui";
+import { pressSubtitleStyleRow, SUBTITLE_STYLE_ROW_COUNT, SubtitleStyleRows } from "@/features/settings/subtitle-style-rows";
 import { type AudioMode, setAudioMode, useAudioMode } from "@/lib/audio-pref";
 import { getSubtitleCarry, setSubtitleCarry, useSubtitleCarry } from "@/lib/subtitle-pref";
 import { getSubtitleRender, setSubtitleRender, useSubtitleRender } from "@/lib/subtitle-render-pref";
@@ -53,7 +54,10 @@ export default function AudioSettings() {
 
   const toggleSubRender = () => setSubtitleRender(getSubtitleRender() === "burn" ? "auto" : "burn");
   const toggleCarry = () => setSubtitleCarry(!getSubtitleCarry());
-  const { sel } = useSettingsPage(OPTIONS.length + 2, (i) => (i < OPTIONS.length ? setAudioMode(OPTIONS[i]!.mode) : i === OPTIONS.length ? toggleCarry() : toggleSubRender()));
+  const styleFirst = OPTIONS.length + 2;
+  const { sel } = useSettingsPage(styleFirst + SUBTITLE_STYLE_ROW_COUNT, (i) =>
+    i >= styleFirst ? pressSubtitleStyleRow(i - styleFirst) : i < OPTIONS.length ? setAudioMode(OPTIONS[i]!.mode) : i === OPTIONS.length ? toggleCarry() : toggleSubRender(),
+  );
 
   return (
     <View>
@@ -102,6 +106,9 @@ export default function AudioSettings() {
         onPress={toggleSubRender}
         right={<Pill tone={subRender === "burn" ? "muted" : "accent"}>{subRender === "burn" ? "Always burn in" : "Automatic"}</Pill>}
       />
+
+      <SectionLabel>Subtitle style</SectionLabel>
+      <SubtitleStyleRows first={styleFirst} sel={sel} />
 
       <Text style={scaled({ marginTop: 22, fontSize: 14, lineHeight: 21, color: "#64748b", maxWidth: 640 })}>
         The player streams directly from your server and decodes the audio on-device — the audio output setting only

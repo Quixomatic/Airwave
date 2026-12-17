@@ -15,6 +15,18 @@ import {
   usePlaybackPrefs,
 } from "../../../lib/playback-prefs";
 import { getSubtitleRender, setSubtitleRender, type SubtitleRender } from "../../../lib/subtitle-pref";
+import {
+  choiceLabel,
+  getSubtitleStyle,
+  nextChoice,
+  setSubtitleStyle,
+  SUBTITLE_BACKGROUNDS,
+  SUBTITLE_SIZES,
+  type SubtitleStyle,
+} from "../../../lib/subtitle-style";
+
+const STYLE_NOTE =
+  "For subtitles this app shows itself (external subtitle files on a direct play); changes apply right away. Burned-in subtitles are part of the picture and can't be restyled.";
 
 /** /settings — General (the landing subpage). */
 export const Route = createFileRoute("/_auth/settings/")({
@@ -40,6 +52,12 @@ function General() {
       };
     }),
   ];
+  const [subStyle, setSubStyleState] = useState<SubtitleStyle>(getSubtitleStyle);
+  const updateStyle = (patch: Partial<SubtitleStyle>) => {
+    const next = { ...subStyle, ...patch };
+    setSubtitleStyle(next);
+    setSubStyleState(next);
+  };
   const subtitleRows: Array<{ label: string; sublabel: string; onClick: () => void; right?: ReactNode }> = [
     {
       label: `Subtitles by default: ${SUBTITLE_MODE_LABEL[prefs.subtitleMode]}`,
@@ -72,6 +90,16 @@ function General() {
         setSubtitleRender(next);
         setSubRenderState(next);
       },
+    },
+    {
+      label: `Subtitle size: ${choiceLabel(SUBTITLE_SIZES, subStyle.size)}`,
+      sublabel: `Select for the next size. ${STYLE_NOTE}`,
+      onClick: () => updateStyle({ size: nextChoice(SUBTITLE_SIZES, subStyle.size) }),
+    },
+    {
+      label: `Subtitle background: ${choiceLabel(SUBTITLE_BACKGROUNDS, subStyle.background)}`,
+      sublabel: `None, a dark outline around the letters, or a dark box behind the text. ${STYLE_NOTE}`,
+      onClick: () => updateStyle({ background: nextChoice(SUBTITLE_BACKGROUNDS, subStyle.background) }),
     },
     { label: "Back to guide", sublabel: "Return to live TV", onClick: () => void navigate({ to: "/" }) },
   ];

@@ -116,6 +116,58 @@ fn mpv_set_subtitle_track(mpv: State<'_, Arc<mpv::Mpv>>, sid: String) -> Result<
     mpv.set_property_string("sid", &sid)
 }
 
+/// Restyle the subtitles mpv draws (size, colour, background, position, ASS override). Runtime properties, so the
+/// subtitle on screen changes with no reload. Only the appearance properties in `SUBTITLE_STYLE_PROPERTIES` are
+/// accepted (never track selection or discovery like `sub-auto`); one that this libmpv rejects is logged and skipped,
+/// so the rest still apply.
+#[tauri::command]
+fn mpv_set_subtitle_style(mpv: State<'_, Arc<mpv::Mpv>>, props: Vec<(String, String)>) -> Result<(), String> {
+    for (name, value) in subtitle_style_props(props) {
+        if let Err(e) = mpv.set_property_string(&name, &value) {
+            log::warn!("subtitle style: {e}");
+        }
+    }
+    Ok(())
+}
+
+const SUBTITLE_STYLE_PROPERTIES: &[&str] = &[
+    "sub-scale",
+    "sub-color",
+    "sub-border-style",
+    "sub-border-size",
+    "sub-border-color",
+    "sub-back-color",
+    "sub-shadow-offset",
+    "sub-pos",
+    "sub-ass-override",
+];
+
+fn subtitle_style_props(props: Vec<(String, String)>) -> impl Iterator<Item = (String, String)> {
+    props
+        .into_iter()
+        .filter(|(name, _)| SUBTITLE_STYLE_PROPERTIES.contains(&name.as_str()))
+}
+
+#[cfg(test)]
+mod subtitle_style_tests {
+    use super::subtitle_style_props;
+
+    #[test]
+    fn only_appearance_properties_pass() {
+        let props = vec![
+            ("sub-scale".to_string(), "1.25".to_string()),
+            ("vo".to_string(), "null".to_string()),
+            ("sub-color".to_string(), "#FFFFFF00".to_string()),
+            ("sub-auto".to_string(), "fuzzy".to_string()),
+            ("sub-files-append".to_string(), "x".to_string()),
+            ("sub-ass-override".to_string(), "force".to_string()),
+            ("stream-open-filename".to_string(), "x".to_string()),
+        ];
+        let kept: Vec<_> = subtitle_style_props(props).map(|(k, _)| k).collect();
+        assert_eq!(kept, vec!["sub-scale", "sub-color", "sub-ass-override"]);
+    }
+}
+
 #[tauri::command]
 fn mpv_stop(mpv: State<'_, Arc<mpv::Mpv>>) -> Result<(), String> {
     mpv.command(&["stop"])
@@ -534,6 +586,7 @@ pub fn run() {
             mpv_set_audio_track,
             mpv_set_subtitle_track,
             mpv_add_subtitle,
+            mpv_set_subtitle_style,
             mpv_stop,
             mpv_set_region,
             mpv_fill_window,

@@ -219,6 +219,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) :
     audioMode = if (mode == "stereo") "stereo" else "auto"
     core.setAudioChannels(audioMode) // live switch (no-op until setup); JS reloads the program to apply
   }
+  fun setSubtitleStyle(style: Map<String, String>) = core.setSubtitleStyle(style)
 
   // MARK: imperative control (from module AsyncFunctions)
 
