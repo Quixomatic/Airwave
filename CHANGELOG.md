@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.35] - 2026-12-17
+
+Subtitles can now come on by default in the languages you prefer, saved to your account so every device follows them (closes #66).
+
+### Added
+- **Subtitle preferences per user.** "Subtitles by default" (Off, On, Forced only, or Auto), ranked preferred subtitle languages (up to 8) and "Prefer SDH" are new rows under Settings > General on tv-tauri, tv-web and tv-native. They're stored on the server per Airwave user (`GET`/`POST /api/v1/prefs/playback`, tRPC `prefs.*`), and each device keeps a local copy that works offline and syncs at launch and sign-in. The saved copy belongs to the signed-in account.
+- **The server picks the track.** On tune-in the client sends its preferences, and the server resolves them using the shared language matching: languages in your order, a full track before a forced one, SDH when you prefer it, a natively drawn track over a burned-in one. No match leaves subtitles off. **Auto** turns subtitles on when the audio that will actually play isn't in one of your languages, and otherwise shows forced subtitles only.
+- An explicit pick, turning subtitles off, or the 0.16.31 carry-over wins for the rest of the channel; a new channel goes back to your preference. The player's picker shows the track the server actually turned on.
+
+### Migration
+- Adds a `user_preference` table (`20261217030000_add_user_playback_prefs`), applied automatically on server start. Preferred audio languages are stored now and used by a follow-up release.
+
 ## [0.16.34] - 2026-12-17
 
 Apple TV, iPad, Android TV and Fire TV now draw subtitles themselves on direct play, so turning subtitles on no longer forces a Plex transcode (the same change desktop got in 0.16.30).
