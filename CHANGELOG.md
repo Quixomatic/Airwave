@@ -2,6 +2,19 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.16.36] - 2026-12-17
+
+Subtitles you see drawn by the player can now be styled: size, colour, background and position, on desktop, Apple TV, iPad, Android TV and Fire TV, with size and background on the web player.
+
+### Added
+- **Subtitle style settings** (stored per device): Size (80, 100, 125 or 150%), Text colour (white, yellow, cyan or green), Background (none, outline or box), Position (three heights), and "Use the file's ASS styling" (with it on, only size and position apply to styled ASS lines). They live under Settings > General on tv-tauri, Settings > Audio > Subtitle style on tv-native, and Settings > General on tv-web (size and background only, via `::cue`). Roku follows the system caption style.
+- Changes apply live to the playing program with no reload. On mpv clients they map to `sub-*` properties; tvOS calls stay asynchronous, and Android applies them in order under a lock so a stale write can't win.
+- Burned-in subtitles can't be restyled; each setting's help text says so.
+
+### Notes
+- The default "Outline" uses an explicit border, so subtitles look slightly bolder than mpv's built-in default and the same on every platform.
+- The native bridges accept only the nine appearance properties these settings use.
+
 ## [0.16.35] - 2026-12-17
 
 Subtitles can now come on by default in the languages you prefer, saved to your account so every device follows them (closes #66).

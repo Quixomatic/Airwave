@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "airwave"
-version = "0.16.35"
+version = "0.16.36"
 dependencies = [
  "futures",
  "gtk",
