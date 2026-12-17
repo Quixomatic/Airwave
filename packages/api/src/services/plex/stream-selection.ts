@@ -128,11 +128,15 @@ export async function selectStreamsTransiently(
   const restore = async () => {
     try {
       if (!temp || !prior) return;
-      const now = await readSelection(t);
+      const now = (await readSelection(t)) ?? (await readSelection(t));
+      if (!now) {
+        console.warn(`[plex] part ${t.partId}: current stream selection unreadable, leaving it as is`);
+        return;
+      }
       const back: Partial<Selection> = {};
-      if (temp.audioStreamId != null && prior.audioStreamId && (!now || now.audioStreamId === temp.audioStreamId))
+      if (temp.audioStreamId != null && prior.audioStreamId && now.audioStreamId === temp.audioStreamId)
         back.audioStreamId = prior.audioStreamId;
-      if (temp.subtitleStreamId != null && (!now || now.subtitleStreamId === temp.subtitleStreamId))
+      if (temp.subtitleStreamId != null && now.subtitleStreamId === temp.subtitleStreamId)
         back.subtitleStreamId = prior.subtitleStreamId;
       if (back.audioStreamId == null && back.subtitleStreamId == null) return;
       const res = await fetch(`${t.baseUrl}/library/parts/${t.partId}?${selectionQuery(back).toString()}`, {

@@ -171,6 +171,15 @@ describe("transient stream selection", () => {
     expect(plex.calls.filter((c) => c.startsWith("PUT")).at(-1)).toBe("PUT /library/parts/77?allParts=0&audioStreamID=5");
   });
 
+  test("a selection that can't be re-read after the decision is left alone, not overwritten blind", async () => {
+    const plex = fakePlex({ sub: "0", metadataFails: (n) => n >= 3 });
+    const info = await resolve({ subtitleStreamId: "10" });
+    expect(info?.mode).toBe("hls");
+    expect(plex.decided.map((d) => d.sub)).toEqual(["10"]);
+    expect(plex.calls.filter((c) => c.startsWith("PUT"))).toEqual(["PUT /library/parts/77?allParts=0&subtitleStreamID=10"]);
+    expect(plex.calls.filter((c) => c.startsWith("GET /library/metadata"))).toHaveLength(4);
+  });
+
   test("a failed restore never fails playback, and the part is released", async () => {
     const plex = fakePlex({ restoreFails: true });
     const info = await resolve({ subtitleStreamId: "10" });
