@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { MpvPlayerViewRef } from "@airwave/mpv-player";
+import { mpvDisplay, type MpvPlayerViewRef } from "@airwave/mpv-player";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 
@@ -8,9 +8,11 @@ import { getServerUrl, getToken } from "@/lib/auth";
 import { APP_VERSION } from "@/lib/app-info";
 import { deviceId } from "@/lib/device";
 import { getSubtitleCarry } from "@/lib/subtitle-pref";
+import { getSubtitleRender } from "@/lib/subtitle-render-pref";
 
 import { initialFreezeState, stepFreeze } from "./freeze-recovery";
 import { buildDiagnostics, EventLog, PROBLEM_OUTCOMES, sessionKey } from "./playback-diagnostics";
+import { subtitleCaps, subtitleForPlayer } from "./subtitle-delivery";
 
 /**
  * The tv-native channel player — the effectiveTime clock + DVR ported from tv-web's `use-tv-player`,
@@ -47,6 +49,8 @@ export type Delivery = {
   connection: "local" | "remote" | "relay" | null;
   /** The subtitle the server showed (null: none, or an older server that doesn't say). */
   subtitleStreamId?: string | null;
+  /** The selected subtitle: drawn by mpv ("native") or burned into a Plex transcode ("burn"). */
+  subtitle?: { codec: string; how: "native" | "burn" } | null;
 };
 
 export type ScrubberSegment = { kind: "PROGRAM" | "BUMPER"; leftPct: number; widthPct: number; current: boolean; fillPct: number };
@@ -123,6 +127,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   // so there's no first-frame HDR detect / re-open. Bumper/audio loads deliberately DON'T update it — and the
   // native side ignores it for audio mode anyway — so an HDR→bumper→HDR run never churns the VO. iOS ignores it.
   const [dynamicRange, setDynamicRange] = useState<"hdr" | "sdr">("sdr");
+  // The server's subtitle instruction for the current program's file (track sid, plus a sidecar to load first),
+  // set alongside `source`: the view passes it as per-file load options, or switches in place on the same file.
+  const [subtitle, setSubtitle] = useState<{ sid: number; file: string | null }>({ sid: 0, file: null });
   const positionSecRef = useRef(0); // latest onProgress currentTime (seconds); the effectiveTime clock reads this
   const playingRef = useRef(false);
   // audioMode is client-side only (mpv output layout — not a server param), but it's in the reload key so
@@ -328,7 +335,10 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         const requestedSub = optionsRef.current.subtitleStreamId;
         let info: MediaInfo;
         try {
-          info = await api.media(channelId, entry.slot.ratingKey, offset, { deviceId: deviceId(), quality: optionsRef.current.quality, audioStreamId: optionsRef.current.audioStreamId, subtitleStreamId: optionsRef.current.subtitleStreamId, ...(getSubtitleCarry() && subCarryRef.current ? { subtitleLang: subCarryRef.current.lang, subtitleLabel: subCarryRef.current.label, subtitleForced: subCarryRef.current.forced } : {}) });
+          // Ask for subtitles mpv can draw itself, unless this program will play on a video output that draws none
+          // (Android's mediacodec_embed: HDR, or SDR on the SoCs that use it): then the server burns them in.
+          const subs = subtitleCaps(getSubtitleRender(), mpvDisplay.drawsSubtitles(!!entry.slot.guide.hdr));
+          info = await api.media(channelId, entry.slot.ratingKey, offset, { deviceId: deviceId(), quality: optionsRef.current.quality, audioStreamId: optionsRef.current.audioStreamId, subtitleStreamId: optionsRef.current.subtitleStreamId, subs, ...(getSubtitleCarry() && subCarryRef.current ? { subtitleLang: subCarryRef.current.lang, subtitleLabel: subCarryRef.current.label, subtitleForced: subCarryRef.current.forced } : {}) });
         } catch (err) {
           if (gen !== genRef.current) return;
           note(`media request failed: ${err instanceof Error ? err.message : "unknown"}`);
@@ -355,6 +365,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           audioDecision: info.decision?.audioDecision ?? null,
           connection: info.connection ?? null,
           subtitleStreamId: info.subtitle?.streamId ?? null,
+          subtitle: info.subtitle ? { codec: info.subtitle.codec, how: info.subtitle.delivery === "burn" ? "burn" : "native" } : null,
         };
         const loaded: Current = { index: slots.indexOf(entry), kind: "PROGRAM", startS: entry.startS, endS: entry.endS, ratingKey: entry.slot.ratingKey, guide: entry.slot.guide, offset, playStartCurrentTime: 0, baselineReady: false, session: info.session, mode: info.mode, delivery };
         swapTranscode(info.session ? { channelId, session: info.session } : null);
@@ -367,6 +378,10 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         // the timeline we already fetched, so this works against a server that predates that field (no server
         // upgrade required). Neither → SDR (gpu-next tone-maps, the safe default).
         setDynamicRange((info.hdr ?? entry.slot.guide.hdr) ? "hdr" : "sdr");
+        // The subtitle mpv draws for this file (none when burned in or off). On the same file the view switches it
+        // in place; on a new file it rides the load.
+        const sub = subtitleForPlayer(info.subtitle);
+        setSubtitle((s) => (s.sid === sub.sid && s.file === sub.file ? s : sub));
         // mpv loads by setting the source prop; `startTime` opens direct-play AT the offset (loadfile
         // start=). Baseline is set in onLoad/onFirstFrame — see the event handlers below.
         logCtxRef.current = {
@@ -950,5 +965,5 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     [onLoad, onFirstFrame, onProgress, onBuffering, onError, onEnd],
   );
 
-  return { viewRef, source, startTime, mode, dynamicRange, videoEvents, status, controls, tracks, titleOf };
+  return { viewRef, source, startTime, mode, dynamicRange, subtitle, videoEvents, status, controls, tracks, titleOf };
 }

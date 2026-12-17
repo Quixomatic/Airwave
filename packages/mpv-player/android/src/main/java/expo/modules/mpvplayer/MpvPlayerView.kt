@@ -40,6 +40,12 @@ class MpvPlayerView(context: Context, appContext: AppContext) :
   // Dynamic range for the NEXT load ("hdr" | "sdr" | null). Set alongside `source` (from the server's
   // guide.hdr), read by applySource → core.load to pick the VO up front. null (bumper/audio) leaves the VO.
   private var pendingDynamicRange: String? = null
+  // The subtitle for the current source, from the server's instruction: track `sid` (0 = none), after loading the
+  // sidecar `file` when there is one. Passed as per-file load options; a change on the SAME source switches in
+  // place. `appliedSubtitle` is what the loaded file was last told to show ("" = none, or an audio load).
+  private var pendingSubSid = 0
+  private var pendingSubFile: String? = null
+  private var appliedSubtitle = ""
   private var lastLoadedSource: String? = null
   private var applyScheduled = false
   private var disposed = false
@@ -157,6 +163,25 @@ class MpvPlayerView(context: Context, appContext: AppContext) :
     pendingStartTime = t
   }
 
+  fun setSubtitleSid(sid: Int) {
+    pendingSubSid = sid
+    scheduleApply()
+  }
+
+  fun setSubtitleFile(file: String?) {
+    pendingSubFile = file?.takeIf { it.isNotEmpty() }
+    scheduleApply()
+  }
+
+  private fun subtitleKey(): String = if (pendingSubSid > 0) "$pendingSubSid|${pendingSubFile.orEmpty()}" else ""
+
+  /** Load `src` with the staged mode, range and (video only) subtitle, and remember what the file shows. */
+  private fun loadStaged(src: String, startTime: Double) {
+    val video = pendingMode != "audio"
+    appliedSubtitle = if (video) subtitleKey() else ""
+    core.load(src, startTime, pendingMode, pendingDynamicRange, if (video) pendingSubSid else 0, if (video) pendingSubFile else null)
+  }
+
   fun setPendingMode(mode: String) {
     pendingMode = if (mode == "audio") "audio" else "video"
   }
@@ -207,7 +232,7 @@ class MpvPlayerView(context: Context, appContext: AppContext) :
     if (disposed || !didSetup) return
     val src = lastLoadedSource
     if (src.isNullOrEmpty()) return
-    core.load(src, startTime, pendingMode, pendingDynamicRange)
+    loadStaged(src, startTime)
   }
   // Audio-only capabilities (bumper bed + radio) on the same single engine.
   fun fadeVolume(target: Double, durationMs: Double) = core.fadeVolume(target, durationMs)
@@ -234,16 +259,24 @@ class MpvPlayerView(context: Context, appContext: AppContext) :
       core.setup(options + mapOf("audio-channels" to audioMode))
       didSetup = true
     }
-    if (pendingSource == lastLoadedSource) return
+    if (pendingSource == lastLoadedSource) {
+      // Same file: a subtitle change is switched in place (a video file only; an audio load shows none).
+      if (!lastLoadedSource.isNullOrEmpty() && pendingMode != "audio" && subtitleKey() != appliedSubtitle) {
+        appliedSubtitle = subtitleKey()
+        core.setSubtitle(pendingSubSid, pendingSubFile)
+      }
+      return
+    }
     lastLoadedSource = pendingSource
     val src = pendingSource
     if (src.isNullOrEmpty()) {
       core.stop()
+      appliedSubtitle = ""
       videoActive = false
       surfaceView.keepScreenOn = false
       return
     }
-    core.load(src, pendingStartTime, pendingMode, pendingDynamicRange)
+    loadStaged(src, pendingStartTime)
     // Video playback keeps the screen awake (audio-only bumper/radio doesn't); paused state refines it.
     videoActive = pendingMode != "audio"
     surfaceView.keepScreenOn = videoActive

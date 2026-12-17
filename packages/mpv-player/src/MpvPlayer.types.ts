@@ -88,6 +88,15 @@ export interface MpvPlayerViewProps extends ViewProps {
   /** mpv subtitle track id (`sid`). `-1` = none. */
   subtitleTrack?: number;
   /**
+   * The subtitle mpv draws for the current `source` (the server's delivery instruction): track `subtitleSid` of
+   * the file, after loading the sidecar `subtitleFile` when given (it becomes that track). `0`/omitted = none.
+   * Set alongside `source`: it rides the load as per-file `loadfile` options, so the next file starts without
+   * it. Changing it while the source stays the same switches in place (no reload; a sidecar is downloaded, then
+   * selected only if it's still the latest choice). Audio-only loads ignore it.
+   */
+  subtitleSid?: number;
+  subtitleFile?: string | null;
+  /**
    * Audio channel handling (mpv `audio-channels`). `"auto"` (default) uses the full negotiated route —
    * real 5.1/7.1 LPCM to an AVR/soundbar; `"stereo"` forces a fold-down. Applied at init and switchable
    * live (the caller reloads the current program for a switch to take effect).

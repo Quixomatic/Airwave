@@ -176,11 +176,16 @@ export type TimelineSlot = {
 };
 export type Timeline = { serverTime: string; slots: TimelineSlot[] };
 
-export type Track = { id: string; lang: string; label: string; forced?: boolean };
+export type Track = { id: string; lang: string; label: string; codec?: string; forced?: boolean; external?: boolean; image?: boolean };
 
-/** The subtitle the server is showing (absent: none, or an older server). Only echoed back: `lang` and `label` on
- *  the next /media carry the choice onto the next program; `streamId` is what the picker shows as on. */
-export type MediaSubtitle = { streamId: string; lang: string; label: string; forced?: boolean; codec: string; delivery: string };
+/** The server's instruction for the selected subtitle: select the file's track `sid`, load the sidecar at `url`
+ *  (it becomes track `sid`), or nothing to do because Plex burned it into the video. `lang`/`label`/`forced` are
+ *  echoed on the next /media so the choice carries to the next program; `streamId` is what the picker shows as on. */
+export type SubtitleDelivery = { streamId: string; codec: string; lang: string; label: string; forced?: boolean } & (
+  | { delivery: "embedded"; sid: number; ffIndex: number }
+  | { delivery: "sidecar"; format: "srt" | "ass" | "vtt"; url: string; sid: number }
+  | { delivery: "burn" }
+);
 
 export type MediaInfo = {
   mode: "direct" | "http" | "hls";
@@ -194,7 +199,8 @@ export type MediaInfo = {
   audioCodec?: string;
   audioTracks: Track[];
   subtitleTracks: Track[];
-  subtitle?: MediaSubtitle;
+  /** How the selected subtitle is delivered. Absent from an older server (it always burns). */
+  subtitle?: SubtitleDelivery;
   decision?: { videoDecision?: string; audioDecision?: string; videoCodec?: string; audioCodec?: string; container?: string };
   /** The program's dynamic range (server-derived from the video stream's colorTrc/DOVI → MediaItem.guide.hdr):
    *  "HDR10" | "Dolby Vision" | "HLG" when HDR, else undefined. The Android player uses this to pick the mpv VO
@@ -270,6 +276,8 @@ export const api = {
       subtitleLang?: string;
       subtitleLabel?: string;
       subtitleForced?: boolean;
+      /** The subtitle formats this player renders itself (the server's `subs` contract). */
+      subs?: string[];
     } = {},
   ) => {
     const p = new URLSearchParams({ ratingKey, offsetSeconds: String(offsetSeconds) });
@@ -283,6 +291,7 @@ export const api = {
       if (opts.subtitleLabel) p.set("subtitleLabel", opts.subtitleLabel);
       if (opts.subtitleForced != null) p.set("subtitleForced", opts.subtitleForced ? "1" : "0");
     }
+    if (opts.subs?.length) p.set("subs", opts.subs.join(","));
     // Stream from the connection this device probed at launch (only when off-network — local is the
     // server default). The server maps this to the source's stored remote/relay URL.
     const net = getNetwork();

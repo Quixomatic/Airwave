@@ -22,6 +22,7 @@ export interface DisplayInfo {
 
 interface MpvDisplayNative {
   getDisplayInfo(): DisplayInfo;
+  drawsSubtitles(hdr: boolean): boolean;
 }
 
 export const mpvDisplay = {
@@ -35,6 +36,20 @@ export const mpvDisplay = {
       return requireNativeModule<MpvDisplayNative>("MpvPlayer").getDisplayInfo();
     } catch {
       return null;
+    }
+  },
+
+  /**
+   * Whether the player draws subtitles itself over a program of this dynamic range. False on Android's
+   * `mediacodec_embed` video output (every HDR program, and SDR on the SoCs that render SDR through it), which
+   * shows no mpv overlay; the app then asks the server to burn subtitles in. False on any error too (a build
+   * without this function), which keeps the burn-in that works everywhere.
+   */
+  drawsSubtitles(hdr: boolean): boolean {
+    try {
+      return requireNativeModule<MpvDisplayNative>("MpvPlayer").drawsSubtitles(hdr) === true;
+    } catch {
+      return false;
     }
   },
 };

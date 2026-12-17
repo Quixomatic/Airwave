@@ -51,6 +51,10 @@ public class MpvPlayerModule: Module {
       ]
     }
 
+    // Whether the player draws subtitles itself over a program of this dynamic range. Always on Apple: the
+    // avfoundation VO draws them in its overlay layer for SDR and HDR alike. (Android's embed VO can't.)
+    Function("drawsSubtitles") { (_: Bool) -> Bool in true }
+
     OnDestroy {
       self.audio?.dispose()
       self.audio = nil
@@ -74,6 +78,10 @@ public class MpvPlayerModule: Module {
       Prop("contentFit") { (view: MpvPlayerView, fit: String) in view.setContentFit(fit) }
       Prop("audioTrack") { (view: MpvPlayerView, id: Int) in view.setAudioTrack(id) }
       Prop("subtitleTrack") { (view: MpvPlayerView, id: Int) in view.setSubtitleTrack(id) }
+      // The server's subtitle instruction for the current source: track `sid` (0 = none), after loading the
+      // sidecar file when given. Per-file load options; a change on the same source switches in place.
+      Prop("subtitleSid") { (view: MpvPlayerView, sid: Int) in view.setSubtitleSid(sid) }
+      Prop("subtitleFile") { (view: MpvPlayerView, file: String?) in view.setSubtitleFile(file) }
       Prop("audioMode") { (view: MpvPlayerView, mode: String) in view.setAudioMode(mode) }
       Prop("options") { (view: MpvPlayerView, options: [String: String]?) in view.options = options ?? [:] }
 
