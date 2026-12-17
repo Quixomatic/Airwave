@@ -37,4 +37,5 @@ namespace RegKey
     const PLAYBACK_PREFS = "airwave.playbackPrefs"
     const SUBTITLE_CARRY = "airwave.subtitleCarry"
     const SUBTITLE_RENDER = "airwave.subtitleRender"
+    const SUBTITLE_STYLE = "airwave.subtitleStyle"
 end namespace

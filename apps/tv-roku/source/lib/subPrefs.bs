@@ -52,6 +52,10 @@ namespace SubPrefs
         return (type(v) = "Boolean" or type(v) = "roBoolean") and v
     end function
 
+    function isText(v as dynamic) as boolean
+        return type(v) = "String" or type(v) = "roString"
+    end function
+
     function isMode(v as dynamic) as boolean
         if v = invalid or (type(v) <> "String" and type(v) <> "roString") then return false
         for each x in MODES.split(",")

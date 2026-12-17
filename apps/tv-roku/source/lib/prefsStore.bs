@@ -92,6 +92,27 @@ namespace PrefsStore
         Registry.write(RegKey.SUBTITLE_RENDER, mode)
     end sub
 
+    ' Subtitle size / background (device-local; same key and JSON as tv-web's airwave.subtitleStyle): { size, background }.
+    function subtitleStyle() as object
+        st = { size: "medium", background: "outline" }
+        parsed = ParseJson(Registry.read(RegKey.SUBTITLE_STYLE))
+        if type(parsed) = "roAssociativeArray"
+            sz = parsed.size
+            bg = parsed.background
+            if SubPrefs.isText(sz) and (sz = "small" or sz = "medium" or sz = "large" or sz = "xlarge") then st.size = sz
+            if SubPrefs.isText(bg) and (bg = "none" or bg = "outline" or bg = "box") then st.background = bg
+        end if
+        return st
+    end function
+
+    sub setSubtitleStyle(size as string, background as string)
+        o = {}
+        o.setModeCaseSensitive()
+        o["size"] = size
+        o["background"] = background
+        Registry.write(RegKey.SUBTITLE_STYLE, FormatJson(o))
+    end sub
+
     ' This TV's language (the default subtitle language).
     function deviceLang() as string
         di = CreateObject("roDeviceInfo")

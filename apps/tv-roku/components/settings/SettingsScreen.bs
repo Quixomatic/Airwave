@@ -11,6 +11,7 @@ import "pkg:/source/lib/device.bs"
 import "pkg:/source/lib/serverVersion.bs"
 import "pkg:/source/lib/subPrefs.bs"
 import "pkg:/source/lib/prefsStore.bs"
+import "pkg:/source/lib/rokuSubs.bs"
 
 ' SettingsScreen code-behind — the master-detail shell + all subpages, built in code (like PlayerChrome).
 ' Shared primitives (mkHeader/mkRow/mkSectionLabel/mkInfoCard/mkParagraph) mirror tv-web/native settings-ui.
@@ -239,6 +240,11 @@ sub pageGeneral()
     setRowToggle(sdhRow, prefs.preferSdh)
     carryRow = mkRow({ label: "Keep my subtitle choice between programs", sublabel: "The next program on the channel shows subtitles in the language you picked", cmd: "toggleCarry" })
     setRowToggle(carryRow, PrefsStore.keepChoice())
+    look = PrefsStore.subtitleStyle()
+    sizeRow = mkRow({ label: "Subtitle size", sublabel: "How big the subtitles this Roku draws are", cmd: "cycleSubSize" })
+    setRowPill(sizeRow, RokuSubs.sizeLabel(look.size))
+    bgRow = mkRow({ label: "Subtitle background", sublabel: "An outline, nothing, or a box behind the text", cmd: "cycleSubBg" })
+    setRowPill(bgRow, RokuSubs.backgroundLabel(look.background))
     renderRow = mkRow({ label: "Subtitle rendering", sublabel: renderSub(PrefsStore.render()), cmd: "cycleRender" })
     setRowPill(renderRow, renderLabel(PrefsStore.render()))
     mkParagraph("Your subtitle defaults and languages follow your account to every TV. A subtitle you pick in the player wins over them until you change channel.")
@@ -367,6 +373,16 @@ sub doRowAction(row as object)
         keep = not PrefsStore.keepChoice()
         PrefsStore.setKeepChoice(keep)
         setRowToggle(row, keep)
+    else if cmd = "cycleSubSize"
+        look = PrefsStore.subtitleStyle()
+        look.size = RokuSubs.nextSize(look.size)
+        PrefsStore.setSubtitleStyle(look.size, look.background)
+        setRowPill(row, RokuSubs.sizeLabel(look.size))
+    else if cmd = "cycleSubBg"
+        look = PrefsStore.subtitleStyle()
+        look.background = RokuSubs.nextBackground(look.background)
+        PrefsStore.setSubtitleStyle(look.size, look.background)
+        setRowPill(row, RokuSubs.backgroundLabel(look.background))
     else if cmd = "cycleRender"
         nextRender = "burn"
         if PrefsStore.render() = "burn" then nextRender = "auto"

@@ -129,6 +129,58 @@ namespace RokuSubs
         return d <> invalid and (d.delivery = "embedded" or d.delivery = "sidecar")
     end function
 
+    ' The Video node's captionStyle for the Subtitle size / background settings (tv-web's subtitle-style parity):
+    ' white text, outlined with no box by default instead of Roku's black box. Roku has three sizes, so
+    ' "xlarge" shows as Large. "box" keeps a black box behind the text; "none" is bare text.
+    function captionStyle(size as dynamic, background as dynamic) as object
+        st = {}
+        st.setModeCaseSensitive()
+        st["Text/Color"] = "White"
+        st["Text/Opacity"] = "100%"
+        rokuSize = "Medium"
+        if size = "small" then rokuSize = "Small"
+        if size = "large" or size = "xlarge" then rokuSize = "Large"
+        st["Text/Size"] = rokuSize
+        if background = "box"
+            st["Text/Effect"] = "None"
+            st["Background/Color"] = "Black"
+            st["Background/Opacity"] = "75%"
+        else
+            if background = "none" then st["Text/Effect"] = "None" else st["Text/Effect"] = "Uniform"
+            st["Background/Opacity"] = "Off"
+        end if
+        return st
+    end function
+
+    ' The size/background labels Settings shows.
+    function sizeLabel(size as dynamic) as string
+        if size = "small" then return "Small"
+        if size = "large" then return "Large"
+        if size = "xlarge" then return "Extra large"
+        return "Medium"
+    end function
+
+    function backgroundLabel(background as dynamic) as string
+        if background = "none" then return "None"
+        if background = "box" then return "Box"
+        return "Outline"
+    end function
+
+    function nextSize(size as dynamic) as string
+        if size = "small" then return "medium"
+        if size = "medium" then return "large"
+        if size = "large" then return "xlarge"
+        if size = "xlarge" then return "small"
+        return "large"
+    end function
+
+    function nextBackground(background as dynamic) as string
+        if background = "none" then return "outline"
+        if background = "outline" then return "box"
+        if background = "box" then return "none"
+        return "box"
+    end function
+
     function text(v as dynamic) as string
         if v = invalid then return ""
         return v.toStr()

@@ -227,7 +227,14 @@ end sub
 
 sub showGuide()
     s = CreateObject("roSGNode", "Guide")
-    m.top.appendChild(s)
+    ' Below an existing player, so a guide rebuilt after Settings doesn't cover the docked/full video.
+    playerAt = -1
+    if m.player <> invalid
+        for i = 0 to m.top.getChildCount() - 1
+            if m.top.getChild(i).isSameNode(m.player) then playerAt = i
+        end for
+    end if
+    if playerAt >= 0 then m.top.insertChild(s, playerAt) else m.top.appendChild(s)
     s.observeField("tuneChannelId", "onGuideTune")
     s.observeField("openSettings", "onOpenSettings")
     s.setFocus(true)

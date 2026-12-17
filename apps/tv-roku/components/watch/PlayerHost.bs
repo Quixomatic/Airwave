@@ -990,6 +990,8 @@ sub applySubtitle()
     if RokuSubs.isNative(d)
         tn = RokuSubs.trackFor(m.video.availableSubtitleTracks, d)
         if tn <> ""
+            look = PrefsStore.subtitleStyle()
+            m.video.captionStyle = RokuSubs.captionStyle(look.size, look.background)
             if m.video.globalCaptionMode <> "On" then m.video.globalCaptionMode = "On"
             if m.video.subtitleTrack <> tn
                 m.video.subtitleTrack = tn
