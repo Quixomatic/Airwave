@@ -176,6 +176,14 @@ export type Timeline = { serverTime: string; slots: TimelineSlot[] };
 
 export type Track = { id: string; lang: string; label: string; forced?: boolean };
 
+/** The server's instruction for the selected subtitle. tv-web acts only on a WebVTT `sidecar` (a server-relative
+ *  URL it loads as a <track>); anything else was burned into the video by Plex. */
+export type SubtitleDelivery = { streamId: string; codec: string; lang: string; label: string; forced?: boolean } & (
+  | { delivery: "embedded"; sid: number; ffIndex: number }
+  | { delivery: "sidecar"; format: "srt" | "ass" | "vtt"; url: string; sid: number }
+  | { delivery: "burn" }
+);
+
 export type MediaInfo = {
   mode: "direct" | "http" | "hls";
   url: string;
@@ -192,9 +200,10 @@ export type MediaInfo = {
   audioCodec?: string;
   audioTracks: Track[];
   subtitleTracks: Track[];
-  /** The subtitle the server is showing (absent: none, or an older server). Only echoed back: `lang` and `label`
-   *  on the next /media carry the choice onto the next program; `streamId` is what the picker shows as on. */
-  subtitle?: { streamId: string; lang: string; label: string; forced?: boolean; codec: string; delivery: string };
+  /** The selected subtitle and how it's delivered (absent: none, or an older server, which always burns). `lang`,
+   *  `label` and `forced` are echoed on the next /media to carry the choice onto the next program; `streamId` is what
+   *  the picker shows as on; a `sidecar` is a WebVTT file this player loads as a <track>. */
+  subtitle?: SubtitleDelivery;
   /** Present on a direct-play whose file DEFAULT audio is undecodable but a decodable companion
    *  track exists: the track the client must select on load via `video.audioTracks` (the browser
    *  exposes no codec, so the server names it). `audioIndex` = 0-based index among audio tracks. */
@@ -327,12 +336,14 @@ export const api = {
       quality?: string;
       /** Audio stream id to select (from Track.id). Forces a transcode. */
       audioStreamId?: string;
-      /** Subtitle stream id to burn, or "off" to clear. */
+      /** Subtitle stream id to show, or "off" to clear. Burned in unless `subs` covers it. */
       subtitleStreamId?: string;
       /** Carry-over: the last response's `subtitle.lang` / `subtitle.label`, echoed as-is. */
       subtitleLang?: string;
       subtitleLabel?: string;
       subtitleForced?: boolean;
+      /** The subtitle formats this player renders itself (the server's `subs` contract). */
+      subs?: string[];
     } = {},
   ) => {
     const p = new URLSearchParams({ ratingKey, offsetSeconds: String(offsetSeconds) });
@@ -349,6 +360,7 @@ export const api = {
       if (opts.subtitleLabel) p.set("subtitleLabel", opts.subtitleLabel);
       if (opts.subtitleForced != null) p.set("subtitleForced", opts.subtitleForced ? "1" : "0");
     }
+    if (opts.subs?.length) p.set("subs", opts.subs.join(","));
     if (opts.caps) {
       p.set("vcodecs", opts.caps.videoCodecs.join(","));
       p.set("acodecs", opts.caps.audioCodecs.join(","));
@@ -359,6 +371,14 @@ export const api = {
     const net = getNetwork();
     if (net === "remote" || net === "relay") p.set("network", net);
     return request<MediaInfo>(`/api/v1/channels/${channelId}/media?${p.toString()}`);
+  },
+
+  /** A WebVTT subtitle the server serves (a /media `sidecar` URL, server-relative). The URL's handle is its own
+   *  credential, so no bearer is sent. */
+  subtitleText: async (url: string) => {
+    const res = await fetch(url.startsWith("/") ? `${SERVER_URL}${url}` : url);
+    if (!res.ok) throw new ApiError(res.status, `Subtitle request failed (${res.status})`);
+    return res.text();
   },
 
   qualities: () => request<{ qualities: { id: string; label: string }[] }>("/api/v1/qualities"),

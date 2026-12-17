@@ -12,6 +12,7 @@ import { listActivePackages } from "@airwave/api/services/packages";
 import { listRecentChannelIds } from "@airwave/api/services/recents";
 import { acceptsGzip, hlsIndex, hlsMaster, type HlsServe } from "@airwave/api/services/playback/hls-proxy";
 import { parseSubtitleCapabilities } from "@airwave/api/services/plex/subtitles";
+import { subtitleVtt } from "@airwave/api/services/playback/subtitle-proxy";
 import {
   getTimelineWindow,
   qualityList,
@@ -404,3 +405,23 @@ hls.get("/:handle/start.m3u8", async (c) => servePlaylist(c, await hlsMaster(c.r
 hls.get("/:handle/index.m3u8", async (c) => servePlaylist(c, await hlsIndex(c.req.param("handle"), c.req.raw.signal)));
 
 export const hlsPlaylistApi = hls;
+
+// --- WebVTT sidecar subtitles (browser players) -----------------------------
+
+/**
+ * The WebVTT file behind a /media `sidecar-vtt` subtitle handle. Mounted at /api/v1/subtitles AHEAD of restApi, like
+ * the HLS playlists: the handle /media issued after its access checks is the credential, so a `<track>` or a plain
+ * fetch can load it. CORS comes from the /api/v1 bearer policy. See services/playback/subtitle-proxy.ts.
+ */
+const subtitles = new Hono();
+
+subtitles.get("/:file", async (c) => {
+  const file = c.req.param("file");
+  if (!file.endsWith(".vtt")) return new Response("Unknown subtitle", { status: 404 });
+  const result = await subtitleVtt(file.slice(0, -".vtt".length), c.req.raw.signal);
+  if (result.kind === "unknown") return new Response("Unknown subtitle", { status: 404 });
+  if (result.kind === "unavailable") return new Response("Subtitle unavailable", { status: 502 });
+  return new Response(result.body, { headers: { "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": "no-store" } });
+});
+
+export const subtitleVttApi = subtitles;

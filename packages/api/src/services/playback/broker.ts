@@ -8,6 +8,7 @@ import type { SubtitleCapability } from "../plex/subtitles";
 import { withDecryptedToken } from "../plex/token";
 import { getChannelTimeline } from "../schedule/generate";
 import { forgetHlsSession, hlsStartPath, registerHlsHandle } from "./hls-proxy";
+import { registerSubtitleHandle, subtitleVttPath } from "./subtitle-proxy";
 
 /**
  * Playback brokering — shared by the tRPC admin preview and the REST TV API.
@@ -110,6 +111,15 @@ export async function resolveMedia(
       subtitleLabel: opts.subtitleLabel,
       subtitleForced: opts.subtitleForced,
       subtitleCaps: opts.subtitleCaps,
+      // A browser can't load Plex's sidecar (native format only, no CORS): this server fetches it over baseUrl and
+      // serves it as WebVTT behind a handle (playback/subtitle-proxy.ts).
+      subtitleVttUrl: (path, format) =>
+        subtitleVttPath(
+          registerSubtitleHandle({
+            localUrl: `${source.baseUrl}${path}?encoding=utf-8&X-Plex-Token=${encodeURIComponent(source.token)}`,
+            format,
+          }),
+        ),
       caps: measured ?? opts.caps,
       forceHls: opts.forceHls,
       hlsContainer: opts.hlsContainer,

@@ -130,12 +130,17 @@ export type SubtitleDelivery =
  *
  * mpv numbers a file's subtitle tracks 1..n in demuxer order and appends each external file after them, so the
  * embedded `sid` is the track's position in {@link embeddedSubtitleOrder} and a sidecar loaded alone is n + 1.
+ *
+ * `sidecar-vtt` is WebVTT served by THIS server (`vttUrl`): Plex serves a sidecar only in its own format and with
+ * no CORS header, so a browser can't load it from Plex. An SRT or WebVTT sidecar goes that way when the client
+ * can't load the native file itself; without `vttUrl` it isn't offered.
  */
 export function localSubtitleDelivery(
   selected: PlexSubtitleStream,
   streams: PlexSubtitleStream[],
   caps: readonly SubtitleCapability[],
   partUrl: (path: string, query: string) => string,
+  vttUrl?: (sidecarPath: string, format: "srt" | "vtt") => string,
 ): SubtitleDelivery | null {
   if (caps.length === 0) return null;
   const streamId = selected.id != null ? String(selected.id) : "";
@@ -146,10 +151,15 @@ export function localSubtitleDelivery(
 
   if (isSidecarSubtitle(selected)) {
     const format = SIDECAR_FORMAT[codec];
-    if (!format || !caps.includes(`sidecar-${format}`)) return null;
+    if (!format) return null;
     // Plex serves a sidecar only in its own format (`.srt` works, `.vtt` of an srt is a 404).
-    const url = partUrl(`${selected.key}.${codec === "subrip" ? "srt" : codec}`, "encoding=utf-8");
-    return { delivery: "sidecar", streamId, codec, format, url, sid: order.length + 1 };
+    const path = `${selected.key}.${codec === "subrip" ? "srt" : codec}`;
+    const sid = order.length + 1;
+    if (format !== "vtt" && caps.includes(`sidecar-${format}`)) {
+      return { delivery: "sidecar", streamId, codec, format, url: partUrl(path, "encoding=utf-8"), sid };
+    }
+    if (format === "ass" || !vttUrl || !caps.includes("sidecar-vtt")) return null;
+    return { delivery: "sidecar", streamId, codec, format: "vtt", url: vttUrl(path, format), sid };
   }
 
   const position = order.indexOf(selected);
