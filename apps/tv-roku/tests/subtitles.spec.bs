@@ -1,0 +1,151 @@
+' Off-device unit tests for source/lib/rokuSubs.bs and source/lib/subPrefs.bs — run from scrub.spec.bs's main.
+
+sub rokuSubsTests(t as object)
+    eq(t, "lang 639-2/B → base", RokuSubs.langBase("ger"), "de")
+    eq(t, "lang 639-2/T → base", RokuSubs.langBase("deu"), "de")
+    eq(t, "lang region → base", RokuSubs.langBase("pt-BR"), "pt")
+    eq(t, "lang underscore region → base", RokuSubs.langBase("en_US"), "en")
+    eq(t, "lang und → unknown", RokuSubs.langBase("und"), "")
+    eq(t, "lang invalid → unknown", RokuSubs.langBase(invalid), "")
+    eq(t, "cantonese stays apart", RokuSubs.langBase("yue") = RokuSubs.langBase("zh"), false)
+    eq(t, "sidecar language as 639-2/B", RokuSubs.langB("fr"), "fre")
+    eq(t, "unknown agrees", RokuSubs.langsAgree("", "eng"), true)
+    eq(t, "eng agrees with en", RokuSubs.langsAgree("eng", "en"), true)
+    eq(t, "eng disagrees with fre", RokuSubs.langsAgree("eng", "fre"), false)
+
+    ' An MKV with video 0, audio 1, SRT eng at index 2, ASS jpn at 3 (Roku doesn't list it), SRT fre at 4.
+    listed = [
+        { "TrackName": "eia608/1", "Language": "eng", "Description": "CC1" },
+        { "TrackName": "mkv/5", "Language": "fre", "Description": "French" },
+        { "TrackName": "mkv/3", "Language": "eng", "Description": "English" }
+    ]
+    eng = { delivery: "embedded", streamId: "10", lang: "eng", sid: 1, ffIndex: 2 }
+    fre = { delivery: "embedded", streamId: "12", lang: "fre", sid: 3, ffIndex: 4 }
+    eq(t, "mkv tracks sorted by number", RokuSubs.mkvTracks(listed)[0].name, "mkv/3")
+    eq(t, "embedded by track number", RokuSubs.trackFor(listed, eng), "mkv/3")
+    eq(t, "embedded by number past an unlisted track", RokuSubs.trackFor(listed, fre), "mkv/5")
+
+    ' Roku numbers the subtitle tracks 1..n instead: the number points at the wrong language, the order is right.
+    ordinal = [
+        { "TrackName": "mkv/1", "Language": "eng" },
+        { "TrackName": "mkv/2", "Language": "jpn" },
+        { "TrackName": "mkv/3", "Language": "fre" }
+    ]
+    eq(t, "embedded by order when the number disagrees", RokuSubs.trackFor(ordinal, fre), "mkv/3")
+    eq(t, "embedded by order", RokuSubs.trackFor(ordinal, { delivery: "embedded", lang: "jpn", sid: 2, ffIndex: 9 }), "mkv/2")
+    eq(t, "embedded by language as a last resort", RokuSubs.trackFor(ordinal, { delivery: "embedded", lang: "ja", sid: 7, ffIndex: 9 }), "mkv/2")
+    eq(t, "embedded not listed yet", RokuSubs.trackFor([], eng), "")
+    eq(t, "no language match → nothing", RokuSubs.trackFor(ordinal, { delivery: "embedded", lang: "kor", sid: 9, ffIndex: 9 }), "")
+
+    url = "http://plex/library/streams/20.srt?encoding=utf-8&X-Plex-Token=x"
+    side = { delivery: "sidecar", streamId: "20", lang: "en", label: "English (SRT External)", url: url }
+    eq(t, "sidecar found by its url", RokuSubs.trackFor([{ "TrackName": "mkv/3" }, { "TrackName": url }], side), url)
+    eq(t, "sidecar found inside a rewritten name", RokuSubs.trackFor([{ "TrackName": "sideload/" + url }], side), "sideload/" + url)
+    eq(t, "sidecar not listed yet", RokuSubs.trackFor([{ "TrackName": "mkv/3" }], side), "")
+    tracks = RokuSubs.sideloadTracks(side)
+    eq(t, "sideload one track", tracks.count(), 1)
+    eq(t, "sideload track name is the url", tracks[0].TrackName, url)
+    eq(t, "sideload language 639-2/B", tracks[0].Language, "eng")
+    eq(t, "embedded sideloads nothing", RokuSubs.sideloadTracks(eng).count(), 0)
+
+    burn = { delivery: "burn", streamId: "11", lang: "jpn" }
+    eq(t, "burn shows no track", RokuSubs.trackFor(listed, burn), "")
+    eq(t, "burn is not native", RokuSubs.isNative(burn), false)
+    eq(t, "none is not native", RokuSubs.isNative(invalid), false)
+    eq(t, "embedded is native", RokuSubs.isNative(eng), true)
+    ' Audio: video 0, eng AC3 at index 1, jpn AAC at index 2.
+    atr = [{ "Track": "2", "Language": "eng" }, { "Track": "3", "Language": "jpn" }]
+    jpnA = { streamId: "5", lang: "jpn", aid: 2, ffIndex: 2, delivery: "direct" }
+    eq(t, "audio by track number", RokuSubs.audioTrackFor(atr, jpnA), "3")
+    eq(t, "audio by order when numbered 1..n", RokuSubs.audioTrackFor([{ "Track": "1", "Language": "eng" }, { "Track": "2", "Language": "jpn" }], jpnA), "2")
+    eq(t, "audio by language when Roku hides a track", RokuSubs.audioTrackFor([{ "Track": "3", "Language": "jpn" }], { lang: "ja", aid: 2, ffIndex: 9 }), "3")
+    eq(t, "audio not listed yet", RokuSubs.audioTrackFor([], jpnA), "")
+    eq(t, "no audio choice", RokuSubs.audioTrackFor(atr, invalid), "")
+    eq(t, "track number of mkv/4", RokuSubs.trackNumber("mkv/4"), 4)
+    ' Two English tracks (main at index 1, commentary at index 2).
+    mainA = { streamId: "2", lang: "eng", aid: 1, ffIndex: 1 }
+    eq(t, "same language, MKV numbering → main", RokuSubs.audioTrackFor([{ "Track": "2", "Language": "eng" }, { "Track": "3", "Language": "eng" }], mainA), "2")
+    eq(t, "same language, positional numbering → main", RokuSubs.audioTrackFor([{ "Track": "1", "Language": "eng" }, { "Track": "2", "Language": "eng" }], mainA), "1")
+    eq(t, "Default after a switched track reopens the file", RokuSubs.reopenForDefaultAudio(true, invalid), true)
+    eq(t, "another chosen track switches in place", RokuSubs.reopenForDefaultAudio(true, mainA), false)
+    eq(t, "nothing switched → in place", RokuSubs.reopenForDefaultAudio(false, invalid), false)
+    eq(t, "never set → in place", RokuSubs.reopenForDefaultAudio(invalid, invalid), false)
+    eq(t, "positional detection", RokuSubs.numberedByPosition([{ num: 1 }, { num: 2 }]), true)
+    eq(t, "container numbering detection", RokuSubs.numberedByPosition([{ num: 2 }, { num: 3 }]), false)
+    eq(t, "positional subtitles → sid wins", RokuSubs.trackFor([{ "TrackName": "mkv/1", "Language": "eng" }, { "TrackName": "mkv/2", "Language": "eng" }], { delivery: "embedded", lang: "eng", sid: 1, ffIndex: 1 }), "mkv/1")
+
+    cs = RokuSubs.captionStyle("medium", "outline")
+    eq(t, "outline: no box", cs["Background/Opacity"], "Off")
+    eq(t, "outline: drop shadow", cs["Text/Effect"], "Drop shadow (right)")
+    eq(t, "sans font", cs["Text/Font"], "Sans Serif Proportional")
+    eq(t, "outline: medium", cs["Text/Size"], "Medium")
+    eq(t, "style keys keep their case", FormatJson(cs).Instr("""Text/Size""") >= 0, true)
+    cs = RokuSubs.captionStyle("xlarge", "box")
+    eq(t, "xlarge shows large", cs["Text/Size"], "Large")
+    eq(t, "box: black box", cs["Background/Color"], "Black")
+    eq(t, "box: no edge", cs["Text/Effect"], "None")
+    eq(t, "none: bare text", RokuSubs.captionStyle("small", "none")["Text/Effect"], "None")
+    eq(t, "small", RokuSubs.captionStyle("small", "none")["Text/Size"], "Small")
+    eq(t, "size cycle wraps", RokuSubs.nextSize("xlarge"), "small")
+    eq(t, "background cycle", RokuSubs.nextBackground("outline"), "box")
+    eq(t, "redact a token mid-url", Log.redact("http://plex/a.srt?encoding=utf-8&X-Plex-Token=abc123&x=1"), "http://plex/a.srt?encoding=utf-8&X-Plex-Token=***&x=1")
+    eq(t, "redact a token at the end and twice", Log.redact("u?X-Plex-Token=abc [eng|] v?x-plex-token=def"), "u?X-Plex-Token=*** [eng|] v?x-plex-token=***")
+    eq(t, "nothing to redact", Log.redact("mkv/3[eng|SDH]"), "mkv/3[eng|SDH]")
+    eq(t, "describe lists tracks", RokuSubs.describe([{ "TrackName": "mkv/3", "Language": "eng" }]), "mkv/3[eng|]")
+end sub
+
+sub subPrefsTests(t as object)
+    d = SubPrefs.defaults()
+    eq(t, "default mode off", d.subtitleMode, "off")
+    p = SubPrefs.normalize({ subtitleMode: "weird", subtitleLangs: ["en", 3, "en", "fr"], preferSdh: "yes", audioLangs: invalid })
+    eq(t, "unknown mode → off", p.subtitleMode, "off")
+    eq(t, "langs cleaned", FormatJson(p.subtitleLangs), "[""en"",""fr""]")
+    eq(t, "non-boolean sdh → false", p.preferSdh, false)
+    eq(t, "missing audio langs → []", p.audioLangs.count(), 0)
+    eq(t, "keys keep their case", FormatJson(SubPrefs.make("on", [], true, [])), "{""audioLangs"":[],""preferSdh"":true,""subtitleLangs"":[],""subtitleMode"":""on""}")
+    eq(t, "normalize keeps a good copy", SubPrefs.normalize(ParseJson("{""subtitleMode"":""auto"",""subtitleLangs"":[""de""],""preferSdh"":true,""audioLangs"":[""ja""]}")).subtitleMode, "auto")
+
+    eq(t, "mode cycle off→on", SubPrefs.nextMode("off"), "on")
+    eq(t, "mode cycle on→forced-only", SubPrefs.nextMode("on"), "forced-only")
+    eq(t, "mode cycle auto→off", SubPrefs.nextMode("auto"), "off")
+    eq(t, "mode label", SubPrefs.modeLabel("forced-only"), "Forced only")
+
+    eq(t, "toggle adds last", FormatJson(SubPrefs.toggleLang(["en"], "fr")), "[""en"",""fr""]")
+    eq(t, "toggle removes", FormatJson(SubPrefs.toggleLang(["en", "fr", "de"], "fr")), "[""en"",""de""]")
+    full = ["en", "es", "fr", "de", "it", "pt", "nl", "sv"]
+    eq(t, "toggle stops at 8", SubPrefs.toggleLang(full, "ja").count(), 8)
+    eq(t, "toggle removes from a full list", SubPrefs.toggleLang(full, "en").count(), 7)
+    eq(t, "rank of chosen", SubPrefs.rankOf(["en", "fr"], "fr"), 2)
+    eq(t, "rank of unchosen", SubPrefs.rankOf(["en"], "fr"), 0)
+
+    eq(t, "locale → language", SubPrefs.localeLang("fr_CA"), "fr")
+    eq(t, "no locale → en", SubPrefs.localeLang(""), "en")
+    eq(t, "summary of empty list", SubPrefs.langsSummary([], "de"), "Your TV's language (German)")
+    eq(t, "summary of list", SubPrefs.langsSummary(["ja", "en"], "de"), "Japanese, English")
+
+    q = SubPrefs.mediaPairs(SubPrefs.make("auto", [], true, ["ja", "en"]), "en")
+    eq(t, "media pairs", FormatJson(q), "[[""subMode"",""auto""],[""subLangs"",""en""],[""subSdh"",""1""],[""audioLangs"",""ja,en""]]")
+    q = SubPrefs.mediaPairs(SubPrefs.make("on", ["de", "en"], false, []), "en")
+    eq(t, "media pairs without sdh/audio", FormatJson(q), "[[""subMode"",""on""],[""subLangs"",""de,en""]]")
+
+    carry = { lang: "eng", label: "English (SDH)", forced: false }
+    eq(t, "no pick sends nothing", SubPrefs.choicePairs(invalid, carry, true).count(), 0)
+    eq(t, "off sends only off", FormatJson(SubPrefs.choicePairs("off", carry, true)), "[[""subtitleStreamId"",""off""]]")
+    eq(t, "pick with carry", FormatJson(SubPrefs.choicePairs("10", carry, true)), "[[""subtitleStreamId"",""10""],[""subtitleLang"",""eng""],[""subtitleLabel"",""English (SDH)""],[""subtitleForced"",""0""]]")
+    eq(t, "keep off sends the id alone", FormatJson(SubPrefs.choicePairs("10", carry, false)), "[[""subtitleStreamId"",""10""]]")
+    eq(t, "forced carry", SubPrefs.choicePairs("10", { lang: "eng", label: "", forced: true }, true)[2][1], "1")
+    eq(t, "unknown forced is not sent", SubPrefs.choicePairs("10", { lang: "eng" }, true).count(), 2)
+
+    tr = [{ id: "10", lang: "eng", label: "English", forced: false }, { id: "11", lang: "jpn", label: "Japanese", forced: true }]
+    eq(t, "carry of a picked track", SubPrefs.carryOfTrack(tr, "11").lang, "jpn")
+    eq(t, "carry of off", SubPrefs.carryOfTrack(tr, "off") = invalid, true)
+    eq(t, "carry of response", SubPrefs.carryOfResponse({ streamId: "12", lang: "fre", label: "French", forced: false }).label, "French")
+    eq(t, "no response subtitle → no carry", SubPrefs.carryOfResponse(invalid) = invalid, true)
+
+    eq(t, "picker: off wins", SubPrefs.shownTrack("off", { streamId: "10" }, tr), "off")
+    eq(t, "picker: server's track", SubPrefs.shownTrack("10", { streamId: "12" }, tr), "12")
+    eq(t, "picker: preference with no pick", SubPrefs.shownTrack(invalid, { streamId: "11" }, tr), "11")
+    eq(t, "picker: older server, pick on this program", SubPrefs.shownTrack("10", invalid, tr), "10")
+    eq(t, "picker: older server, pick from another program", SubPrefs.shownTrack("99", invalid, tr), "off")
+    eq(t, "picker: nothing", SubPrefs.shownTrack(invalid, invalid, tr), "off")
+end sub

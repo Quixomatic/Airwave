@@ -1,0 +1,209 @@
+' SubPrefs — the user's subtitle preferences and the subtitle choice as Roku sends them on /media. Pure helpers,
+' unit-tested off-device (tests/subtitles.spec.bs); PrefsStore keeps the copy, SettingsScreen edits it, PlayerHost
+' sends it. Mirrors tv-web's playback-prefs.ts / subtitle-pref.ts (same modes, languages and limits).
+namespace SubPrefs
+    const MAX_LANGS = 8
+    const LANG_CODES = "en,es,fr,de,it,pt,nl,sv,no,da,fi,pl,cs,hu,ro,el,tr,ru,uk,ar,he,hi,th,vi,id,ja,ko,zh"
+    const LANG_NAMES = "English,Spanish,French,German,Italian,Portuguese,Dutch,Swedish,Norwegian,Danish,Finnish,Polish,Czech,Hungarian,Romanian,Greek,Turkish,Russian,Ukrainian,Arabic,Hebrew,Hindi,Thai,Vietnamese,Indonesian,Japanese,Korean,Chinese"
+    const MODES = "off,on,forced-only,auto"
+
+    ' The languages Settings offers, as [{ code, name }].
+    function languages() as object
+        codes = LANG_CODES.split(",")
+        names = LANG_NAMES.split(",")
+        out = []
+        for i = 0 to codes.count() - 1
+            out.push({ code: codes[i], name: names[i] })
+        end for
+        return out
+    end function
+
+    function languageName(code as string) as string
+        for each l in SubPrefs.languages()
+            if l.code = code then return l.name
+        end for
+        return code
+    end function
+
+    ' A case-sensitive prefs object (the keys go to the server as-is).
+    function make(mode as string, subLangList as object, sdh as boolean, audioLangList as object) as object
+        p = {}
+        p.setModeCaseSensitive()
+        p["subtitleMode"] = mode
+        p["subtitleLangs"] = subLangList
+        p["preferSdh"] = sdh
+        p["audioLangs"] = audioLangList
+        return p
+    end function
+
+    function defaults() as object
+        return SubPrefs.make("off", [], false, [])
+    end function
+
+    ' Any stored or server copy → a well-formed one (unknown modes are off, non-strings dropped, at most 8 each).
+    function normalize(raw as dynamic) as object
+        if type(raw) <> "roAssociativeArray" then return SubPrefs.defaults()
+        mode = raw.LookupCI("subtitleMode")
+        if not SubPrefs.isMode(mode) then mode = "off"
+        return SubPrefs.make(mode, SubPrefs.cleanList(raw.LookupCI("subtitleLangs")), SubPrefs.isTrue(raw.LookupCI("preferSdh")), SubPrefs.cleanList(raw.LookupCI("audioLangs")))
+    end function
+
+    function isTrue(v as dynamic) as boolean
+        return (type(v) = "Boolean" or type(v) = "roBoolean") and v
+    end function
+
+    function isText(v as dynamic) as boolean
+        return type(v) = "String" or type(v) = "roString"
+    end function
+
+    function isMode(v as dynamic) as boolean
+        if v = invalid or (type(v) <> "String" and type(v) <> "roString") then return false
+        for each x in MODES.split(",")
+            if x = v then return true
+        end for
+        return false
+    end function
+
+    function cleanList(v as dynamic) as object
+        out = []
+        if type(v) <> "roArray" then return out
+        for each x in v
+            if (type(x) = "String" or type(x) = "roString") and x <> "" and out.count() < MAX_LANGS
+                dup = false
+                for each y in out
+                    if y = x then dup = true
+                end for
+                if not dup then out.push(x)
+            end if
+        end for
+        return out
+    end function
+
+    function nextMode(mode as string) as string
+        modeList = MODES.split(",")
+        for i = 0 to modeList.count() - 1
+            if modeList[i] = mode then return modeList[(i + 1) mod modeList.count()]
+        end for
+        return "off"
+    end function
+
+    function modeLabel(mode as string) as string
+        if mode = "on" then return "On"
+        if mode = "forced-only" then return "Forced only"
+        if mode = "auto" then return "Automatic"
+        return "Off"
+    end function
+
+    function modeHint(mode as string) as string
+        if mode = "on" then return "Subtitles come on in your preferred language whenever a program has it."
+        if mode = "forced-only" then return "Only forced subtitles come on (the ones for foreign-language dialogue)."
+        if mode = "auto" then return "Subtitles come on when the audio isn't in a language you prefer; otherwise only forced ones."
+        return "Subtitles start off."
+    end function
+
+    ' The list after toggling `code`: removed if chosen, else added last (unless the list is full).
+    function toggleLang(current as object, code as string) as object
+        out = []
+        found = false
+        for each x in current
+            if x = code then found = true else out.push(x)
+        end for
+        if found then return out
+        if current.count() >= MAX_LANGS then return current
+        out.push(code)
+        return out
+    end function
+
+    ' 1-based rank of `code` in the list, or 0.
+    function rankOf(current as object, code as string) as integer
+        for i = 0 to current.count() - 1
+            if current[i] = code then return i + 1
+        end for
+        return 0
+    end function
+
+    ' "en_US" (roDeviceInfo locale) → "en".
+    function localeLang(locale as dynamic) as string
+        if locale = invalid or locale = "" then return "en"
+        s = LCase(locale)
+        cut = Instr(1, s, "_")
+        if cut = 0 then cut = Instr(1, s, "-")
+        if cut > 1 then s = Left(s, cut - 1)
+        return s
+    end function
+
+    function joinList(items as object, sep as string) as string
+        out = ""
+        for each x in items
+            if out <> "" then out = out + sep
+            out = out + x
+        end for
+        return out
+    end function
+
+    ' The Settings summary of a language list (empty: the device's language).
+    function langsSummary(current as object, deviceLang as string) as string
+        if current.count() = 0 then return "Your TV's language (" + SubPrefs.languageName(deviceLang) + ")"
+        names = []
+        for each x in current
+            names.push(SubPrefs.languageName(x))
+        end for
+        return SubPrefs.joinList(names, ", ")
+    end function
+
+    ' The /media query pairs for the preferences: the server applies them while nothing is picked on the channel.
+    function mediaPairs(prefs as object, deviceLang as string) as object
+        out = [["subMode", prefs.subtitleMode]]
+        subList = prefs.subtitleLangs
+        if subList.count() = 0 then subList = [deviceLang]
+        out.push(["subLangs", SubPrefs.joinList(subList, ",")])
+        if SubPrefs.isTrue(prefs.preferSdh) then out.push(["subSdh", "1"])
+        if prefs.audioLangs.count() > 0 then out.push(["audioLangs", SubPrefs.joinList(prefs.audioLangs, ",")])
+        return out
+    end function
+
+    ' The /media query pairs for the subtitle choice: the pick ("off" or a stream id), plus — while "keep my choice"
+    ' is on — the language/label/forced of what the server last said was on, so the next program shows the same
+    ' language. No pick sends nothing (the preference decides).
+    function choicePairs(pick as dynamic, carry as dynamic, keep as boolean) as object
+        out = []
+        if pick = invalid or pick = "" then return out
+        out.push(["subtitleStreamId", pick])
+        if pick = "off" or not keep or carry = invalid then return out
+        if carry.lang = invalid or carry.lang = "" then return out
+        out.push(["subtitleLang", carry.lang])
+        if carry.label <> invalid and carry.label <> "" then out.push(["subtitleLabel", carry.label])
+        forcedFlag = carry.forced
+        if type(forcedFlag) = "Boolean" or type(forcedFlag) = "roBoolean"
+            if forcedFlag then out.push(["subtitleForced", "1"]) else out.push(["subtitleForced", "0"])
+        end if
+        return out
+    end function
+
+    ' The carry for a picked track (its language/label/forced), or invalid for Off or an unknown id.
+    function carryOfTrack(tracks as dynamic, id as dynamic) as dynamic
+        if tracks = invalid or id = invalid or id = "" or id = "off" then return invalid
+        for each t in tracks
+            if t.id = id then return { lang: t.lang, label: t.label, forced: t.forced }
+        end for
+        return invalid
+    end function
+
+    ' The carry from a response's `subtitle`, or invalid.
+    function carryOfResponse(d as dynamic) as dynamic
+        if d = invalid or d.lang = invalid then return invalid
+        return { lang: d.lang, label: d.label, forced: d.forced }
+    end function
+
+    ' What the picker shows as on: Off when the viewer picked Off, else what the server said it showed; an older
+    ' server names nothing, so then the pick while it's one of this program's tracks.
+    function shownTrack(pick as dynamic, d as dynamic, tracks as dynamic) as string
+        if pick <> invalid and pick = "off" then return "off"
+        if d <> invalid and d.streamId <> invalid then return d.streamId
+        if pick = invalid or pick = "" or tracks = invalid then return "off"
+        for each t in tracks
+            if t.id = pick then return pick
+        end for
+        return "off"
+    end function
+end namespace

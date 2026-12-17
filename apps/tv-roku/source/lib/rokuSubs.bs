@@ -1,0 +1,279 @@
+' RokuSubs — how a subtitle delivery from /media (plex/subtitles.ts) maps onto Roku's Video node. Pure helpers,
+' unit-tested off-device (tests/subtitles.spec.bs); PlayerHost applies them.
+'
+' The server sends one instruction per load (the response's `subtitle`):
+'   • embedded — an SRT track inside the MKV being direct-played (we declare `roku-mkv`). Roku lists those in
+'     availableSubtitleTracks as "mkv/<n>". <n> is the MKV track number, which for a Plex file is its stream index + 1
+'     (`ffIndex` + 1); when no track carries that number we fall back to the track's position among the file's
+'     subtitle tracks (`sid`), and every candidate must agree on language.
+'   • sidecar — an SRT file the Video node sideloads (content.SubtitleTracks, TrackName = the URL). Roku may rewrite
+'     the name it lists, so the listed track is found by the URL it contains.
+'   • burn / none — captions stay off; a burned subtitle is part of the picture.
+namespace RokuSubs
+    ' ISO 639-1 code, then 639-2/B, then 639-2/T where it differs.
+    const LANG_TABLE = "en:eng,es:spa,fr:fre:fra,de:ger:deu,it:ita,pt:por,nl:dut:nld,sv:swe,no:nor:nob:nno,da:dan,fi:fin,pl:pol,cs:cze:ces,hu:hun,ro:rum:ron,el:gre:ell,tr:tur,ru:rus,uk:ukr,ar:ara,he:heb,hi:hin,th:tha,vi:vie,id:ind,ja:jpn,ko:kor,zh:chi:zho,ca:cat,hr:hrv,sr:srp,bg:bul,sk:slo:slk,sl:slv,et:est,lv:lav,lt:lit,is:ice:isl,fa:per:fas,ms:may:msa,tl:tgl:fil,ta:tam,te:tel,bn:ben,ur:urd"
+
+    ' A language value (en, eng, ger, en-US, pt_BR, …) as its 639-1 base ("" when unknown). Codes outside the table
+    ' stay as they are (yue stays apart from zh).
+    function langBase(value as dynamic) as string
+        if value = invalid then return ""
+        s = LCase(value.toStr().Trim())
+        cut = Instr(1, s, "-")
+        if cut = 0 then cut = Instr(1, s, "_")
+        if cut > 0 then s = Left(s, cut - 1)
+        if s = "" or s = "und" or s = "unk" or s = "mul" or s = "zxx" then return ""
+        if Len(s) = 2 then return s
+        for each entry in LANG_TABLE.split(",")
+            codes = entry.split(":")
+            for i = 1 to codes.count() - 1
+                if codes[i] = s then return codes[0]
+            end for
+        end for
+        return s
+    end function
+
+    ' The ISO 639-2/B code Roku's SubtitleTracks expect ("" when unknown).
+    function langB(value as dynamic) as string
+        base = RokuSubs.langBase(value)
+        if base = "" then return ""
+        for each entry in LANG_TABLE.split(",")
+            codes = entry.split(":")
+            if codes[0] = base then return codes[1]
+        end for
+        return base
+    end function
+
+    ' Two languages agree unless both are known and differ.
+    function langsAgree(a as dynamic, b as dynamic) as boolean
+        x = RokuSubs.langBase(a)
+        y = RokuSubs.langBase(b)
+        return x = "" or y = "" or x = y
+    end function
+
+    ' The Video node's listed tracks whose names start with "mkv/", sorted by track number.
+    function mkvTracks(available as dynamic) as object
+        out = []
+        if available = invalid then return out
+        for each t in available
+            tn = t.LookupCI("TrackName")
+            if tn <> invalid and LCase(Left(tn, 4)) = "mkv/"
+                entry = { name: tn, num: Mid(tn, 5).ToInt(), lang: t.LookupCI("Language") }
+                at = out.count()
+                for i = 0 to out.count() - 1
+                    if entry.num < out[i].num
+                        at = i
+                        exit for
+                    end if
+                end for
+                if at = out.count() then out.push(entry) else out = RokuSubs.insertAt(out, at, entry)
+            end if
+        end for
+        return out
+    end function
+
+    function insertAt(arr as object, at as integer, item as object) as object
+        out = []
+        for i = 0 to arr.count() - 1
+            if i = at then out.push(item)
+            out.push(arr[i])
+        end for
+        return out
+    end function
+
+    ' The TrackName to put in Video.subtitleTrack for a native delivery, or "" when it isn't listed (yet) — or when
+    ' nothing should show (burn, none).
+    function trackFor(available as dynamic, d as dynamic) as string
+        if d = invalid or available = invalid then return ""
+        how = d.delivery
+        if how = "sidecar"
+            if d.url = invalid or d.url = "" then return ""
+            for each t in available
+                tn = t.LookupCI("TrackName")
+                if tn <> invalid and (tn = d.url or Instr(1, tn, d.url) > 0) then return tn
+            end for
+            return ""
+        end if
+        if how <> "embedded" then return ""
+        listed = RokuSubs.mkvTracks(available)
+        byNumber = invalid
+        if d.ffIndex <> invalid
+            want = d.ffIndex + 1
+            for each c in listed
+                if c.num = want then byNumber = c
+            end for
+        end if
+        byOrder = invalid
+        if d.sid <> invalid and d.sid >= 1 and d.sid <= listed.count() then byOrder = listed[d.sid - 1]
+        candidates = [byNumber, byOrder]
+        if RokuSubs.numberedByPosition(listed) then candidates = [byOrder, byNumber]
+        for each c in candidates
+            if c <> invalid and RokuSubs.langsAgree(c.lang, d.lang) then return c.name
+        end for
+        wantLang = RokuSubs.langBase(d.lang)
+        if wantLang <> ""
+            for each c in listed
+                if RokuSubs.langBase(c.lang) = wantLang then return c.name
+            end for
+        end if
+        return ""
+    end function
+
+    ' The Video node's audio track id ("Track") for the audio the server chose on a direct play (the /media `audio`
+    ' with `aid`/`ffIndex`, declared by `audioSelect=aid`), or "" when it isn't listed (yet). Roku names a file's audio
+    ' tracks by MKV track number (`ffIndex` + 1); else the track's position (`aid`) among the listed ones; the language
+    ' must agree either way, and a language match is the last resort.
+    function audioTrackFor(available as dynamic, a as dynamic) as string
+        if a = invalid or available = invalid then return ""
+        listed = []
+        for each t in available
+            id = t.LookupCI("Track")
+            if id <> invalid and id <> ""
+                entry = { name: id, num: RokuSubs.trackNumber(id), lang: t.LookupCI("Language") }
+                at = listed.count()
+                for i = 0 to listed.count() - 1
+                    if entry.num < listed[i].num
+                        at = i
+                        exit for
+                    end if
+                end for
+                if at = listed.count() then listed.push(entry) else listed = RokuSubs.insertAt(listed, at, entry)
+            end if
+        end for
+        byNumber = invalid
+        if a.ffIndex <> invalid
+            for each c in listed
+                if c.num = a.ffIndex + 1 then byNumber = c
+            end for
+        end if
+        byOrder = invalid
+        if a.aid <> invalid and a.aid >= 1 and a.aid <= listed.count() then byOrder = listed[a.aid - 1]
+        candidates = [byNumber, byOrder]
+        if RokuSubs.numberedByPosition(listed) then candidates = [byOrder, byNumber]
+        for each c in candidates
+            if c <> invalid and RokuSubs.langsAgree(c.lang, a.lang) then return c.name
+        end for
+        wantLang = RokuSubs.langBase(a.lang)
+        if wantLang <> ""
+            for each c in listed
+                if RokuSubs.langBase(c.lang) = wantLang then return c.name
+            end for
+        end if
+        return ""
+    end function
+
+    ' Whether the listed tracks are numbered 1..n by position rather than by container track number. On the device an
+    ' MKV's tracks carry their track numbers (Plex index + 1, which never starts at 1 when the video comes first); a
+    ' list numbered exactly 1..n is positional, and then the position wins over a coincidental number.
+    function numberedByPosition(listed as object) as boolean
+        if listed.count() = 0 then return false
+        for i = 0 to listed.count() - 1
+            if listed[i].num <> i + 1 then return false
+        end for
+        return true
+    end function
+
+    ' Whether a direct play has to be reopened for its audio: this player switched the Video node to a chosen track
+    ' (`applied`) and the new response chooses none (Default), so only a fresh load brings back the file's default.
+    function reopenForDefaultAudio(applied as dynamic, chosen as dynamic) as boolean
+        if type(applied) <> "Boolean" and type(applied) <> "roBoolean" then return false
+        return applied and chosen = invalid
+    end function
+
+    ' "2" or "mkv/2" → 2.
+    function trackNumber(id as string) as integer
+        slash = Instr(1, id, "/")
+        if slash > 0 then return Mid(id, slash + 1).ToInt()
+        return id.ToInt()
+    end function
+
+    ' content.SubtitleTracks for a load: the sidecar to sideload, else none (embedded tracks are listed by Roku).
+    function sideloadTracks(d as dynamic) as object
+        if d = invalid or d.delivery <> "sidecar" or d.url = invalid or d.url = "" then return []
+        label = d.label
+        if label = invalid then label = ""
+        return [{ "Language": RokuSubs.langB(d.lang), "Description": label, "TrackName": d.url }]
+    end function
+
+    ' Whether this delivery is drawn by the Video node (captions on) rather than burned in or off.
+    function isNative(d as dynamic) as boolean
+        return d <> invalid and (d.delivery = "embedded" or d.delivery = "sidecar")
+    end function
+
+    ' The Video node's captionStyle for the Subtitle size / background settings (tv-web's subtitle-style parity):
+    ' white text (Roku draws its white as a light grey) in a sans font with a drop shadow and no box by default,
+    ' instead of Roku's typewriter font on a black box. Roku has three sizes, so
+    ' "xlarge" shows as Large. "box" keeps a black box behind the text; "none" is bare text.
+    function captionStyle(size as dynamic, background as dynamic) as object
+        st = {}
+        st.setModeCaseSensitive()
+        st["Text/Color"] = "White"
+        st["Text/Opacity"] = "100%"
+        st["Text/Font"] = "Sans Serif Proportional"
+        rokuSize = "Medium"
+        if size = "small" then rokuSize = "Small"
+        if size = "large" or size = "xlarge" then rokuSize = "Large"
+        st["Text/Size"] = rokuSize
+        if background = "box"
+            st["Text/Effect"] = "None"
+            st["Background/Color"] = "Black"
+            st["Background/Opacity"] = "75%"
+        else
+            if background = "none" then st["Text/Effect"] = "None" else st["Text/Effect"] = "Drop shadow (right)"
+            st["Background/Opacity"] = "Off"
+        end if
+        return st
+    end function
+
+    ' The size/background labels Settings shows.
+    function sizeLabel(size as dynamic) as string
+        if size = "small" then return "Small"
+        if size = "large" then return "Large"
+        if size = "xlarge" then return "Extra large"
+        return "Medium"
+    end function
+
+    function backgroundLabel(background as dynamic) as string
+        if background = "none" then return "None"
+        if background = "box" then return "Box"
+        return "Shadow"
+    end function
+
+    function nextSize(size as dynamic) as string
+        if size = "small" then return "medium"
+        if size = "medium" then return "large"
+        if size = "large" then return "xlarge"
+        if size = "xlarge" then return "small"
+        return "large"
+    end function
+
+    function nextBackground(background as dynamic) as string
+        if background = "none" then return "outline"
+        if background = "outline" then return "box"
+        if background = "box" then return "none"
+        return "box"
+    end function
+
+    function text(v as dynamic) as string
+        if v = invalid then return ""
+        return v.toStr()
+    end function
+
+    ' One line listing the Video node's subtitle tracks, for the on-device log.
+    function describe(available as dynamic) as string
+        if available = invalid then return "(none)"
+        parts = []
+        for each t in available
+            tn = t.LookupCI("TrackName")
+            lg = t.LookupCI("Language")
+            ds = t.LookupCI("Description")
+            parts.push(RokuSubs.text(tn) + "[" + RokuSubs.text(lg) + "|" + RokuSubs.text(ds) + "]")
+        end for
+        if parts.count() = 0 then return "(none)"
+        out = ""
+        for each p in parts
+            if out <> "" then out = out + ", "
+            out = out + p
+        end for
+        return out
+    end function
+end namespace

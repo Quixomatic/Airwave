@@ -9,6 +9,9 @@ import "pkg:/source/lib/plexConnection.bs"
 import "pkg:/source/lib/auth.bs"
 import "pkg:/source/lib/device.bs"
 import "pkg:/source/lib/serverVersion.bs"
+import "pkg:/source/lib/subPrefs.bs"
+import "pkg:/source/lib/prefsStore.bs"
+import "pkg:/source/lib/rokuSubs.bs"
 
 ' SettingsScreen code-behind — the master-detail shell + all subpages, built in code (like PlayerChrome).
 ' Shared primitives (mkHeader/mkRow/mkSectionLabel/mkInfoCard/mkParagraph) mirror tv-web/native settings-ui.
@@ -60,6 +63,17 @@ sub onCategory()
     enterContent()
 end sub
 
+' The server's preferences replaced this device's while a page shows them: redraw it in place, same row.
+sub onPrefsChanged()
+    if m.page <> "general" and m.page <> "subLangs" and m.page <> "audioLangs" then return
+    sel = m.contentSel
+    buildPage(m.page)
+    m.contentSel = sel
+    if m.contentSel >= m.rows.count() then m.contentSel = m.rows.count() - 1
+    if m.contentSel < 0 then m.contentSel = 0
+    applyContentFocus(m.zone <> "content")
+end sub
+
 sub onSidebarActivated()
     k = m.sidebar.activated
     if k = "" then return
@@ -101,6 +115,11 @@ function onRailKey(key as string) as boolean
 end function
 
 function onContentKey(key as string) as boolean
+    ' The subtitle-languages list is a page inside General: Back/◄ returns to its row there.
+    if (m.page = "subLangs" or m.page = "audioLangs") and (key = "left" or key = "back")
+        backToGeneral()
+        return true
+    end if
     if key = "up"
         if m.contentSel > 0
             m.contentSel = m.contentSel - 1
@@ -198,7 +217,12 @@ sub buildPage(category as string)
     m.content.translation = [0, 0]
     m.svValue = invalid
     m.svLine = invalid
-    if category = "general"
+    m.page = category
+    if category = "subLangs"
+        pageSubLangs()
+    else if category = "audioLangs"
+        pageAudioLangs()
+    else if category = "general"
         pageGeneral()
     else if category = "about"
         pageAbout()
@@ -218,7 +242,109 @@ end sub
 sub pageGeneral()
     mkHeader("General", "App-wide preferences.")
     mkRow({ label: "Back to guide", sublabel: "Return to live TV", cmd: "backToGuide" })
-    mkParagraph("Airwave — your media server as live TV channels. More general preferences will live here.")
+
+    prefs = PrefsStore.prefs()
+    mkSectionLabel("Subtitles", false)
+    modeRow = mkRow({ label: "Subtitles by default", sublabel: SubPrefs.modeHint(prefs.subtitleMode), cmd: "cycleSubMode" })
+    setRowPill(modeRow, SubPrefs.modeLabel(prefs.subtitleMode))
+    m.langsRowIndex = m.rows.count()
+    mkRow({ label: "Preferred subtitle languages", sublabel: SubPrefs.langsSummary(prefs.subtitleLangs, PrefsStore.deviceLang()), cmd: "subLangs" })
+    sdhRow = mkRow({ label: "Prefer SDH subtitles", sublabel: "Pick subtitles for the deaf and hard of hearing when a program has them", cmd: "toggleSdh" })
+    setRowToggle(sdhRow, prefs.preferSdh)
+    carryRow = mkRow({ label: "Keep my subtitle choice between programs", sublabel: "The next program on the channel shows subtitles in the language you picked", cmd: "toggleCarry" })
+    setRowToggle(carryRow, PrefsStore.keepChoice())
+    look = PrefsStore.subtitleStyle()
+    sizeRow = mkRow({ label: "Subtitle size", sublabel: "How big the subtitles this Roku draws are", cmd: "cycleSubSize" })
+    setRowPill(sizeRow, RokuSubs.sizeLabel(look.size))
+    bgRow = mkRow({ label: "Subtitle background", sublabel: "A shadow, nothing, or a box behind the text", cmd: "cycleSubBg" })
+    setRowPill(bgRow, RokuSubs.backgroundLabel(look.background))
+    renderRow = mkRow({ label: "Subtitle rendering", sublabel: renderSub(PrefsStore.render()), cmd: "cycleRender" })
+    setRowPill(renderRow, renderLabel(PrefsStore.render()))
+    mkSectionLabel("Audio", false)
+    m.audioLangsRowIndex = m.rows.count()
+    mkRow({ label: "Preferred audio languages", sublabel: audioLangsSummary(prefs.audioLangs), cmd: "audioLangs" })
+    mkParagraph("Your subtitle defaults and languages follow your account to every TV. A subtitle you pick in the player wins over them until you change channel.")
+end sub
+
+function renderLabel(mode as string) as string
+    if mode = "burn" then return "Always burn in"
+    return "Automatic"
+end function
+
+function renderSub(mode as string) as string
+    if mode = "burn" then return "Every subtitle is painted into the video by your server (applies from the next program)"
+    return "This Roku draws text subtitles itself when a program plays directly; others are burned in"
+end function
+
+' The ranked subtitle-language list (a page inside General). OK adds a language last or removes it.
+sub pageSubLangs()
+    mkHeader("Subtitle languages", "Up to 8, most preferred first. The first one a program has is shown.")
+    m.langNote = mkParagraphRef("Press OK to add or remove a language. None chosen: your TV's language (" + SubPrefs.languageName(PrefsStore.deviceLang()) + ").")
+    m.langRows = []
+    for each l in SubPrefs.languages()
+        r = mkRow({ label: l.name, cmd: "toggleLang", ctx: { code: l.code } })
+        m.langRows.push(r)
+    end for
+    renderLangRanks()
+end sub
+
+function audioLangsSummary(chosen as object) as string
+    if chosen.count() = 0 then return "The program's own audio track"
+    return SubPrefs.langsSummary(chosen, "en")
+end function
+
+' The ranked audio-language list (a page inside General), same as the subtitle one.
+sub pageAudioLangs()
+    mkHeader("Audio languages", "Up to 8, most preferred first. The first one a program has plays.")
+    m.langNote = mkParagraphRef("Press OK to add or remove a language. None chosen: the program's own audio track.")
+    m.langRows = []
+    for each l in SubPrefs.languages()
+        r = mkRow({ label: l.name, cmd: "toggleLang", ctx: { code: l.code } })
+        m.langRows.push(r)
+    end for
+    renderLangRanks()
+end sub
+
+' The list the language page edits.
+function pageLangs(p as object) as object
+    if m.page = "audioLangs" then return p.audioLangs
+    return p.subtitleLangs
+end function
+
+sub renderLangRanks()
+    chosen = pageLangs(PrefsStore.prefs())
+    for each r in m.langRows
+        rank = SubPrefs.rankOf(chosen, r.ctx.code)
+        if rank > 0 then setRowPill(r, rank.toStr()) else setRowPill(r, invalid)
+    end for
+end sub
+
+sub backToGeneral()
+    fromAudio = (m.page = "audioLangs")
+    buildPage("general")
+    m.contentSel = m.langsRowIndex
+    if fromAudio then m.contentSel = m.audioLangsRowIndex
+    applyContentFocus()
+end sub
+
+' Save an edited copy of the preferences here and push it to the server (PrefsSync).
+sub savePrefs(mode as string, subLangList as object, sdh as boolean, audioLangList = invalid as dynamic)
+    cur = PrefsStore.prefs()
+    if audioLangList = invalid then audioLangList = cur.audioLangs
+    PrefsStore.edit(SubPrefs.make(mode, subLangList, sdh, audioLangList))
+    if m.global.hasField("prefsSync") then m.global.prefsSync.push = m.global.prefsSync.push + 1
+end sub
+
+' A 46×26 switch on a row's right edge.
+sub setRowToggle(row as object, on as boolean)
+    grp = row.rightGrp
+    while grp.getChildCount() > 0
+        grp.removeChildIndex(0)
+    end while
+    grp.translation = [S_CONTENT_W - 22, Int(row.h / 2)]
+    tg = grp.createChild("Group")
+    tg.translation = [-46, -13]
+    mkToggle(tg, on, false)
 end sub
 
 ' Dispatch a focusable row's OK by its string command (function refs in AAs are flaky on Roku). Per-page
@@ -261,6 +387,55 @@ sub doRowAction(row as object)
         toggleCap(row)
     else if cmd = "resetCaps"
         resetCaps()
+    else if cmd = "cycleSubMode"
+        p = PrefsStore.prefs()
+        mode = SubPrefs.nextMode(p.subtitleMode)
+        savePrefs(mode, p.subtitleLangs, p.preferSdh)
+        setRowSub(row, SubPrefs.modeHint(mode))
+        setRowPill(row, SubPrefs.modeLabel(mode))
+    else if cmd = "subLangs"
+        buildPage("subLangs")
+        m.contentSel = 0
+        applyContentFocus()
+    else if cmd = "audioLangs"
+        buildPage("audioLangs")
+        m.contentSel = 0
+        applyContentFocus()
+    else if cmd = "toggleLang"
+        p = PrefsStore.prefs()
+        curList = pageLangs(p)
+        nextList = SubPrefs.toggleLang(curList, row.ctx.code)
+        if nextList.count() = curList.count() and SubPrefs.rankOf(curList, row.ctx.code) = 0
+            m.langNote.text = "You can choose up to 8 languages. Remove one to add another."
+            return
+        end if
+        if m.page = "audioLangs" then savePrefs(p.subtitleMode, p.subtitleLangs, p.preferSdh, nextList) else savePrefs(p.subtitleMode, nextList, p.preferSdh)
+        renderLangRanks()
+    else if cmd = "toggleSdh"
+        p = PrefsStore.prefs()
+        sdh = not p.preferSdh
+        savePrefs(p.subtitleMode, p.subtitleLangs, sdh)
+        setRowToggle(row, sdh)
+    else if cmd = "toggleCarry"
+        keep = not PrefsStore.keepChoice()
+        PrefsStore.setKeepChoice(keep)
+        setRowToggle(row, keep)
+    else if cmd = "cycleSubSize"
+        look = PrefsStore.subtitleStyle()
+        look.size = RokuSubs.nextSize(look.size)
+        PrefsStore.setSubtitleStyle(look.size, look.background)
+        setRowPill(row, RokuSubs.sizeLabel(look.size))
+    else if cmd = "cycleSubBg"
+        look = PrefsStore.subtitleStyle()
+        look.background = RokuSubs.nextBackground(look.background)
+        PrefsStore.setSubtitleStyle(look.size, look.background)
+        setRowPill(row, RokuSubs.backgroundLabel(look.background))
+    else if cmd = "cycleRender"
+        nextRender = "burn"
+        if PrefsStore.render() = "burn" then nextRender = "auto"
+        PrefsStore.setRender(nextRender)
+        setRowSub(row, renderSub(nextRender))
+        setRowPill(row, renderLabel(nextRender))
     end if
 end sub
 

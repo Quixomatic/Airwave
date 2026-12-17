@@ -7,13 +7,22 @@
  *  - `sidecar`: an external subtitle file the client loads next to the video (`url`, in `format`).
  *  - `burn`: Plex paints it into a transcoded video (the fallback that renders everywhere).
  * A client that declares nothing gets `burn`, which is exactly the pre-contract behavior.
+ *
+ * `roku-mkv` is Roku's own player: it shows the SRT tracks of an MKV it direct-plays (as `mkv/<track>`), and nothing
+ * else embedded, so it gets an `embedded` instruction only for that case and the client picks the track by number.
  */
 
 import { isCaptionLabel, languageBase, languageValue, pickTrackByLanguage, sameLanguage } from "./language";
 
 /** What a client can render itself, as sent in the comma-separated `subs` query parameter. Unknown tokens are
  *  ignored so newer clients keep working against this server. */
-export type SubtitleCapability = "embedded-text" | "embedded-image" | "sidecar-srt" | "sidecar-ass" | "sidecar-vtt";
+export type SubtitleCapability =
+  | "embedded-text"
+  | "embedded-image"
+  | "sidecar-srt"
+  | "sidecar-ass"
+  | "sidecar-vtt"
+  | "roku-mkv";
 
 const KNOWN_CAPABILITIES = new Set<SubtitleCapability>([
   "embedded-text",
@@ -21,6 +30,7 @@ const KNOWN_CAPABILITIES = new Set<SubtitleCapability>([
   "sidecar-srt",
   "sidecar-ass",
   "sidecar-vtt",
+  "roku-mkv",
 ]);
 
 export function parseSubtitleCapabilities(raw: string | null | undefined): SubtitleCapability[] {
@@ -188,6 +198,8 @@ export function resolveSubtitlePreference<S extends PlexSubtitleStream>(
 }
 
 const TEXT_CODECS = new Set(["srt", "subrip", "ass", "ssa", "mov_text", "tx3g", "webvtt", "vtt", "text", "smi"]);
+/** The embedded text tracks Roku's player renders from an MKV. */
+const ROKU_MKV_CODECS = new Set(["srt", "subrip"]);
 const IMAGE_CODECS = new Set(["pgs", "hdmv_pgs_subtitle", "vobsub", "dvd_subtitle", "dvb_subtitle", "dvbsub"]);
 const SIDECAR_FORMAT: Record<string, "srt" | "ass" | "vtt"> = {
   srt: "srt",
@@ -235,6 +247,8 @@ export type SubtitleDelivery =
  * `sidecar-vtt` is WebVTT served by THIS server (`vttUrl`): Plex serves a sidecar only in its own format and with
  * no CORS header, so a browser can't load it from Plex. An SRT or WebVTT sidecar goes that way when the client
  * can't load the native file itself; without `vttUrl` it isn't offered.
+ *
+ * `container` is the direct-played file's container; `roku-mkv` covers only an SRT track of an MKV.
  */
 export function localSubtitleDelivery(
   selected: PlexSubtitleStream,
@@ -242,6 +256,7 @@ export function localSubtitleDelivery(
   caps: readonly SubtitleCapability[],
   partUrl: (path: string, query: string) => string,
   vttUrl?: (sidecarPath: string, format: "srt" | "vtt") => string,
+  container?: string,
 ): SubtitleDelivery | null {
   if (caps.length === 0) return null;
   const streamId = selected.id != null ? String(selected.id) : "";
@@ -267,7 +282,9 @@ export function localSubtitleDelivery(
   if (position < 0) return null;
   const renderable = isImageSubtitle(selected)
     ? caps.includes("embedded-image")
-    : isTextSubtitle(selected) && caps.includes("embedded-text");
+    : isTextSubtitle(selected) &&
+      (caps.includes("embedded-text") ||
+        (caps.includes("roku-mkv") && container?.toLowerCase() === "mkv" && ROKU_MKV_CODECS.has(codec)));
   if (!renderable) return null;
   return { delivery: "embedded", streamId, codec, sid: position + 1, ffIndex: selected.index as number };
 }

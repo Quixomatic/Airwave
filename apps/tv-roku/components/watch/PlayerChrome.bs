@@ -343,6 +343,13 @@ sub onRetune()
     if m.top.active then openPanel(true)   ' a (re)tune resets the panel (clear scrubber, show Tuning)
 end sub
 
+' New tracks for a load: the subtitle picker shows what the server said is on (a carried or preferred track too).
+sub onTracks()
+    tr = m.top.tracks
+    if tr <> invalid and tr.subtitleOn <> invalid then m.selSub = tr.subtitleOn
+    if tr <> invalid and tr.audioOn <> invalid then m.selAudio = tr.audioOn
+end sub
+
 sub openPanel(loading as boolean)
     wasOpen = m.open
     m.open = true
@@ -740,6 +747,8 @@ sub renderInfo()
         if d.videoCodec <> invalid then chipDefs.push({ text: UCase(d.videoCodec), accent: false })
         if d.audioCodec <> invalid then chipDefs.push({ text: UCase(d.audioCodec), accent: false })
         if d.connection <> invalid then chipDefs.push({ text: UCase(d.connection), accent: (d.connection <> "local") })
+        if d.subtitle = "native" then chipDefs.push({ text: "SUBTITLES: NATIVE", accent: false })
+        if d.subtitle = "burn" then chipDefs.push({ text: "SUBTITLES: BURNED IN", accent: false })
     end if
     hasDL = chipDefs.count() > 0
 

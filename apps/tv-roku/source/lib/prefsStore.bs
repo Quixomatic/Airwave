@@ -1,0 +1,125 @@
+import "pkg:/source/lib/registry.bs"
+import "pkg:/source/lib/auth.bs"
+import "pkg:/source/lib/subPrefs.bs"
+
+' PrefsStore — this device's copy of the user's playback preferences (per user on the server, /api/v1/prefs/playback)
+' plus the two device-local subtitle settings. The copy works offline and is what /media sends; PrefsSync keeps it in
+' line with the server. Stored as { owner, dirty, rev, prefs }: `owner` fingerprints the sign-in (a different account
+' starts from the defaults, never another account's copy), `dirty` marks an edit the server hasn't got (it wins until
+' pushed), `rev` counts edits so a server copy fetched before one is never adopted over it.
+namespace PrefsStore
+
+    ' A fingerprint of the session token (never the token itself).
+    function owner() as string
+        t = Auth.token()
+        if t = "" then return ""
+        ba = CreateObject("roByteArray")
+        ba.FromAsciiString(t)
+        dg = CreateObject("roEVPDigest")
+        dg.Setup("md5")
+        return Left(dg.Process(ba), 12)
+    end function
+
+    function load() as object
+        who = PrefsStore.owner()
+        raw = Registry.read(RegKey.PLAYBACK_PREFS)
+        parsed = invalid
+        if raw <> "" then parsed = ParseJson(raw)
+        if type(parsed) = "roAssociativeArray" and parsed.owner = who
+            revNum = 0
+            if parsed.rev <> invalid then revNum = parsed.rev
+            return { owner: who, dirty: SubPrefs.isTrue(parsed.dirty), rev: revNum, prefs: SubPrefs.normalize(parsed.prefs) }
+        end if
+        return { owner: who, dirty: false, rev: 0, prefs: SubPrefs.defaults() }
+    end function
+
+    sub save(st as object)
+        o = {}
+        o.setModeCaseSensitive()
+        o["owner"] = st.owner
+        o["dirty"] = st.dirty
+        o["rev"] = st.rev
+        o["prefs"] = st.prefs
+        Registry.write(RegKey.PLAYBACK_PREFS, FormatJson(o))
+    end sub
+
+    function prefs() as object
+        return PrefsStore.load().prefs
+    end function
+
+    ' A local edit: saved at once and marked for the server (PrefsSync pushes it).
+    sub edit(edited as object)
+        st = PrefsStore.load()
+        st.prefs = SubPrefs.normalize(edited)
+        st.dirty = true
+        st.rev = st.rev + 1
+        PrefsStore.save(st)
+    end sub
+
+    ' The server has the copy at `atRev` for `who`: clean it, unless it was edited since (or the account changed).
+    sub markPushed(who as string, atRev as integer)
+        st = PrefsStore.load()
+        if st.owner <> who or st.rev <> atRev then return
+        st.dirty = false
+        PrefsStore.save(st)
+    end sub
+
+    ' Adopt the server's copy fetched at `atRev` for `who`, unless an edit happened meanwhile or one is unpushed.
+    ' Returns whether the copy changed.
+    function adopt(remote as dynamic, who as string, atRev as integer) as boolean
+        if type(remote) <> "roAssociativeArray" then return false
+        st = PrefsStore.load()
+        if st.owner <> who or st.rev <> atRev or st.dirty then return false
+        adopted = SubPrefs.normalize(remote)
+        if FormatJson(adopted) = FormatJson(st.prefs) then return false
+        st.prefs = adopted
+        PrefsStore.save(st)
+        return true
+    end function
+
+    ' "Keep my subtitle choice between programs" (default on).
+    function keepChoice() as boolean
+        return Registry.read(RegKey.SUBTITLE_CARRY) <> "off"
+    end function
+
+    sub setKeepChoice(on as boolean)
+        if on then Registry.write(RegKey.SUBTITLE_CARRY, "on") else Registry.write(RegKey.SUBTITLE_CARRY, "off")
+    end sub
+
+    ' "Subtitle rendering": "auto" lets Roku draw text subtitles itself on a direct play; "burn" always burns them in.
+    function render() as string
+        if Registry.read(RegKey.SUBTITLE_RENDER) = "burn" then return "burn"
+        return "auto"
+    end function
+
+    sub setRender(mode as string)
+        Registry.write(RegKey.SUBTITLE_RENDER, mode)
+    end sub
+
+    ' Subtitle size / background (device-local; same key and JSON as tv-web's airwave.subtitleStyle): { size, background }.
+    function subtitleStyle() as object
+        st = { size: "medium", background: "outline" }
+        parsed = ParseJson(Registry.read(RegKey.SUBTITLE_STYLE))
+        if type(parsed) = "roAssociativeArray"
+            sz = parsed.size
+            bg = parsed.background
+            if SubPrefs.isText(sz) and (sz = "small" or sz = "medium" or sz = "large" or sz = "xlarge") then st.size = sz
+            if SubPrefs.isText(bg) and (bg = "none" or bg = "outline" or bg = "box") then st.background = bg
+        end if
+        return st
+    end function
+
+    sub setSubtitleStyle(size as string, background as string)
+        o = {}
+        o.setModeCaseSensitive()
+        o["size"] = size
+        o["background"] = background
+        Registry.write(RegKey.SUBTITLE_STYLE, FormatJson(o))
+    end sub
+
+    ' This TV's language (the default subtitle language).
+    function deviceLang() as string
+        di = CreateObject("roDeviceInfo")
+        return SubPrefs.localeLang(di.GetCurrentLocale())
+    end function
+end namespace

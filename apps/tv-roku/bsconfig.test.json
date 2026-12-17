@@ -14,6 +14,18 @@
       "dest": "source/playClock.bs"
     },
     {
+      "src": "source/lib/rokuSubs.bs",
+      "dest": "source/rokuSubs.bs"
+    },
+    {
+      "src": "source/lib/log.bs",
+      "dest": "source/log.bs"
+    },
+    {
+      "src": "source/lib/subPrefs.bs",
+      "dest": "source/subPrefs.bs"
+    },
+    {
       "src": "tests/**/*.bs",
       "dest": "source"
     }
