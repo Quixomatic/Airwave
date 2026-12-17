@@ -206,6 +206,17 @@ export type MediaInfo = {
   subtitleTracks: Track[];
   /** How the selected subtitle is delivered. Absent from an older server (it always burns). */
   subtitle?: SubtitleDelivery;
+  /** The audio track the server chose (a pick, a preferred language, or a decodable companion) and how it plays:
+   *  `aid` is the track mpv selects on a direct play. Absent when the file plays its own default, or from an older server. */
+  audio?: {
+    streamId: string;
+    lang: string;
+    label: string;
+    codec: string;
+    source: "pick" | "preference" | "companion";
+    delivery: "direct" | "transcode";
+    aid?: number;
+  };
   decision?: { videoDecision?: string; audioDecision?: string; videoCodec?: string; audioCodec?: string; container?: string };
   /** The program's dynamic range (server-derived from the video stream's colorTrc/DOVI → MediaItem.guide.hdr):
    *  "HDR10" | "Dolby Vision" | "HLG" when HDR, else undefined. The Android player uses this to pick the mpv VO
@@ -285,6 +296,8 @@ export const api = {
       subtitleForced?: boolean;
       /** The subtitle formats this player renders itself (the server's `subs` contract). */
       subs?: string[];
+      /** How this player selects an audio track itself on a direct play (the server's `audioSelect` contract). */
+      audioSelect?: string[];
     } = {},
   ) => {
     const p = new URLSearchParams({ ratingKey, offsetSeconds: String(offsetSeconds) });
@@ -299,6 +312,7 @@ export const api = {
       if (opts.subtitleForced != null) p.set("subtitleForced", opts.subtitleForced ? "1" : "0");
     }
     if (opts.subs?.length) p.set("subs", opts.subs.join(","));
+    if (opts.audioSelect?.length) p.set("audioSelect", opts.audioSelect.join(","));
     // Stream from the connection this device probed at launch (only when off-network — local is the
     // server default). The server maps this to the source's stored remote/relay URL.
     const net = getNetwork();

@@ -384,6 +384,14 @@ export function FeaturePanel({
       ? "off"
       : (delivery?.subtitleStreamId ??
         (subtitleStreamId && tracks.subtitle.some((t) => t.id === subtitleStreamId) ? subtitleStreamId : "off"));
+  // The audio that's on: the pick while it's one of this program's tracks, else the track the audio language preference
+  // chose (Default when the file plays its own audio).
+  const audioOn =
+    audioStreamId && tracks.audio.some((t) => t.id === audioStreamId)
+      ? audioStreamId
+      : delivery?.audio?.source === "preference"
+        ? delivery.audio.streamId
+        : "";
 
   // Scrubber geometry — percentages are pre-computed by the hook (expanded focus program
   // + fixed left/right peeks). See use-tv-player buildScrubber.
@@ -555,7 +563,7 @@ export function FeaturePanel({
         items={openMenu === "audio" ? audioItems : openMenu === "subs" ? subItems : qualityItems}
         current={
           openMenu === "audio"
-            ? audioStreamId ?? ""
+            ? audioOn
             : openMenu === "subs"
               ? subtitleOn
               : quality

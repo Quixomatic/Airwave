@@ -384,10 +384,19 @@ export function FeaturePanel({
       : (delivery?.subtitle?.streamId ??
         (subtitleStreamId && tracks.subtitle.some((t) => t.id === subtitleStreamId) ? subtitleStreamId : "off"));
 
+  // The audio that's on: the pick while it's one of this program's tracks, else the track the audio language preference
+  // chose (Default when the file plays its own audio).
+  const audioOn =
+    audioStreamId && tracks.audio.some((t) => t.id === audioStreamId)
+      ? audioStreamId
+      : delivery?.audio?.source === "preference"
+        ? delivery.audio.streamId
+        : "";
+
   // The one open picker's data, derived from which circle is armed (audio / subs / quality).
   const picker =
     openMenu === "audio"
-      ? { title: "Audio", items: audioItems, current: audioStreamId ?? "", onValue: onSelectAudio }
+      ? { title: "Audio", items: audioItems, current: audioOn, onValue: onSelectAudio }
       : openMenu === "subs"
         ? {
             title: "Subtitles",

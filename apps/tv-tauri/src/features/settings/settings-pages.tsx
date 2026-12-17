@@ -83,20 +83,26 @@ export function GeneralPage() {
   const [subRender, setSubRenderState] = useState<SubtitleRender>(getSubtitleRender);
   const [subCarry, setSubCarryState] = useState(getSubtitleCarry);
   const prefs = usePlaybackPrefs();
-  const [editingLangs, setEditingLangs] = useState(false);
+  // Which ranked language list the page is editing in place, if any.
+  const [editingLangs, setEditingLangs] = useState<"subtitleLangs" | "audioLangs" | null>(null);
 
+  const editedLangs = editingLangs ? prefs[editingLangs] : [];
   const langRows = [
     {
       label: "Done",
       sublabel: "Pick languages in order of preference; click one again to remove it.",
-      onClick: () => setEditingLangs(false),
+      onClick: () => setEditingLangs(null),
     },
     ...LANGUAGES.map(([code, name]) => {
-      const rank = prefs.subtitleLangs.indexOf(code);
+      const rank = editedLangs.indexOf(code);
       return {
         label: rank >= 0 ? `${rank + 1}. ${name}` : name,
-        sublabel: rank >= 0 ? "Click to remove" : prefs.subtitleLangs.length >= MAX_LANGUAGES ? `Up to ${MAX_LANGUAGES} languages; remove one first` : "Click to add",
-        onClick: () => setPlaybackPrefs({ subtitleLangs: toggleLanguage(prefs.subtitleLangs, code) }),
+        sublabel: rank >= 0 ? "Click to remove" : editedLangs.length >= MAX_LANGUAGES ? `Up to ${MAX_LANGUAGES} languages; remove one first` : "Click to add",
+        onClick: () => {
+          const next = toggleLanguage(editedLangs, code);
+          if (editingLangs === "audioLangs") setPlaybackPrefs({ audioLangs: next });
+          else if (editingLangs) setPlaybackPrefs({ subtitleLangs: next });
+        },
       };
     }),
   ];
@@ -114,7 +120,13 @@ export function GeneralPage() {
         prefs.subtitleLangs.length ? prefs.subtitleLangs.map(languageName).join(", ") : `device language (${languageName(deviceLanguage())})`
       }`,
       sublabel: "The first one a program has is used. With none, subtitles stay off. Click to choose.",
-      onClick: () => setEditingLangs(true),
+      onClick: () => setEditingLangs("subtitleLangs"),
+    },
+    {
+      label: `Preferred audio languages: ${prefs.audioLangs.length ? prefs.audioLangs.map(languageName).join(", ") : "the program's default"}`,
+      sublabel:
+        "The first one a program has plays, never a commentary, and without a transcode when this device can play it. An audio track you pick in the player wins. Saved to your account. Click to choose.",
+      onClick: () => setEditingLangs("audioLangs"),
     },
     {
       label: prefs.preferSdh ? "Prefer SDH subtitles: on" : "Prefer SDH subtitles: off",

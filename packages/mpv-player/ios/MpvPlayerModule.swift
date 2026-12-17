@@ -82,6 +82,9 @@ public class MpvPlayerModule: Module {
       // sidecar file when given. Per-file load options; a change on the same source switches in place.
       Prop("subtitleSid") { (view: MpvPlayerView, sid: Int) in view.setSubtitleSid(sid) }
       Prop("subtitleFile") { (view: MpvPlayerView, file: String?) in view.setSubtitleFile(file) }
+      // The server's audio instruction for the current source: track `aid` (0 = mpv's own choice). A per-file load
+      // option; a change on the same source switches in place.
+      Prop("audioAid") { (view: MpvPlayerView, aid: Int) in view.setAudioAid(aid) }
       Prop("audioMode") { (view: MpvPlayerView, mode: String) in view.setAudioMode(mode) }
       // How subtitles look: mpv sub-* properties, applied at setup and live on change (no reload).
       Prop("subtitleStyle") { (view: MpvPlayerView, style: [String: String]?) in view.setSubtitleStyle(style ?? [:]) }

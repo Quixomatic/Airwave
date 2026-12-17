@@ -117,13 +117,18 @@ class MpvCore(private val appContext: Context) {
   @Suppress("unused")
   private var supportsHdr = false
 
-  // A single scope drives create + all Flow collectors. MpvPlayer's suspend calls submit through its own
-  // internal single-threaded native dispatcher, so ordering (options → loadfile) is preserved for us.
+  // A single scope (main thread) drives create + all Flow collectors. MpvPlayer's suspend setters hop to
+  // Dispatchers.IO, so two calls launched back to back can reach mpv in either order; serialize any that must not
+  // overtake each other (see subtitleStyleLock, audioLock).
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var player: MpvPlayer? = null
   @Volatile private var subtitleStyle: Map<String, String> = emptyMap()
   // One style application at a time (each setter hops to IO), so an older one can never finish after a newer one.
   private val subtitleStyleLock = Mutex()
+  // One in-place audio track switch at a time (see setAudio); bumped by every load (main thread only), so a switch meant
+  // for the previous file never lands on the next one.
+  private val audioLock = Mutex()
+  private var audioGen = 0
   private var pendingSurface: Surface? = null
   private var loadedEmitted = false
   private var firstFrameEmitted = false
@@ -146,6 +151,8 @@ class MpvCore(private val appContext: Context) {
   // The subtitle for the NEXT load (track `sid`, 0 = none; plus a sidecar file to load first). Set with the url.
   private var pendingLoadSubSid = 0
   private var pendingLoadSubFile: String? = null
+  // The audio track for the NEXT load (`aid`, 0 = mpv's own choice). Set with the url.
+  private var pendingLoadAudioAid = 0
   // Bumped by every load and every in-place subtitle switch (main thread only), so a sidecar download that finishes
   // after a newer pick or a new file never selects its track.
   private var subtitleGen = 0
@@ -241,7 +248,7 @@ class MpvCore(private val appContext: Context) {
       // the VO up front for the (possibly HDR) program before its loadfile.
       pendingLoadUrl?.let {
         applyVoForLoad(p, pendingLoadMode, pendingLoadDynamicRange)
-        doLoad(p, it, pendingLoadStart, pendingLoadMode, pendingLoadSubSid, pendingLoadSubFile)
+        audioLock.withLock { doLoad(p, it, pendingLoadStart, pendingLoadMode, pendingLoadSubSid, pendingLoadSubFile, pendingLoadAudioAid) }
       }
     }
   }
@@ -256,8 +263,17 @@ class MpvCore(private val appContext: Context) {
    * `dynamicRange` ("hdr"|"sdr") is the program's KNOWN dynamic range (server guide.hdr) — used to pick the
    * VO UP FRONT via applyVoForLoad, before the loadfile. `null` (bumper/audio) leaves the VO untouched.
    * `subSid`/`subFile` are the server's subtitle instruction for THIS file (see `subtitleLoadOptions`); 0 = none.
+   * `audioAid` is its audio instruction for THIS file (see `audioLoadOption`); 0 = mpv's own choice.
    */
-  fun load(url: String, startTime: Double, mode: String = "video", dynamicRange: String? = null, subSid: Int = 0, subFile: String? = null) {
+  fun load(
+    url: String,
+    startTime: Double,
+    mode: String = "video",
+    dynamicRange: String? = null,
+    subSid: Int = 0,
+    subFile: String? = null,
+    audioAid: Int = 0,
+  ) {
     subtitleGen++
     loadedEmitted = false
     firstFrameEmitted = false
@@ -270,13 +286,31 @@ class MpvCore(private val appContext: Context) {
     pendingLoadDynamicRange = dynamicRange
     pendingLoadSubSid = subSid
     pendingLoadSubFile = subFile
+    pendingLoadAudioAid = audioAid
+    val gen = ++audioGen
     // If the player is already up, load immediately; otherwise setup()'s create() runs it on completion.
     val p = player ?: return
     scope.launch {
       // Pick the VO for THIS program up front (HDR → mediacodec_embed, SDR → sdrVo), BEFORE the loadfile —
       // no first-frame probe, no mid-stream switch, no re-open. Bumper/audio loads leave the VO as-is.
       applyVoForLoad(p, mode, dynamicRange)
-      doLoad(p, url, startTime, mode, subSid, subFile)
+      // Under the audio lock: an in-place switch for the previous file finishes before this loadfile, never after it. A
+      // load a newer one replaced meanwhile is dropped, so it can't open its file with the newer file's track (or last).
+      audioLock.withLock { if (gen == audioGen) doLoad(p, url, startTime, mode, subSid, subFile, pendingLoadAudioAid) }
+    }
+  }
+
+  /**
+   * Switch the PLAYING file's audio track in place (no reload): track `aid`, or mpv's own choice for 0. The latest
+   * choice is also what a load still queued behind create() applies, and the writes run one at a time in call order
+   * (each setter hops to IO), so an older pick can never land after a newer one.
+   */
+  fun setAudio(aid: Int) {
+    pendingLoadAudioAid = aid
+    if (player == null) return
+    val gen = audioGen
+    launchOnPlayer { p ->
+      audioLock.withLock { if (gen == audioGen) p.setProperty("aid", if (aid > 0) aid.toString() else "auto") }
     }
   }
 
@@ -358,10 +392,13 @@ class MpvCore(private val appContext: Context) {
    * radio sets its level) + suppresses cover-art-as-video. Per-file options are ONE comma-joined arg, scoped
    * to this file (they survive seeks, not reloads).
    */
-  private suspend fun doLoad(p: MpvPlayer, url: String, startTime: Double, mode: String, subSid: Int, subFile: String?) {
+  private suspend fun doLoad(p: MpvPlayer, url: String, startTime: Double, mode: String, subSid: Int, subFile: String?, audioAid: Int) {
     val fileOpts = mutableListOf<String>()
     if (startTime > 0) fileOpts.add("start=${startTime.toInt()}")
-    if (mode != "audio") fileOpts.addAll(subtitleLoadOptions(subSid, subFile))
+    if (mode != "audio") {
+      fileOpts.addAll(subtitleLoadOptions(subSid, subFile))
+      fileOpts.add(audioLoadOption(audioAid))
+    }
     if (mode == "audio") {
       fileOpts.add("vid=no")
       fileOpts.add("audio-display=no")

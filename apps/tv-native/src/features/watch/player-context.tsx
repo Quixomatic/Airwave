@@ -204,6 +204,14 @@ function PlayerHost({
       ? undefined
       : (status.delivery?.subtitleStreamId ??
         (subtitleStreamId && tv.tracks.subtitle.some((t) => t.id === subtitleStreamId) ? subtitleStreamId : undefined));
+  // The audio that's on: the pick while it's one of this program's tracks, else the track the audio language preference
+  // chose (Default when the file plays its own audio).
+  const audioOn =
+    audioStreamId && tv.tracks.audio.some((t) => t.id === audioStreamId)
+      ? audioStreamId
+      : status.delivery?.audio?.source === "preference"
+        ? status.delivery.audio.streamId
+        : undefined;
 
   // The remote's dedicated PLAY/PAUSE button (Apple TV Siri remote; any media remote) toggles the playing
   // channel. Routed through the SAME centralized zoned dispatcher as every other key: a top-priority layer
@@ -266,7 +274,7 @@ function PlayerHost({
         // Subtitles OFF by default: mpv otherwise auto-selects the embedded/forced sub track (sid=auto). A picked
         // subtitle comes from the server's instruction: a track (or sidecar) mpv draws on a direct play, passed per
         // file as subtitleSid/subtitleFile; otherwise Plex burns it into a transcode and mpv shows none.
-        <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} options={{ sid: "no", "sub-auto": "no" }} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full ? "contain" : "cover"} />
+        <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full ? "contain" : "cover"} />
       )}
 
       {/* bumper interstitial — full (blurred art + big title + donut) or compact (mini feed) */}
@@ -285,7 +293,7 @@ function PlayerHost({
           channel={channel}
           player={tv}
           quality={quality}
-          audioStreamId={audioStreamId}
+          audioStreamId={audioOn}
           subtitleStreamId={subtitleOn}
           qualities={qualities}
           onSelectQuality={setQuality}

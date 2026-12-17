@@ -33,6 +33,11 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
   private var pendingSubSid = 0
   private var pendingSubFile: String?
   private var appliedSubtitle = ""
+  // The audio track for the current source, from the server's instruction (0 = mpv's own choice). Passed as a per-file
+  // load option like the subtitle; a change on the SAME source switches in place. `appliedAudioAid` is what the loaded
+  // file was last told (an audio load always plays its own).
+  private var pendingAudioAid = 0
+  private var appliedAudioAid = 0
   private var lastLoadedSource: String?
   private var applyScheduled = false
   private var lastWidth: Int = 0
@@ -96,13 +101,20 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     pendingSubFile = (file?.isEmpty ?? true) ? nil : file
     scheduleApply()
   }
+  func setAudioAid(_ aid: Int) {
+    pendingAudioAid = max(0, aid)
+    scheduleApply()
+  }
   private var subtitleKey: String { pendingSubSid > 0 ? "\(pendingSubSid)|\(pendingSubFile ?? "")" : "" }
 
   /// Load `src` with the staged mode and (video only) subtitle, and remember what the file shows.
   private func loadStaged(_ src: String, startTime: Double) {
     let video = currentMode != "audio"
     appliedSubtitle = video ? subtitleKey : ""
-    core.load(url: src, startTime: startTime, mode: currentMode, subtitleSid: video ? pendingSubSid : 0, subtitleFile: video ? pendingSubFile : nil)
+    appliedAudioAid = video ? pendingAudioAid : 0
+    core.load(
+      url: src, startTime: startTime, mode: currentMode, subtitleSid: video ? pendingSubSid : 0,
+      subtitleFile: video ? pendingSubFile : nil, audioAid: video ? pendingAudioAid : 0)
   }
   func setPendingMode(_ mode: String) { pendingMode = (mode == "audio") ? "audio" : "video" }
   // Accepted for the 1:1 JS contract; iOS/tvOS handle HDR via display criteria, so these stay inert here.
@@ -174,6 +186,11 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
       if let src = lastLoadedSource, !src.isEmpty, currentMode != "audio", subtitleKey != appliedSubtitle {
         appliedSubtitle = subtitleKey
         core.setSubtitle(sid: pendingSubSid, file: pendingSubFile)
+      }
+      // ...and so is an audio track change.
+      if let src = lastLoadedSource, !src.isEmpty, currentMode != "audio", pendingAudioAid != appliedAudioAid {
+        appliedAudioAid = pendingAudioAid
+        core.setAudio(aid: pendingAudioAid)
       }
       return
     }

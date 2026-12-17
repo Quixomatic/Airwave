@@ -46,6 +46,11 @@ class MpvPlayerView(context: Context, appContext: AppContext) :
   private var pendingSubSid = 0
   private var pendingSubFile: String? = null
   private var appliedSubtitle = ""
+  // The audio track for the current source, from the server's instruction (0 = mpv's own choice). Passed as a per-file
+  // load option like the subtitle; a change on the SAME source switches in place. `appliedAudioAid` is what the loaded
+  // file was last told (an audio load always plays its own).
+  private var pendingAudioAid = 0
+  private var appliedAudioAid = 0
   private var lastLoadedSource: String? = null
   private var applyScheduled = false
   private var disposed = false
@@ -173,13 +178,22 @@ class MpvPlayerView(context: Context, appContext: AppContext) :
     scheduleApply()
   }
 
+  fun setAudioAid(aid: Int) {
+    pendingAudioAid = maxOf(0, aid)
+    scheduleApply()
+  }
+
   private fun subtitleKey(): String = if (pendingSubSid > 0) "$pendingSubSid|${pendingSubFile.orEmpty()}" else ""
 
   /** Load `src` with the staged mode, range and (video only) subtitle, and remember what the file shows. */
   private fun loadStaged(src: String, startTime: Double) {
     val video = pendingMode != "audio"
     appliedSubtitle = if (video) subtitleKey() else ""
-    core.load(src, startTime, pendingMode, pendingDynamicRange, if (video) pendingSubSid else 0, if (video) pendingSubFile else null)
+    appliedAudioAid = if (video) pendingAudioAid else 0
+    core.load(
+      src, startTime, pendingMode, pendingDynamicRange, if (video) pendingSubSid else 0, if (video) pendingSubFile else null,
+      if (video) pendingAudioAid else 0,
+    )
   }
 
   fun setPendingMode(mode: String) {
@@ -265,6 +279,11 @@ class MpvPlayerView(context: Context, appContext: AppContext) :
       if (!lastLoadedSource.isNullOrEmpty() && pendingMode != "audio" && subtitleKey() != appliedSubtitle) {
         appliedSubtitle = subtitleKey()
         core.setSubtitle(pendingSubSid, pendingSubFile)
+      }
+      // ...and so is an audio track change.
+      if (!lastLoadedSource.isNullOrEmpty() && pendingMode != "audio" && pendingAudioAid != appliedAudioAid) {
+        appliedAudioAid = pendingAudioAid
+        core.setAudio(pendingAudioAid)
       }
       return
     }

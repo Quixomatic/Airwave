@@ -103,6 +103,13 @@ export interface MpvPlayerViewProps extends ViewProps {
    */
   subtitleStyle?: Record<string, string>;
   /**
+   * The audio track mpv plays for the current `source` (the server's delivery instruction): track `audioAid` of the
+   * file, `0`/omitted = mpv's own choice. Set alongside `source`: it rides the load as a per-file `loadfile` option
+   * (`aid=N`, else `aid=auto`), so the next file never inherits it. Changing it while the source stays the same
+   * switches in place. Audio-only loads ignore it. Prefer this to `audioTrack`, which sets mpv's global `aid`.
+   */
+  audioAid?: number;
+  /**
    * Audio channel handling (mpv `audio-channels`). `"auto"` (default) uses the full negotiated route —
    * real 5.1/7.1 LPCM to an AVR/soundbar; `"stereo"` forces a fold-down. Applied at init and switchable
    * live (the caller reloads the current program for a switch to take effect).

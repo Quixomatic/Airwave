@@ -52,6 +52,8 @@ export type Delivery = {
   subtitleStreamId?: string | null;
   /** The selected subtitle: drawn by mpv ("native") or burned into a Plex transcode ("burn"). */
   subtitle?: { codec: string; how: "native" | "burn" } | null;
+  /** The audio track the server chose (a pick, a preferred language, or a decodable companion), for the picker. */
+  audio?: { streamId: string; source: "pick" | "preference" | "companion" } | null;
 };
 
 export type ScrubberSegment = { kind: "PROGRAM" | "BUMPER"; leftPct: number; widthPct: number; current: boolean; fillPct: number };
@@ -131,6 +133,9 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   // The server's subtitle instruction for the current program's file (track sid, plus a sidecar to load first),
   // set alongside `source`: the view passes it as per-file load options, or switches in place on the same file.
   const [subtitle, setSubtitle] = useState<{ sid: number; file: string | null }>({ sid: 0, file: null });
+  // The server's audio instruction for the current program's file: the mpv track to select on a direct play (0 = mpv's
+  // own choice), set alongside `source` and passed as a per-file load option, or switched in place on the same file.
+  const [audioAid, setAudioAid] = useState(0);
   const positionSecRef = useRef(0); // latest onProgress currentTime (seconds); the effectiveTime clock reads this
   const playingRef = useRef(false);
   // audioMode is client-side only (mpv output layout — not a server param), but it's in the reload key so
@@ -339,7 +344,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           // Ask for subtitles mpv can draw itself, unless this program will play on a video output that draws none
           // (Android's mediacodec_embed: HDR, or SDR on the SoCs that use it): then the server burns them in.
           const subs = subtitleCaps(getSubtitleRender(), mpvDisplay.drawsSubtitles(!!entry.slot.guide.hdr));
-          info = await api.media(channelId, entry.slot.ratingKey, offset, { prefs: playbackPrefsQuery(), deviceId: deviceId(), quality: optionsRef.current.quality, audioStreamId: optionsRef.current.audioStreamId, subtitleStreamId: optionsRef.current.subtitleStreamId, subs, ...(getSubtitleCarry() && subCarryRef.current ? { subtitleLang: subCarryRef.current.lang, subtitleLabel: subCarryRef.current.label, subtitleForced: subCarryRef.current.forced } : {}) });
+          info = await api.media(channelId, entry.slot.ratingKey, offset, { prefs: playbackPrefsQuery(), deviceId: deviceId(), quality: optionsRef.current.quality, audioStreamId: optionsRef.current.audioStreamId, subtitleStreamId: optionsRef.current.subtitleStreamId, subs, audioSelect: ["aid"], ...(getSubtitleCarry() && subCarryRef.current ? { subtitleLang: subCarryRef.current.lang, subtitleLabel: subCarryRef.current.label, subtitleForced: subCarryRef.current.forced } : {}) });
         } catch (err) {
           if (gen !== genRef.current) return;
           note(`media request failed: ${err instanceof Error ? err.message : "unknown"}`);
@@ -367,6 +372,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           connection: info.connection ?? null,
           subtitleStreamId: info.subtitle?.streamId ?? null,
           subtitle: info.subtitle ? { codec: info.subtitle.codec, how: info.subtitle.delivery === "burn" ? "burn" : "native" } : null,
+          audio: info.audio ? { streamId: info.audio.streamId, source: info.audio.source } : null,
         };
         const loaded: Current = { index: slots.indexOf(entry), kind: "PROGRAM", startS: entry.startS, endS: entry.endS, ratingKey: entry.slot.ratingKey, guide: entry.slot.guide, offset, playStartCurrentTime: 0, baselineReady: false, session: info.session, mode: info.mode, delivery };
         swapTranscode(info.session ? { channelId, session: info.session } : null);
@@ -383,6 +389,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         // in place; on a new file it rides the load.
         const sub = subtitleForPlayer(info.subtitle);
         setSubtitle((s) => (s.sid === sub.sid && s.file === sub.file ? s : sub));
+        setAudioAid(info.mode === "direct" && info.audio?.delivery === "direct" ? (info.audio.aid ?? 0) : 0);
         // mpv loads by setting the source prop; `startTime` opens direct-play AT the offset (loadfile
         // start=). Baseline is set in onLoad/onFirstFrame — see the event handlers below.
         logCtxRef.current = {
@@ -966,5 +973,5 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     [onLoad, onFirstFrame, onProgress, onBuffering, onError, onEnd],
   );
 
-  return { viewRef, source, startTime, mode, dynamicRange, subtitle, videoEvents, status, controls, tracks, titleOf };
+  return { viewRef, source, startTime, mode, dynamicRange, subtitle, audioAid, videoEvents, status, controls, tracks, titleOf };
 }

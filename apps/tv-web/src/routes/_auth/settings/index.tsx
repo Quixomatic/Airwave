@@ -39,16 +39,22 @@ function General() {
   const navigate = useNavigate();
   const [subRender, setSubRenderState] = useState<SubtitleRender>(getSubtitleRender);
   const prefs = usePlaybackPrefs();
-  const [editingLangs, setEditingLangs] = useState(false);
+  // Which ranked language list the page is editing in place, if any.
+  const [editingLangs, setEditingLangs] = useState<"subtitleLangs" | "audioLangs" | null>(null);
 
+  const editedLangs = editingLangs ? prefs[editingLangs] : [];
   const langRows = [
-    { label: "Done", sublabel: "Pick languages in order of preference; select one again to remove it.", onClick: () => setEditingLangs(false) },
+    { label: "Done", sublabel: "Pick languages in order of preference; select one again to remove it.", onClick: () => setEditingLangs(null) },
     ...LANGUAGES.map(([code, name]) => {
-      const rank = prefs.subtitleLangs.indexOf(code);
+      const rank = editedLangs.indexOf(code);
       return {
         label: rank >= 0 ? `${rank + 1}. ${name}` : name,
-        sublabel: rank >= 0 ? "Select to remove" : prefs.subtitleLangs.length >= MAX_LANGUAGES ? `Up to ${MAX_LANGUAGES} languages; remove one first` : "Select to add",
-        onClick: () => setPlaybackPrefs({ subtitleLangs: toggleLanguage(prefs.subtitleLangs, code) }),
+        sublabel: rank >= 0 ? "Select to remove" : editedLangs.length >= MAX_LANGUAGES ? `Up to ${MAX_LANGUAGES} languages; remove one first` : "Select to add",
+        onClick: () => {
+          const next = toggleLanguage(editedLangs, code);
+          if (editingLangs === "audioLangs") setPlaybackPrefs({ audioLangs: next });
+          else if (editingLangs) setPlaybackPrefs({ subtitleLangs: next });
+        },
       };
     }),
   ];
@@ -69,7 +75,7 @@ function General() {
       sublabel: prefs.subtitleLangs.length
         ? prefs.subtitleLangs.map(languageName).join(", ")
         : `This TV's language (${languageName(deviceLanguage())}). The first one a program has is used.`,
-      onClick: () => setEditingLangs(true),
+      onClick: () => setEditingLangs("subtitleLangs"),
     },
     {
       label: "Prefer SDH subtitles",
@@ -78,6 +84,13 @@ function General() {
         : "Plain subtitles are chosen over SDH ones when a program has both.",
       onClick: () => setPlaybackPrefs({ preferSdh: !prefs.preferSdh }),
       right: <Toggle on={prefs.preferSdh} />,
+    },
+    {
+      label: "Preferred audio languages",
+      sublabel: prefs.audioLangs.length
+        ? `${prefs.audioLangs.map(languageName).join(", ")}. Saved to your account. An audio track you pick in the player wins.`
+        : "The program's default audio. Choose languages to play the first one a program has, never a commentary.",
+      onClick: () => setEditingLangs("audioLangs"),
     },
     {
       label: subRender === "burn" ? "Subtitles: always burn in" : "Subtitles: automatic",
@@ -111,7 +124,7 @@ function General() {
       <PageHeader title="General" subtitle="App-wide preferences." />
       {editingLangs ? (
         <>
-          <SectionLabel>Preferred subtitle languages</SectionLabel>
+          <SectionLabel>{editingLangs === "audioLangs" ? "Preferred audio languages" : "Preferred subtitle languages"}</SectionLabel>
           {langRows.map((r, i) => (
             <SettingRow key={r.label} label={r.label} sublabel={r.sublabel} focused={sel === i} onClick={r.onClick} />
           ))}

@@ -178,8 +178,13 @@ final class MpvCore {
   /// SILENT (JS fades the bumper bed in / a radio caller sets its level) + suppresses cover-art-as-video.
   ///
   /// `subtitleSid` / `subtitleFile` are the server's subtitle instruction for THIS file (video loads only): select
-  /// track `sid` (0 = none, as a file-local `sid=no`), after loading the sidecar file when given.
-  func load(url: String, startTime: Double, mode: String = "video", subtitleSid: Int = 0, subtitleFile: String? = nil) {
+  /// track `sid` (0 = none, as a file-local `sid=no`), after loading the sidecar file when given. `audioAid` is the
+  /// server's audio instruction for THIS file (video loads only): track `aid` (0 = mpv's own choice, a file-local
+  /// `aid=auto`).
+  func load(
+    url: String, startTime: Double, mode: String = "video", subtitleSid: Int = 0, subtitleFile: String? = nil,
+    audioAid: Int = 0
+  ) {
     _ = nextSubtitleGeneration()
     loadedEmitted = false
     firstFrameEmitted = false
@@ -191,7 +196,10 @@ final class MpvCore {
     // comma-joined arg, and are scoped to THIS file's playback (they persist through seeks, not reloads).
     var fileOpts: [String] = []
     if startTime > 0 { fileOpts.append("start=\(Int(startTime))") }
-    if mode != "audio" { fileOpts.append(contentsOf: Self.subtitleLoadOptions(sid: subtitleSid, file: subtitleFile)) }
+    if mode != "audio" {
+      fileOpts.append(contentsOf: Self.subtitleLoadOptions(sid: subtitleSid, file: subtitleFile))
+      fileOpts.append(Self.audioLoadOption(aid: audioAid))
+    }
     if mode == "audio" {
       // Audio-only: never decode a video track or draw an mp3/m4a's embedded cover art to the surface.
       fileOpts.append("vid=no")
@@ -236,6 +244,13 @@ final class MpvCore {
     opts.append("sid=\(sid)")
     return opts
   }
+
+  /// The per-file `loadfile` option for the audio track: track `aid`, or an explicit file-local `aid=auto`, so an
+  /// in-place switch on one file ends with it instead of carrying into the next (a global `aid` would stick).
+  static func audioLoadOption(aid: Int) -> String { aid > 0 ? "aid=\(aid)" : "aid=auto" }
+
+  /// Switch the PLAYING file's audio track in place (no reload): track `aid`, or mpv's own choice for 0. Async.
+  func setAudio(aid: Int) { setProperty("aid", aid > 0 ? String(aid) : "auto") }
 
   /// Switch the PLAYING file's subtitle in place (no reload): select track `sid` (0 = off), or load the sidecar
   /// `file` and select it. Everything is async: `sub-add` waits for the download inside mpv, and the track-list

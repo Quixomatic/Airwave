@@ -12,7 +12,8 @@ import { listActivePackages } from "@airwave/api/services/packages";
 import { listRecentChannelIds } from "@airwave/api/services/recents";
 import { acceptsGzip, hlsIndex, hlsMaster, type HlsServe } from "@airwave/api/services/playback/hls-proxy";
 import { subtitleVtt } from "@airwave/api/services/playback/subtitle-proxy";
-import { parseSubtitleCapabilities, parseSubtitlePreference } from "@airwave/api/services/plex/subtitles";
+import { parseAudioSelect } from "@airwave/api/services/plex/audio";
+import { parseLanguageList, parseSubtitleCapabilities, parseSubtitlePreference } from "@airwave/api/services/plex/subtitles";
 import { getPlaybackPrefs, setPlaybackPrefs } from "@airwave/api/services/playback/prefs";
 import {
   getTimelineWindow,
@@ -232,6 +233,8 @@ api.get("/channels/:id/media", async (c) => {
       await resolveMedia(prisma, c.req.param("id"), ratingKey, offsetSeconds, {
         quality: c.req.query("quality"),
         audioStreamId: c.req.query("audioStreamId"),
+        audioSelect: parseAudioSelect(c.req.query("audioSelect")),
+        audioLangs: parseLanguageList(c.req.query("audioLangs")),
         subtitleStreamId: c.req.query("subtitleStreamId"),
         subtitleLang: c.req.query("subtitleLang"),
         subtitleLabel: c.req.query("subtitleLabel"),

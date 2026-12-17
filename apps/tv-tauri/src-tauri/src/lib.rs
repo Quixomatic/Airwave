@@ -21,7 +21,8 @@ use tauri_plugin_http::reqwest;
 /// Load a URL and open AT `start_at` seconds (mpv's `start=` = a fast byte-range seek, not
 /// play-from-0-then-seek). `start_at <= 0` opens from the beginning. `sid` and `sub_file` carry the
 /// server's subtitle instruction for THIS file only (per-file options, so the next file falls back to the
-/// `sid=no` baseline): select track `sid`, after loading the external subtitle at `sub_file` if given.
+/// `sid=no` baseline): select track `sid`, after loading the external subtitle at `sub_file` if given. `aid` is
+/// the server's audio instruction for THIS file: select track `aid`, else mpv's own choice (see `audio_load_option`).
 #[tauri::command]
 fn mpv_load(
     mpv: State<'_, Arc<mpv::Mpv>>,
@@ -29,9 +30,19 @@ fn mpv_load(
     start_at: f64,
     sid: Option<u32>,
     sub_file: Option<String>,
+    aid: Option<u32>,
 ) -> Result<(), String> {
-    let options = load_options(start_at, sid, sub_file.as_deref());
+    let options = format!("{},{}", load_options(start_at, sid, sub_file.as_deref()), audio_load_option(aid));
     mpv.command(&["loadfile", &url, "replace", "0", &options])
+}
+
+/// The per-file audio option: track `aid`, or an explicit file-local `aid=auto` so an in-place switch on one file
+/// never carries into the next.
+fn audio_load_option(aid: Option<u32>) -> String {
+    match aid {
+        Some(n) if n > 0 => format!("aid={n}"),
+        _ => "aid=auto".to_string(),
+    }
 }
 
 /// The per-file `loadfile` options. Values go through mpv's fixed-length quoting (`%<bytes>%value`) so a
@@ -73,6 +84,14 @@ mod load_options_tests {
             load_options(0.0, Some(4), Some(url)),
             format!("sub-files-append=%{}%{url},sid=4", url.len())
         );
+    }
+
+    #[test]
+    fn audio_track_is_per_file() {
+        use super::audio_load_option;
+        assert_eq!(audio_load_option(Some(2)), "aid=2");
+        assert_eq!(audio_load_option(None), "aid=auto");
+        assert_eq!(audio_load_option(Some(0)), "aid=auto");
     }
 }
 
