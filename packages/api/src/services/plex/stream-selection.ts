@@ -119,11 +119,16 @@ const selectionQuery = (s: Partial<Selection>) => {
  * releases the part. A field someone changed in the meantime (e.g. in a Plex app) is left alone.
  * Run /decision under the returned `signal`: the client's, bounded by `selectionLimits.decisionMs`.
  * If this throws (the client gave up), it has already restored and released.
+ *
+ * `audioApplied` says whether the part's audio is `want.audioStreamId` for the decision: already selected, or the PUT
+ * succeeded. With `audioOnlyIfRestorable`, the audio is left alone (not applied) when the prior selection can't be
+ * read, so a change nobody asked for explicitly is never left behind on the shared part.
  */
 export async function selectStreamsTransiently(
   t: SelectionTarget,
   want: StreamSelection,
-): Promise<{ restore: () => Promise<void>; signal: AbortSignal }> {
+  opts: { audioOnlyIfRestorable?: boolean } = {},
+): Promise<{ restore: () => Promise<void>; signal: AbortSignal; audioApplied: boolean }> {
   const release = await acquire(`${t.baseUrl}|${t.partId}`, t.signal);
   let temp: Partial<Selection> | null = null;
   let prior: Selection | null = null;
@@ -158,21 +163,23 @@ export async function selectStreamsTransiently(
     t.signal?.throwIfAborted();
     prior = await readSelection(t, t.signal);
     const set: Partial<Selection> = {};
-    if (want.audioStreamId != null && want.audioStreamId !== prior?.audioStreamId) set.audioStreamId = want.audioStreamId;
+    let audioApplied = want.audioStreamId == null || want.audioStreamId === prior?.audioStreamId;
+    if (!audioApplied && (prior || !opts.audioOnlyIfRestorable)) set.audioStreamId = want.audioStreamId;
     if (want.subtitleStreamId != null && want.subtitleStreamId !== prior?.subtitleStreamId)
       set.subtitleStreamId = want.subtitleStreamId;
     if (set.audioStreamId != null || set.subtitleStreamId != null) {
       temp = set;
       if (!prior) console.warn(`[plex] part ${t.partId}: prior stream selection unknown, it won't be restored`);
-      await fetch(`${t.baseUrl}/library/parts/${t.partId}?${selectionQuery(set).toString()}`, {
+      const res = await fetch(`${t.baseUrl}/library/parts/${t.partId}?${selectionQuery(set).toString()}`, {
         method: "PUT",
         headers: t.headers,
         signal: withTimeout(t.signal),
-      }).catch(() => {});
+      }).catch(() => null);
       t.signal?.throwIfAborted();
+      if (set.audioStreamId != null) audioApplied = res?.ok === true;
     }
     const deadline = AbortSignal.timeout(selectionLimits.decisionMs);
-    return { restore, signal: t.signal ? AbortSignal.any([t.signal, deadline]) : deadline };
+    return { restore, signal: t.signal ? AbortSignal.any([t.signal, deadline]) : deadline, audioApplied };
   } catch (err) {
     await restore();
     throw err;

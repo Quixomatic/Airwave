@@ -6,6 +6,7 @@ import { api, type GuideMeta, type MediaInfo, type SubtitleDelivery, type Timeli
 import { clientCaps, deviceId } from "../../lib/device";
 import { getSubtitleCarry, getSubtitleRender, WEB_SUBTITLE_CAPS } from "../../lib/subtitle-pref";
 import { playbackPrefsQuery } from "../../lib/playback-prefs";
+import { directAudioCandidates as candidatesFor } from "../../lib/direct-audio";
 
 /**
  * The TV channel-player state machine — a NET-NEW, REST + native-first sibling of the
@@ -132,29 +133,19 @@ const AUDIO_SELECT: string[] | undefined =
   typeof HTMLMediaElement !== "undefined" && "audioTracks" in HTMLMediaElement.prototype ? ["index"] : undefined;
 
 /**
- * Ordered list of native audio-track indices to try on a direct-play whose file DEFAULT audio is
- * undecodable (TrueHD) but which carries a decodable companion (AC3). The server-named `audioIndex`
- * goes FIRST (its best guess), then every OTHER same-language track — because the C2 reorders/hides
- * tracks (proven: Avatar's 2 file streams surfaced as 1), so the file-order index isn't reliable.
- * The player enables the first, and on a decode error falls through to the next before dropping to
- * HLS. Falls back to all tracks if nothing matches the language. See [[project-tv-playback-protocol]].
+ * Ordered list of native audio-track indices to try for the server's `directAudio` track (a decodable companion, or a
+ * picked / preferred-language track). The C2 reorders/hides tracks (proven: Avatar's 2 file streams surfaced as 1), so
+ * the server-named `audioIndex` is tried first only when the browser's track there is in the requested language; see
+ * lib/direct-audio.ts. The player enables the first, and on a decode error falls through to the next before dropping
+ * to HLS. See [[project-tv-playback-protocol]].
  */
 function directAudioCandidates(
   v: HTMLVideoElement,
   directAudio: NonNullable<MediaInfo["directAudio"]>,
 ): number[] {
   const list = nativeAudioTracks(v);
-  const n = list?.length ?? 0;
-  if (n === 0) return [];
-  const lang2 = directAudio.lang.slice(0, 2).toLowerCase();
-  const ordered: number[] = [];
-  if (directAudio.audioIndex >= 0 && directAudio.audioIndex < n) ordered.push(directAudio.audioIndex);
-  for (let i = 0; i < n; i++) {
-    const l = (list![i]!.language || "").toLowerCase();
-    if ((!lang2 || l.startsWith(lang2) || l === "") && !ordered.includes(i)) ordered.push(i);
-  }
-  if (ordered.length === 0) for (let i = 0; i < n; i++) ordered.push(i);
-  return ordered;
+  const langs = Array.from({ length: list?.length ?? 0 }, (_, i) => list![i]!.language || "");
+  return candidatesFor(langs, directAudio);
 }
 
 /** Enable exactly one native audio track (disable the rest). */

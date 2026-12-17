@@ -213,6 +213,8 @@ export type MediaInfo = {
     lang: string;
     label: string;
     codec: string;
+    /** The track's language as one ISO 639-1-style key (`ja` for `jpn`), matched against the browser's track languages. */
+    langBase?: string;
   };
   /** The audio track the server chose (a pick, a preferred language, or a decodable companion) and how it plays: on a
    *  direct play it's also in `directAudio`, which this player selects. Absent when the file plays its own default. */

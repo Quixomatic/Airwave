@@ -18,7 +18,7 @@ import {
   type SubtitleDelivery,
   type SubtitlePreference,
 } from "./subtitles";
-import { languageValue } from "./language";
+import { languageBase, languageValue } from "./language";
 import { type AudioSelectCapability, directAudioSelection, isCommentaryAudio, resolveAudioPreference } from "./audio";
 import { canonicalAudioCodec, canonicalContainer, canonicalVideoCodec } from "../capabilities/codecs";
 import { selectStreamsTransiently } from "./stream-selection";
@@ -894,6 +894,8 @@ export type PlaybackInfo = {
     codec: string;
     /** mpv's audio track id for the track (1-based, demuxer order), for a client that declared `audioSelect=aid`. */
     aid?: number;
+    /** The track's language as one ISO 639-1-style key (`ja` for `jpn`): a browser checks its own track there against it. */
+    langBase?: string;
   };
   /** The audio track the server chose (the viewer's pick, their preferred language, or a decodable companion) and how
    *  it plays: selected by the client on the direct play (`aid` for mpv, `audioIndex` among decodable tracks for a
@@ -1143,10 +1145,13 @@ export async function getPlaybackInfo(
   const audioSelect = opts.audioSelect ?? [];
   const directBase = !opts.forceHls && !quality && directContainer && directVideo;
   const fallbackAudio = defaultAudioStream(audioStreams);
+  // The file's own default track ranks ties among preferred-language tracks: Plex's live `selected` flag can be another
+  // resolve's temporary selection on this shared part.
+  const fileDefaultAudio = audioStreams.find((a) => flag(a.default)) ?? audioStreams[0];
   const pickedAudio = audioStreamId != null ? audioStreams.find((s) => String(s.id) === audioStreamId) : undefined;
   const preferredAudio =
     !pickedAudio && audioSelect.length > 0 && opts.audioLangs?.length
-      ? resolveAudioPreference(audioStreams, opts.audioLangs, { decodable: streamDecodable, preferDecodable: directBase, fallback: fallbackAudio })
+      ? resolveAudioPreference(audioStreams, opts.audioLangs, { decodable: streamDecodable, preferDecodable: directBase, fallback: fileDefaultAudio })
       : undefined;
   const chosenAudio = pickedAudio ?? preferredAudio;
   const chosenSelection = chosenAudio ? directAudioSelection(chosenAudio, audioStreams, streamDecodable, audioSelect) : null;
@@ -1203,6 +1208,10 @@ export async function getPlaybackInfo(
     codec: canonicalAudioCodec((s.codec ?? "").toLowerCase()),
   });
   const audioSource: NonNullable<PlaybackInfo["audio"]>["source"] = pickedAudio ? "pick" : "preference";
+  const langBaseOf = (s: PlexStream) => {
+    const base = languageBase(languageValue([s.languageTag, s.languageCode, s.language]));
+    return base ? { langBase: base } : {};
+  };
 
   // Middle case — direct-play WITH a client-side audio-track switch. The container + video are
   // natively decodable but the file's DEFAULT audio isn't (DTS/TrueHD/ALAC), YET the file carries
@@ -1218,12 +1227,12 @@ export async function getPlaybackInfo(
   let audio: PlaybackInfo["audio"];
   if (chosenAudio && chosenSelection && noOverride) {
     const aid = chosenSelection.aid != null ? { aid: chosenSelection.aid } : {};
-    directAudio = { ...audioInfo(chosenAudio), audioIndex: chosenSelection.audioIndex, ...aid };
+    directAudio = { ...audioInfo(chosenAudio), audioIndex: chosenSelection.audioIndex, ...aid, ...langBaseOf(chosenAudio) };
     audio = { ...audioInfo(chosenAudio), source: audioSource, delivery: "direct", audioIndex: chosenSelection.audioIndex, ...aid };
   } else if (!chosenAudio && !canDirect && noOverride && !directDefaultAudio && best) {
     // index AMONG DECODABLE tracks = the panel's exposed audioTracks index
     const aid = audioSelect.includes("aid") ? directAudioSelection(best.s, audioStreams, streamDecodable, ["aid"])?.aid : undefined;
-    directAudio = { ...audioInfo(best.s), audioIndex: best.k, ...(aid != null ? { aid } : {}) };
+    directAudio = { ...audioInfo(best.s), audioIndex: best.k, ...(aid != null ? { aid } : {}), ...langBaseOf(best.s) };
     if (audioSelect.length > 0) {
       audio = { ...audioInfo(best.s), source: "companion", delivery: "direct", audioIndex: best.k, ...(aid != null ? { aid } : {}) };
     }
@@ -1307,16 +1316,19 @@ export async function getPlaybackInfo(
   // restored right after (stream-selection.ts). "Off" needs no PUT: `subtitles=none` ignores
   // whatever the part has selected. See .docs/plex-subtitles-findings.md + the Plex OpenAPI.
   const partId = String(part.id ?? (part.key ?? "").split("/")[3] ?? "");
-  // A pick is always selected; a preferred language only when it isn't already Plex's default track.
-  const transcodeAudioId =
-    pickedAudio || (chosenAudio && chosenAudio !== fallbackAudio) ? audioInfo(chosenAudio!).streamId || undefined : undefined;
+  // The chosen track goes through the per-part lock, which reads the live selection and only PUTs a change. A
+  // preferred language (not an explicit pick) never changes a part whose prior selection can't be read back.
+  const transcodeAudioId = chosenAudio ? audioInfo(chosenAudio).streamId || undefined : undefined;
   const selection =
     partId && (transcodeAudioId != null || subStreamId != null)
       ? await selectStreamsTransiently(
           { baseUrl, headers: pmsHeaders(token), ratingKey, partId, signal: opts.signal },
           { audioStreamId: transcodeAudioId, subtitleStreamId: subStreamId },
+          { audioOnlyIfRestorable: !pickedAudio },
         )
       : null;
+  // Report the chosen track only when the part really plays it for this decision.
+  const transcodeAudioApplied = chosenAudio != null && selection?.audioApplied === true;
   // Burn the selected subtitle (re-encodes the video with it painted in → renders anywhere).
   if (subStreamId != null) {
     params.set("subtitles", "burn");
@@ -1386,7 +1398,7 @@ export async function getPlaybackInfo(
     audioTracks,
     subtitleTracks,
     decision,
-    ...(chosenAudio ? { audio: { ...audioInfo(chosenAudio), source: audioSource, delivery: "transcode" as const } } : {}),
+    ...(chosenAudio && transcodeAudioApplied ? { audio: { ...audioInfo(chosenAudio), source: audioSource, delivery: "transcode" as const } } : {}),
     ...(subStreamId != null && subStream ? { subtitle: subtitleInfo({ delivery: "burn", streamId: subStreamId, codec: (subStream.codec ?? "").toLowerCase() }) } : {}),
   };
 }

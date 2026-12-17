@@ -82,17 +82,19 @@ describe("getPlaybackInfo chooses audio by pick and preferred language", () => {
   const video = { id: 1, streamType: 1, index: 0, codec: "h264" };
   const engSrt = { id: 10, streamType: 3, index: 5, codec: "srt", languageCode: "eng", displayTitle: "English (SRT)" };
 
-  function fakePlex(audio: object[], audioCodec: string, subs: object[] = []) {
+  function fakePlex(audio: object[], audioCodec: string, subs: object[] = [], o: { putStatus?: number; metadataReads?: number } = {}) {
     const calls: string[] = [];
+    let reads = 0;
     globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
       const url = new URL(String(input));
       calls.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`);
       if (url.pathname.startsWith("/library/metadata/")) {
+        if (o.metadataReads != null && ++reads > o.metadataReads) return new Response("nope", { status: 500 });
         const part = { id: 88, key: "/library/parts/88/file.mkv", Stream: [video, ...audio, ...subs] };
         const media = { container: "mkv", videoCodec: "h264", audioCodec, Part: [part] };
         return new Response(JSON.stringify({ MediaContainer: { Metadata: [{ Media: [media] }] } }));
       }
-      if (url.pathname.startsWith("/library/parts/")) return new Response("{}");
+      if (url.pathname.startsWith("/library/parts/")) return new Response("{}", { status: o.putStatus ?? 200 });
       return new Response(JSON.stringify({ MediaContainer: { Metadata: [{ Media: [{ audioDecision: "copy" }] }] } }));
     }) as typeof fetch;
     return calls;
@@ -114,7 +116,7 @@ describe("getPlaybackInfo chooses audio by pick and preferred language", () => {
     fakePlex([engTrueHd, engAc3, jpnAac], "truehd");
     const info = await resolve({ caps: mpvCaps, audioSelect: ["index"], audioLangs: ["ja"] });
     expect(info?.mode).toBe("direct");
-    expect(info?.directAudio).toEqual({ streamId: "5", audioIndex: 1, lang: "jpn", label: "Japanese (AAC Stereo)", codec: "aac" });
+    expect(info?.directAudio).toEqual({ streamId: "5", audioIndex: 1, lang: "jpn", label: "Japanese (AAC Stereo)", codec: "aac", langBase: "ja" });
   });
 
   test("within the language a decodable track is chosen over an undecodable default", async () => {
@@ -131,6 +133,32 @@ describe("getPlaybackInfo chooses audio by pick and preferred language", () => {
     expect(info?.mode).toBe("hls");
     expect(info?.audio).toMatchObject({ streamId: "6", source: "preference", delivery: "transcode" });
     expect(puts(calls).some((c) => c.includes("audioStreamID=6"))).toBe(true);
+  });
+
+  test("a transcode doesn't report a preferred track whose selection Plex rejected", async () => {
+    const jpnDts = { id: 6, streamType: 2, index: 2, codec: "dts", channels: 6, languageCode: "jpn" };
+    const calls = fakePlex([engAacDefault, jpnDts], "aac", [], { putStatus: 500 });
+    const info = await resolve({ caps: mpvCaps, audioSelect: ["aid"], audioLangs: ["ja"] });
+    expect(info?.mode).toBe("hls");
+    expect(puts(calls).some((c) => c.includes("audioStreamID=6"))).toBe(true);
+    expect(info?.audio).toBeUndefined();
+  });
+
+  test("a preference never changes a part whose prior selection can't be read back", async () => {
+    const jpnDts = { id: 6, streamType: 2, index: 2, codec: "dts", channels: 6, languageCode: "jpn" };
+    const calls = fakePlex([engAacDefault, jpnDts], "aac", [], { metadataReads: 1 });
+    const info = await resolve({ caps: mpvCaps, audioSelect: ["aid"], audioLangs: ["ja"] });
+    expect(info?.mode).toBe("hls");
+    expect(puts(calls)).toEqual([]);
+    expect(info?.audio).toBeUndefined();
+  });
+
+  test("ties among preferred tracks follow the file's default flag, not Plex's live selection", async () => {
+    const engA = { id: 7, streamType: 2, index: 1, codec: "aac", channels: 2, languageCode: "eng", default: true };
+    const engB = { id: 8, streamType: 2, index: 2, codec: "aac", channels: 2, languageCode: "eng", selected: true };
+    fakePlex([engA, engB], "aac");
+    const info = await resolve({ caps: mpvCaps, audioSelect: ["aid"], audioLangs: ["en"] });
+    expect(info?.audio).toMatchObject({ streamId: "7", aid: 1 });
   });
 
   test("an explicit pick wins over the preference, and stays direct when the client can select it", async () => {
