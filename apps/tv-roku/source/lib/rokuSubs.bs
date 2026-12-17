@@ -172,6 +172,13 @@ namespace RokuSubs
         return true
     end function
 
+    ' Whether a direct play has to be reopened for its audio: this player switched the Video node to a chosen track
+    ' (`applied`) and the new response chooses none (Default), so only a fresh load brings back the file's default.
+    function reopenForDefaultAudio(applied as dynamic, chosen as dynamic) as boolean
+        if type(applied) <> "Boolean" and type(applied) <> "roBoolean" then return false
+        return applied and chosen = invalid
+    end function
+
     ' "2" or "mkv/2" → 2.
     function trackNumber(id as string) as integer
         slash = Instr(1, id, "/")

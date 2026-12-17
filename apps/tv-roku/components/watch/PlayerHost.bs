@@ -592,9 +592,12 @@ sub onMedia(info as object, pend as object)
     ' A sidecar is sideloaded with the content, so a different one (or none) needs a fresh load of the same file.
     sideload = ""
     if info.subtitle <> invalid and info.subtitle.delivery = "sidecar" and info.subtitle.url <> invalid then sideload = info.subtitle.url
-    sameMedia = (info.url = m.currentUrl and sideload = m.currentSideload)
+    ' Dropping a track this player switched to (back to Default) needs the file reopened on its own default track.
+    audioReset = RokuSubs.reopenForDefaultAudio(m.audioApplied, m.audioSel)
+    sameMedia = (info.url = m.currentUrl and sideload = m.currentSideload and not audioReset)
     m.currentUrl = info.url
     m.currentSideload = sideload
+    if not sameMedia then m.audioApplied = false
 
     if sameMedia
         ' DVR seek within the already-loaded file / roll-back into the program we paused for a bumper.
@@ -987,6 +990,7 @@ sub stopMedia()
     m.currentSideload = ""
     m.subtitle = invalid
     m.audioSel = invalid
+    m.audioApplied = false
 end sub
 
 ' ---- subtitles ---------------------------------------------------------------
@@ -1032,6 +1036,7 @@ sub applyAudio()
     end if
     if m.video.currentAudioTrack = target then return
     m.video.audioTrack = target
+    m.audioApplied = true
     Log.info("[audio] " + Api.asStr(a.source) + " stream=" + Api.asStr(a.streamId) + " lang=" + Api.asStr(a.lang) + " aid=" + Api.asStr(a.aid) + " ffIndex=" + Api.asStr(a.ffIndex) + " -> " + target + " of " + describeAudio(tracks))
 end sub
 
