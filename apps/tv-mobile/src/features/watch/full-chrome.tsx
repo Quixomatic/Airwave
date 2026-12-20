@@ -167,7 +167,7 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
 
           <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 46 }}>
-              <Pressable onPress={() => { pressRestart(scrubRef.current, controls); show(); }} disabled={!status.canRestart} hitSlop={8} accessibilityLabel="Restart program" style={{ position: "absolute", left: -110, paddingHorizontal: 13, paddingVertical: 6, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.18)", opacity: status.canRestart ? 1 : 0.35 }}>
+              <Pressable onPress={() => { pressRestart(scrubRef.current, controls); show(); }} disabled={!status.canRestart} hitSlop={8} accessibilityRole="button" accessibilityLabel="Restart program" style={{ position: "absolute", left: -110, paddingHorizontal: 13, paddingVertical: 6, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.18)", opacity: status.canRestart ? 1 : 0.35 }}>
                 <Text style={{ fontSize: 12, fontWeight: "700", color: "#fff" }}>Restart</Text>
               </Pressable>
               <Pressable onPress={() => scrubRef.current?.step(-1)} hitSlop={8} accessibilityLabel="Back 10 seconds" style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.3)" }}>
