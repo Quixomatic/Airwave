@@ -69,14 +69,14 @@ function setProbed(n: Network) {
 
 /**
  * Reachability probe: a GET of the base's `/identity` with a short timeout. We only care whether it
- * resolves (the server answered → reachable) vs throws/times out (unreachable from this network).
+ * answers OK (reachable) vs fails, errors or times out (unreachable from this network, e.g. a 502 from a proxy).
  */
 async function reachable(base: string, timeoutMs = 4000): Promise<boolean> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    await fetch(`${base}/identity`, { signal: ctrl.signal });
-    return true;
+    const res = await fetch(`${base}/identity`, { signal: ctrl.signal });
+    return res.ok;
   } catch {
     return false;
   } finally {
@@ -92,10 +92,16 @@ type Connections = { local?: string | null; remote?: string | null; relay?: stri
  * probe can't run). Returns the chosen network. Call once at launch (and after login).
  */
 export async function probeConnection(): Promise<Network> {
+  // A probe that outlives a server change must not publish the old server's route over the new one's.
+  const server = getServerUrl();
+  const publish = (net: Network) => {
+    if (getServerUrl() === server) setProbed(net);
+    return net;
+  };
   let conns: Connections = {};
   try {
     const token = getToken();
-    const res = await fetch(`${getServerUrl()}/api/v1/connections`, {
+    const res = await fetch(`${server}/api/v1/connections`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (res.ok) conns = (await res.json()) as Connections;
@@ -109,15 +115,10 @@ export async function probeConnection(): Promise<Network> {
     ["relay", conns.relay],
   ];
   for (const [net, url] of candidates) {
-    if (url && (await reachable(url))) {
-      setProbed(net);
-      return net;
-    }
+    if (url && (await reachable(url))) return publish(net);
   }
   // Nothing answered in time — usually slow/flaky, not truly unreachable. Fall back to the most
   // universally-reachable URL we have: relay tunnels through Plex so it works from anywhere; local
   // (raw http LAN) is useless off-network.
-  const fallback: Network = conns.relay ? "relay" : conns.remote ? "remote" : "local";
-  setProbed(fallback);
-  return fallback;
+  return publish(conns.relay ? "relay" : conns.remote ? "remote" : "local");
 }
