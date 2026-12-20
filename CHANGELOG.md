@@ -2,6 +2,21 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.5] - 2026-12-20
+
+tv-mobile Phase 4: the settings sheet, with everything the TV app offers plus a phone-only quality setting for cellular.
+
+### Added
+- **The settings sheet from the approved mockup**, opened from the guide's cog. Every row uses tv-native's own stores and endpoints, so a change behaves exactly as on the TV:
+  - **Server:** address and Airwave version, media connection (re-probe local, remote and relay), the testing connection override, and change server.
+  - **Account:** the signed-in user and sign out.
+  - **Playback:** subtitles by default, ordered subtitle and audio language pickers synced to your account, Prefer SDH, keep my subtitle choice between programs, subtitle rendering, and audio output.
+  - **Subtitle style:** size, colour, background, position, and the file's ASS styling.
+  - **This device:** run the capability check again, and codec overrides.
+  - **About.**
+- **Quality on cellular.** A preset from the server's existing quality list: on cellular, a newly tuned channel starts at that quality; on Wi-Fi it starts at Original. A pick in the player's Playback menu still wins for that channel. No server change.
+- Store listing drafts for the App Store ("Airwave Mobile") and Google Play, prepared for review. Nothing submitted.
+
 ## [0.17.4] - 2026-12-20
 
 tv-mobile Phase 3: the full-screen player, with Airwave's real scrubber, touch gestures and one menu for subtitles, audio and quality.
