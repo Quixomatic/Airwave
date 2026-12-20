@@ -52,9 +52,9 @@ export function runOne(test: CapTest, ctxRef: { current: TestCtx | null }, setSo
   });
 }
 
+/** One write per test, sent once its audio verdict is known (a second write would race the first). */
 export function upsert(test: CapTest, r: Auto, audioOk?: boolean) {
-  void api
-    .capsResult({
+  return api.capsResult({
       deviceId: deviceId(),
       testId: test.id,
       container: test.container,
@@ -66,9 +66,8 @@ export function upsert(test: CapTest, r: Auto, audioOk?: boolean) {
       decodedWidth: r.decodedWidth,
       decodedHeight: r.decodedHeight,
       error: r.error,
-      ...(audioOk === undefined ? {} : { audioOk }),
-    })
-    .catch(() => {});
+    ...(audioOk === undefined ? {} : { audioOk }),
+  });
 }
 
 /** The cross-clip audio verdict (tv-native's rule): a listed track → true; tracks seen elsewhere but none here on a decoded clip → false. */

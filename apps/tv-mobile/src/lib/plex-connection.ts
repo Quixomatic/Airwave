@@ -70,14 +70,14 @@ function setProbed(n: Network) {
 
 /**
  * Reachability probe: a GET of the base's `/identity` with a short timeout. We only care whether it
- * resolves (the server answered → reachable) vs throws/times out (unreachable from this network).
+ * answers OK (reachable) vs fails, errors or times out (unreachable from this network, e.g. a 502 from a proxy).
  */
 async function reachable(base: string, timeoutMs = 4000): Promise<boolean> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    await fetch(`${base}/identity`, { signal: ctrl.signal });
-    return true;
+    const res = await fetch(`${base}/identity`, { signal: ctrl.signal });
+    return res.ok;
   } catch {
     return false;
   } finally {

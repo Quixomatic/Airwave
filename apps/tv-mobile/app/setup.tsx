@@ -26,7 +26,13 @@ export default function Setup() {
   const [found, setFound] = useState<string[]>([]);
 
   const save = async (target: string) => {
-    await setServerUrl(target);
+    try {
+      await setServerUrl(target);
+    } catch {
+      setChecking(false);
+      setError("Couldn't save that address on this device — try again.");
+      return;
+    }
     router.replace("/login");
   };
 

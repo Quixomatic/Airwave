@@ -24,22 +24,49 @@ export default function Login() {
   const [pending, setPending] = useState<Pending | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Each sign-in attempt owns an id; Back, a new attempt or leaving the screen retires it, so a poll response that
+  // lands afterwards can't commit a token or navigate. `committing` holds off cancellation while one is saved.
+  const attemptRef = useRef(0);
+  const committingRef = useRef(false);
 
   const stopPolling = () => {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = null;
   };
+  const beginAttempt = () => {
+    stopPolling();
+    return { id: ++attemptRef.current, server: getServerUrl() };
+  };
+  const isCurrent = (a: { id: number; server: string }) => a.id === attemptRef.current && a.server === getServerUrl();
   const reset = (msg: string | null) => {
+    if (committingRef.current) return;
+    attemptRef.current++;
     stopPolling();
     setPending(null);
     setError(msg);
   };
-  useEffect(() => stopPolling, []);
+  useEffect(
+    () => () => {
+      attemptRef.current++;
+      stopPolling();
+    },
+    [],
+  );
 
   const signedIn = useCallback(
-    async (token: string) => {
+    async (attempt: { id: number; server: string }, token: string) => {
+      if (!isCurrent(attempt) || committingRef.current) return;
+      committingRef.current = true;
       stopPolling();
-      await setToken(token);
+      try {
+        await setToken(token);
+      } catch {
+        committingRef.current = false;
+        attemptRef.current++;
+        setPending(null);
+        setError("Couldn't save your sign-in on this device — try again.");
+        return;
+      }
       void probeConnection(); // pick the reachable Plex connection for this network
       router.replace("/");
     },
@@ -48,14 +75,16 @@ export default function Login() {
 
   const startPlex = useCallback(async () => {
     setError(null);
+    const attempt = beginAttempt();
     try {
       const started = await plexLink.start();
+      if (!isCurrent(attempt)) return;
       setPending({ heading: "Log in with Plex", instruction: "Go to this address and enter the code, or scan:", url: started.verificationUrl, code: started.code, qrValue: started.verificationUrl });
-      stopPolling();
       pollRef.current = setInterval(async () => {
         try {
           const res = await plexLink.poll(started.pinId);
-          if (res.status === "ok") await signedIn(res.token);
+          if (!isCurrent(attempt)) return;
+          if (res.status === "ok") await signedIn(attempt, res.token);
           else if (res.status === "expired") reset("That code expired — try again.");
           else if (res.status === "unregistered") reset(`No Airwave account for ${res.email}. Ask an admin to import you.`);
         } catch {
@@ -63,32 +92,38 @@ export default function Login() {
         }
       }, 2000);
     } catch (err) {
+      if (!isCurrent(attempt)) return;
       setError(err instanceof ApiError ? err.message : "Could not reach the server.");
     }
   }, [signedIn]);
 
   const startDevice = useCallback(async () => {
     setError(null);
+    const attempt = beginAttempt();
     const { data, error: codeErr } = await authClient().device.code({ client_id: "channelguide-tv" });
+    if (!isCurrent(attempt)) return;
     if (codeErr || !data) {
       setError(codeErr?.error_description ?? "Could not start device login.");
       return;
     }
     const url = data.verification_uri_complete ?? data.verification_uri;
     setPending({ heading: "Log in with a code", instruction: "Go to this address and enter the code, or scan:", url, code: data.user_code, qrValue: url });
-    stopPolling();
     pollRef.current = setInterval(async () => {
       const { data: tok, error: tokErr } = await authClient().device.token({
         grant_type: "urn:ietf:params:oauth:grant-type:device_code",
         device_code: data.device_code,
         client_id: "channelguide-tv",
       });
-      if (tok?.access_token) await signedIn(tok.access_token);
+      if (!isCurrent(attempt)) return;
+      if (tok?.access_token) await signedIn(attempt, tok.access_token);
       else if (tokErr?.error === "expired_token" || tokErr?.error === "access_denied") reset("That code expired or was denied — try again.");
     }, (data.interval ?? 5) * 1000);
   }, [signedIn]);
 
   const changeServer = useCallback(() => {
+    if (committingRef.current) return;
+    attemptRef.current++;
+    stopPolling();
     void clearServerUrl().then(() => router.replace("/"));
   }, [router]);
 

@@ -14,6 +14,8 @@ import { C } from "@/lib/theme";
  * The capability check (tv-native's Diagnostic flow on a phone): report the device, play each clip of the server's
  * matrix through mpv, record the results, then continue. Runs once per server; Settings can run it again.
  */
+type Upload = { test: CapTest; r: Auto; audioOk?: boolean };
+
 export default function Diagnostic() {
   const router = useRouter();
   const [source, setSource] = useState<string | null>(null);
@@ -23,17 +25,41 @@ export default function Diagnostic() {
   const [rows, setRows] = useState<Record<string, Auto>>({});
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [loadKey, setLoadKey] = useState(0);
+  // Results the server hasn't acknowledged yet; "Try again" resends just these. The check is only marked done
+  // once the server has them all (or the viewer deliberately skips).
+  const unsavedRef = useRef<Upload[]>([]);
 
   useEffect(() => {
-    void api.reportDevice(gatherDeviceReport()).catch(() => {});
+    if (loadKey === 0) void api.reportDevice(gatherDeviceReport()).catch(() => {});
     api
       .capsManifest()
       .then((r) => setTests(r.tests))
-      .catch(() => {
-        setError("Could not load the diagnostic matrix (is the server running?)");
-        void markCapsDone();
-      });
-  }, []);
+      .catch(() => setError("Could not load the diagnostic matrix (is the server running?)"));
+  }, [loadKey]);
+
+  const upload = async (items: Upload[]) => {
+    setError(null);
+    setSaving(true);
+    const res = await Promise.allSettled(items.map((u) => upsert(u.test, u.r, u.audioOk)));
+    unsavedRef.current = items.filter((_, i) => res[i]!.status === "rejected");
+    setSaving(false);
+    if (unsavedRef.current.length) {
+      setError("Couldn't save the results to the server.");
+      return;
+    }
+    await markCapsDone();
+    setDone(true);
+  };
+
+  const retry = () => {
+    if (unsavedRef.current.length) void upload(unsavedRef.current);
+    else {
+      setError(null);
+      setLoadKey((k) => k + 1);
+    }
+  };
 
   useEffect(() => {
     if (!tests) return;
@@ -59,21 +85,19 @@ export default function Diagnostic() {
         if (cancelled) return;
         results[test.id] = auto;
         setRows((r) => ({ ...r, [test.id]: auto }));
-        upsert(test, auto);
       }
       if (cancelled) return;
+      setSource(null);
       const anyTrackPresent = Object.values(results).some((r) => r.audioTrackPresent);
+      const items: Upload[] = [];
       for (const test of tests) {
         const r = results[test.id];
         if (!r) continue;
         const audioOk = audioVerdict(r, anyTrackPresent);
-        if (audioOk === undefined) continue;
-        r.audioOk = audioOk;
-        upsert(test, r, audioOk);
+        if (audioOk !== undefined) r.audioOk = audioOk;
+        items.push({ test, r, audioOk });
       }
-      void markCapsDone();
-      setDone(true);
-      setSource(null);
+      await upload(items);
     })();
     return () => {
       cancelled = true;
@@ -121,7 +145,8 @@ export default function Diagnostic() {
           </View>
         )}
 
-        <Button label={done || error ? "Continue" : "Skip for now"} variant={done || error ? "primary" : "secondary"} onPress={() => void finish()} />
+        {error && <Button label="Try again" onPress={retry} />}
+        <Button label={done ? "Continue" : "Skip for now"} variant={done ? "primary" : "secondary"} busy={saving} onPress={() => void finish()} />
       </View>
     </SafeAreaView>
   );

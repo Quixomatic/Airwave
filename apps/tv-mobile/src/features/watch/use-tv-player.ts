@@ -155,11 +155,13 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
 
   // Bumper-music config (track pool + volume/fades), fetched once for the session — drives the ambient bed on
   // the single hybrid engine (see the tick's bumper branch + goTo). Missing/disabled ⇒ silent bumpers.
+  // Fetched on the first tune rather than at mount: the provider mounts above the routes, before sign-in.
   useEffect(() => {
+    if (!channelId || bumperMusicRef.current) return;
     let cancelled = false;
     api.bumperMusic().then((d) => { if (!cancelled) bumperMusicRef.current = d; }).catch(() => {});
     return () => { cancelled = true; };
-  }, []);
+  }, [channelId]);
 
   const clockOffset = useRef(0);
   const slotsRef = useRef<SlotEntry[]>([]);
@@ -216,6 +218,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const resumeDeadlineRef = useRef(0);
   const resumeAttemptsRef = useRef(0);
   // Ambient bumper-music bed on the single hybrid engine (folded in from use-bumper-music).
+  const pauseSeqRef = useRef(0); // bumps on each viewer Pause, so an in-flight load can tell it happened
   const bumperMusicRef = useRef<BumperMusic | null>(null); // config (track pool + volume/fades), fetched once
   const audioDurRef = useRef(0); // loaded bumper-music duration (from onProgress), for loop-position sync
   const lastVolRef = useRef(-1); // last commanded music fade target (−1 = none yet this bumper)
@@ -337,6 +340,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         bumperMusicActiveRef.current = false;
         setMode("video");
         const gen = ++genRef.current;
+        const pauseSeq = pauseSeqRef.current;
         const offset = Math.max(0, Math.floor(clamped - entry.startS));
         setStatus((s) => ({ ...s, loading: true, error: null, buffering: true }));
         const requestedSub = optionsRef.current.subtitleStreamId;
@@ -378,7 +382,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         const loaded: Current = { index: slots.indexOf(entry), kind: "PROGRAM", startS: entry.startS, endS: entry.endS, ratingKey: entry.slot.ratingKey, guide: entry.slot.guide, offset, playStartCurrentTime: 0, baselineReady: false, session: info.session, mode: info.mode, delivery };
         swapTranscode(info.session ? { channelId, session: info.session } : null);
         currentRef.current = loaded;
-        pausedRef.current = false;
+        // A Pause pressed while this request was in flight stands; otherwise the new program plays.
+        if (pauseSeqRef.current === pauseSeq) pausedRef.current = false;
         setTracks({ audio: info.audioTracks, subtitle: info.subtitleTracks });
         // Pick the VO up front on Android: this program's known dynamic range. Set with `source` below so
         // it's coalesced into the single native load(). Prefer `info.hdr` from the /media response (added
@@ -438,7 +443,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
             // load's onLoad barrier, rather than guessing here.
             baselineArmedRef.current = true;
           }
-          void viewRef.current?.play();
+          if (!pausedRef.current) void viewRef.current?.play();
         } else {
           decodedDimsRef.current = { w: 0, h: 0 };
           positionSecRef.current = 0;
@@ -863,6 +868,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     swapTranscode(null);
     genRef.current++; // invalidate any in-flight goTo resolve
     currentRef.current = null;
+    slotsRef.current = []; // the old channel's schedule must not resolve a program for the new one
     // Clear the last-loaded URL so a re-tune of the SAME channel after Close reloads (sets `source` →
     // remounts the view) instead of taking the "same media → seek" path against the now-unmounted view.
     currentUrlRef.current = null;
@@ -890,13 +896,23 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   // Build slots + bootstrap at live on first load.
   useEffect(() => {
     if (!timeline.data) return;
-    clockOffset.current = new Date(timeline.data.serverTime).getTime() - Date.now();
+    // Anchor to when the response arrived: a cached timeline's serverTime is as old as the fetch.
+    clockOffset.current = new Date(timeline.data.serverTime).getTime() - timeline.dataUpdatedAt;
     slotsRef.current = timeline.data.slots.map((slot) => {
       const startS = new Date(slot.startsAt).getTime() / 1000;
       return { slot, startS, endS: startS + slot.durationSeconds };
     });
-    if (currentRef.current === null && slotsRef.current.length > 0) void goTo(now());
-  }, [timeline.data, goTo, now]);
+    if (currentRef.current !== null) return;
+    if (slotsRef.current.length > 0) {
+      void goTo(now());
+      return;
+    }
+    // Nothing scheduled: stop the previous channel's source and settle as off-air instead of loading forever.
+    void viewRef.current?.pause();
+    setSource(null);
+    currentUrlRef.current = null;
+    setStatus((s) => ({ ...s, loading: false, buffering: false, error: "Nothing is scheduled on this channel right now." }));
+  }, [timeline.data, timeline.dataUpdatedAt, goTo, now]);
 
   // Re-resolve the current program at the same spot on a quality/audio/subtitle change. If a transition (e.g. a
   // freeze recovery) is in flight, goTo would reject it — mark it so goTo replays it once that finishes.
@@ -934,6 +950,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
             note("pause");
             void viewRef.current?.pause();
             pausedRef.current = true;
+            pauseSeqRef.current++;
             resumeWatchRef.current = false; // disarm while paused
           }
         } else {

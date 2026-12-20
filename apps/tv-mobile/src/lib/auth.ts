@@ -38,6 +38,16 @@ export async function loadSession(): Promise<void> {
   token = storedToken ?? null;
 }
 
+// tv-mobile: the server or signed-in account changed, so anything cached for the previous one must go.
+const sessionListeners = new Set<() => void>();
+export function onSessionChange(fn: () => void): () => void {
+  sessionListeners.add(fn);
+  return () => {
+    sessionListeners.delete(fn);
+  };
+}
+const sessionChanged = () => sessionListeners.forEach((fn) => fn());
+
 export function getServerUrl(): string {
   return serverUrl;
 }
@@ -47,11 +57,14 @@ export function hasServerUrl(): boolean {
 export async function setServerUrl(raw: string): Promise<void> {
   const next = normalizeServerUrl(raw);
   await SessionStorage.setItem(SERVER_KEY, next);
+  const changed = next !== serverUrl;
   serverUrl = next;
+  if (changed) sessionChanged();
 }
 export async function clearServerUrl(): Promise<void> {
   await SessionStorage.removeItem(SERVER_KEY);
   serverUrl = BAKED;
+  sessionChanged();
 }
 
 export function getToken(): string | null {
@@ -66,6 +79,7 @@ export async function setToken(next: string | null): Promise<void> {
     await CredStore.deleteItemAsync(TOKEN_KEY);
   }
   token = next;
+  sessionChanged();
 }
 
 /** Coerce user input into a base URL (add a scheme if missing, drop a trailing slash) — tv-web parity. */
