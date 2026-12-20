@@ -1,4 +1,5 @@
 import { MpvPlayerView, mpvDisplay } from "@airwave/mpv-player";
+import { useQuery } from "@tanstack/react-query";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { DeviceMotion } from "expo-sensors";
 import { setStatusBarHidden } from "expo-status-bar";
@@ -8,13 +9,18 @@ import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, useWindowD
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useGuide } from "@/hooks/queries";
-import type { GuideChannel } from "@/lib/api";
+import { api, type GuideGridChannel } from "@/lib/api";
 import { useAudioMode } from "@/lib/audio-pref";
+import { getServerUrl } from "@/lib/auth";
 import { useMpvSubtitleStyle } from "@/lib/subtitle-style";
 
 import { accentForChannel } from "./accent";
 import { postureFromGravity } from "./posture";
 import { BumperCard } from "./bumper-card";
+import { ChannelDrawer } from "./channel-drawer";
+import { FullChrome } from "./full-chrome";
+import { MiniChrome } from "./mini-chrome";
+import { PlaybackMenu } from "./playback-menu";
 import { Ctx, type Layout, type PlayerCtx } from "./player-ctx";
 import { useTvPlayer } from "./use-tv-player";
 
@@ -153,20 +159,46 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} channel={lineup.find((c) => c.id === activeChannelId)} onGoFull={goFull} onGoMini={goMini} onClose={stop} />
+      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={tune} onStep={channelStep} />
     </Ctx.Provider>
   );
 }
 
-function PlayerHost({ channelId, layout, miniSlot, channel, onGoFull, onGoMini, onClose }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; channel?: GuideChannel; onGoFull: () => void; onGoMini: () => void; onClose: () => void }) {
+function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1) => void }) {
   const { width: vw, height: vh } = useWindowDimensions();
+  const channel = lineup.find((c) => c.id === channelId);
   const accent = accentForChannel(channel);
   const audioMode = useAudioMode();
   const subtitleStyle = useMpvSubtitleStyle();
   const supportsHdr = useMemo(() => mpvDisplay.getInfo()?.hdr ?? false, []);
   const full = layout === "full";
-  const tv = useTvPlayer(channelId, { quality: "original", audioMode }, full);
+
+  // Track and quality picks, as tv-native's PlayerHost: a subtitle pick (Off included) lasts for the channel session;
+  // a new channel starts again from the person's language preference, which the server applies.
+  const [quality, setQuality] = useState("original");
+  const [audioStreamId, setAudioStreamId] = useState<string | undefined>(undefined);
+  const [subPick, setSubPick] = useState<{ channelId: string | null; id: string } | null>(null);
+  const subtitleStreamId = subPick && subPick.channelId === channelId ? subPick.id : undefined;
+  useEffect(() => setSubPick(null), [channelId]);
+  // Fetched once something plays (so a session exists), refetched for a new server, and retried on failure.
+  const { data: qualityData } = useQuery({ queryKey: ["qualities", getServerUrl()], queryFn: () => api.qualities(), enabled: layout !== "off" });
+  const qualities = qualityData?.qualities ?? [];
+
+  const tv = useTvPlayer(channelId, { quality, audioStreamId, subtitleStreamId, audioMode }, full);
   const { status } = tv;
+  // What's on is what the server says it showed (tv-native's rule), falling back to the pick while it's one of this
+  // program's tracks.
+  const subtitleOn =
+    subtitleStreamId === "off"
+      ? undefined
+      : (status.delivery?.subtitleStreamId ?? (subtitleStreamId && tv.tracks.subtitle.some((t) => t.id === subtitleStreamId) ? subtitleStreamId : undefined));
+  const audioOn =
+    audioStreamId && tv.tracks.audio.some((t) => t.id === audioStreamId) ? audioStreamId : status.delivery?.audio?.source === "preference" ? status.delivery.audio.streamId : undefined;
+
+  const [sheet, setSheet] = useState<"drawer" | "playback" | null>(null);
+  useEffect(() => {
+    if (!full) setSheet(null);
+  }, [full]);
 
   // Full fills the screen; mini sits in the slot the guide measured, or hides (audio keeps playing) while the guide
   // isn't on screen, e.g. in Settings. No animation between them: a real layout pass is what makes the native
@@ -186,112 +218,35 @@ function PlayerHost({ channelId, layout, miniSlot, channel, onGoFull, onGoMini, 
           <ActivityIndicator color="#fff" size={full ? "large" : "small"} />
         </View>
       )}
-      {full ? <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} /> : <MiniChrome player={tv} onGoFull={onGoFull} onClose={onClose} />}
+      {full ? (
+        <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} />
+      ) : (
+        <MiniChrome player={tv} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
+      )}
+      {sheet === "drawer" && (
+        <ChannelDrawer
+          channels={lineup}
+          currentId={channelId}
+          onTune={(id) => {
+            setSheet(null);
+            onTune(id);
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === "playback" && (
+        <PlaybackMenu
+          tracks={tv.tracks}
+          qualities={qualities}
+          quality={quality}
+          audioStreamId={audioOn}
+          subtitleStreamId={subtitleOn}
+          onSelectQuality={setQuality}
+          onSelectAudio={setAudioStreamId}
+          onSelectSub={(id) => setSubPick({ channelId, id })}
+          onClose={() => setSheet(null)}
+        />
+      )}
     </View>
-  );
-}
-
-type Player = ReturnType<typeof useTvPlayer>;
-
-function useAutoHide(ms: number) {
-  const [open, setOpen] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const show = useCallback(() => {
-    setOpen(true);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setOpen(false), ms);
-  }, [ms]);
-  const hide = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    setOpen(false);
-  }, []);
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current);
-  }, []);
-  return { open, show, hide };
-}
-
-const glass = { backgroundColor: "rgba(18,24,38,0.55)", borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" };
-
-/** The docked player's tap overlay: play/pause, full screen and close. Swipes arrive with the Phase 3 gestures. */
-function MiniChrome({ player, onGoFull, onClose }: { player: Player; onGoFull: () => void; onClose: () => void }) {
-  const { open, show, hide } = useAutoHide(3500);
-  const { status, controls } = player;
-  return (
-    <Pressable style={StyleSheet.absoluteFill} onPress={() => (open ? hide() : show())}>
-      {status.error && !open && (
-        <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", padding: 16 }]} pointerEvents="none">
-          <Text style={{ color: "#e6eaf1", fontSize: 13, textAlign: "center" }}>{status.error}</Text>
-        </View>
-      )}
-      {open && (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(6,10,20,0.45)", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 28 }]}>
-          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close the player" style={[{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }, glass]}>
-            <X size={20} color="#f1f5f9" />
-          </Pressable>
-          <Pressable onPress={() => { controls.togglePause(); show(); }} hitSlop={8} accessibilityLabel={status.paused ? "Play" : "Pause"} style={[{ width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" }, glass]}>
-            {status.paused ? <Play size={24} color="#f1f5f9" /> : <Pause size={24} color="#f1f5f9" />}
-          </Pressable>
-          <Pressable onPress={onGoFull} hitSlop={8} accessibilityLabel="Full screen" style={[{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }, glass]}>
-            <Maximize size={20} color="#f1f5f9" />
-          </Pressable>
-        </View>
-      )}
-    </Pressable>
-  );
-}
-
-/**
- * The full-screen chrome for now: back to the guide, the channel chip, title, play/pause and the live state. The
- * approved full-screen controls, the segmented scrubber and the gestures arrive in Phase 3.
- */
-function FullChrome({ player, channel, accent, onBack }: { player: Player; channel?: GuideChannel; accent: string; onBack: () => void }) {
-  const insets = useSafeAreaInsets();
-  const { open, show, hide } = useAutoHide(4000);
-  useEffect(() => show(), [show]);
-  const { status, controls } = player;
-  const g = status.guide;
-  const isEpisode = !!g?.showTitle && g?.season != null && g?.episode != null;
-  const title = status.state === "bumper" ? "Coming up next" : isEpisode ? g?.showTitle : g?.title;
-  const sub = status.state === "bumper" ? (isEpisode ? g?.showTitle : g?.title) : isEpisode ? `S${g?.season}, E${g?.episode}${g?.title ? ` · ${g.title}` : ""}` : undefined;
-  const behind = status.scrubber?.behindS ?? 0;
-  const atLive = status.scrubber?.atLive ?? true;
-  const pad = { left: Math.max(insets.left, 20), right: Math.max(insets.right, 20) };
-
-  return (
-    <Pressable style={StyleSheet.absoluteFill} onPress={() => (open ? hide() : show())}>
-      {open && (
-        <>
-          <View style={{ position: "absolute", top: 16, ...pad, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Pressable onPress={onBack} hitSlop={12} accessibilityLabel="Back to the guide" style={{ borderRadius: 999, backgroundColor: "rgba(18,24,38,0.6)", padding: 10 }}>
-              <ArrowLeft size={22} color="#f1f5f9" />
-            </Pressable>
-            {channel && (
-              <View style={[{ flexDirection: "row", alignItems: "center", gap: 8, height: 40, paddingLeft: 8, paddingRight: 14, borderRadius: 999 }, glass]}>
-                <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", backgroundColor: `${accent}33` }}>
-                  <Tv size={14} color={accent} />
-                </View>
-                <Text style={{ fontSize: 15, fontWeight: "700", color: accent }}>{channel.number}</Text>
-                <Text style={{ fontSize: 15, fontWeight: "600", color: "#e6eaf1" }}>{channel.name}</Text>
-              </View>
-            )}
-          </View>
-          <View style={{ position: "absolute", bottom: 20, ...pad, flexDirection: "row", alignItems: "flex-end", gap: 16 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              {title && <Text numberOfLines={1} style={{ fontSize: 22, fontWeight: "800", color: "#f1f5f9" }}>{title}</Text>}
-              {sub && <Text numberOfLines={1} style={{ marginTop: 2, fontSize: 14, color: "#c3c9d4" }}>{sub}</Text>}
-              {status.error && <Text style={{ marginTop: 6, fontSize: 14, color: "#f87171" }}>{status.error}</Text>}
-            </View>
-            <Pressable onPress={() => { controls.togglePause(); show(); }} hitSlop={8} accessibilityLabel={status.paused ? "Play" : "Pause"} style={[{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" }, glass]}>
-              {status.paused ? <Play size={22} color="#f1f5f9" /> : <Pause size={22} color="#f1f5f9" />}
-            </Pressable>
-            <Pressable onPress={() => { controls.jumpToLive(); show(); }} hitSlop={8} accessibilityLabel="Jump to live" style={[{ flexDirection: "row", alignItems: "center", gap: 6, height: 48, paddingHorizontal: 14, borderRadius: 24 }, glass]}>
-              <Radio size={16} color={atLive ? "#ef4444" : "#94a3b8"} />
-              <Text style={{ fontSize: 13, fontWeight: "700", letterSpacing: 0.5, color: atLive ? "#ef4444" : "#94a3b8" }}>{atLive ? "LIVE" : `-${Math.floor(behind / 60)}:${String(Math.floor(behind % 60)).padStart(2, "0")}`}</Text>
-            </Pressable>
-          </View>
-        </>
-      )}
-    </Pressable>
   );
 }

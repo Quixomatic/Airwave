@@ -218,6 +218,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const resumeDeadlineRef = useRef(0);
   const resumeAttemptsRef = useRef(0);
   // Ambient bumper-music bed on the single hybrid engine (folded in from use-bumper-music).
+  const pendingSeekRef = useRef<number | null>(null); // a scrub commit that arrived mid-transition
   const pauseSeqRef = useRef(0); // bumps on each viewer Pause, so an in-flight load can tell it happened
   const bumperMusicRef = useRef<BumperMusic | null>(null); // config (track pool + volume/fades), fetched once
   const audioDurRef = useRef(0); // loaded bumper-music duration (from onProgress), for loop-position sync
@@ -482,10 +483,17 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         }
       } finally {
         transitioning.current = false;
-        // A track/quality change that arrived mid-transition was rejected by the guard above — replay it now so
-        // the viewer's newer choice wins over whatever the finished transition installed.
-        // While paused it stays deferred until Play (togglePause replays it), so the replay can't undo a Pause.
-        if (paramsDirtyRef.current && !pausedRef.current) {
+        // A scrub that committed mid-transition was refused by the guard above: seek there now (it re-resolves with
+        // the current track/quality options too, so it also covers a deferred parameter change).
+        const pendingSeek = pendingSeekRef.current;
+        pendingSeekRef.current = null;
+        if (pendingSeek != null) {
+          paramsDirtyRef.current = false;
+          void goToRef.current(pendingSeek);
+        } else if (paramsDirtyRef.current && !pausedRef.current) {
+          // A track/quality change that arrived mid-transition was rejected by the guard above — replay it now so
+          // the viewer's newer choice wins over whatever the finished transition installed.
+          // While paused it stays deferred until Play (togglePause replays it), so the replay can't undo a Pause.
           paramsDirtyRef.current = false;
           if (currentRef.current?.kind === "PROGRAM") void goToRef.current(currentEffective());
         }
@@ -877,6 +885,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     resumeWatchRef.current = false; // disarm the resume-stall watchdog across channel change / Close
     freezeRef.current = initialFreezeState();
     paramsDirtyRef.current = false; // a deferred track change belonged to the old channel's transition
+    pendingSeekRef.current = null; // and so did a held scrub
     bumperMusicActiveRef.current = false; // no bumper bed carries across a channel change / Close
     if (!channelId) {
       eventsRef.current.clear(); // Close: a later session never inherits this one's player events
@@ -966,10 +975,17 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         // Immediate heartbeat so playback.paused/resumed lands in ~ms (mpv toggles pause imperatively, no event).
         beatRef.current();
       },
-      jumpToLive: () => void goTo(now()),
+      jumpToLive: () => {
+        pendingSeekRef.current = null;
+        void goTo(now());
+      },
       seekBy: (seconds: number) => void goTo(currentEffective() + seconds),
       // Absolute seek (the debounced scrubber's single commit) — same agnostic goTo as seekBy.
-      seekTo: (target: number) => void goTo(target),
+      // A commit during a transition is held and replayed when it finishes, rather than dropped by goTo's guard.
+      seekTo: (target: number) => {
+        if (transitioning.current) pendingSeekRef.current = target;
+        else void goTo(target);
+      },
       // Read-only helpers for the scrubber PREVIEW (no seek): current position, scrub bounds, and a
       // scrubber view computed at an arbitrary target time.
       currentEffective: () => currentEffective(),
