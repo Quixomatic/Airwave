@@ -18,9 +18,11 @@ export type BufferingBackstopState = {
   lastPos: number | null;
   /** Consecutive ticks the position moved forward by a plausible playback step. */
   advancing: number;
+  /** `transitions` at the previous tick. */
+  transitions: number;
 };
 
-export const initialBufferingBackstop = (): BufferingBackstopState => ({ lastPos: null, advancing: 0 });
+export const initialBufferingBackstop = (): BufferingBackstopState => ({ lastPos: null, advancing: 0, transitions: 0 });
 
 export type BufferingBackstopInput = {
   /** mpv time-pos (seconds). */
@@ -32,6 +34,8 @@ export type BufferingBackstopInput = {
   busy: boolean;
   /** The current load anchored its baseline and produced progress, so progress belongs to it. */
   started: boolean;
+  /** Count of mpv buffering transitions so far: one between ticks starts a new episode, so earlier samples don't count. */
+  transitions: number;
 };
 
 export function stepBufferingBackstop(
@@ -40,9 +44,11 @@ export function stepBufferingBackstop(
 ): { state: BufferingBackstopState; clear: boolean } {
   // Only progress observed WHILE the flag is set, and while nothing else is in the way, counts: the count restarts from
   // a fresh sample, so history from before a fresh stall (or from an outgoing load) can't clear it.
-  if (!input.buffering || input.paused || input.busy || !input.started) return { state: initialBufferingBackstop(), clear: false };
+  const reset = { state: { lastPos: null, advancing: 0, transitions: input.transitions }, clear: false };
+  if (!input.buffering || input.paused || input.busy || !input.started) return reset;
+  if (input.transitions !== state.transitions) return { ...reset, state: { ...reset.state, lastPos: input.pos } };
   const step = state.lastPos == null ? 0 : input.pos - state.lastPos;
   const advancing = step > 0 && step <= MAX_STEP_S ? state.advancing + 1 : 0;
   const clear = input.buffering && advancing >= ADVANCING_TICKS;
-  return { state: { lastPos: input.pos, advancing: clear ? 0 : advancing }, clear };
+  return { state: { lastPos: input.pos, advancing: clear ? 0 : advancing, transitions: input.transitions }, clear };
 }

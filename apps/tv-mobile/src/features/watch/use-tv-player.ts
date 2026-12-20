@@ -217,6 +217,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const freezeRef = useRef(initialFreezeState());
   // The spinner's progress backstop (see buffering-backstop.ts).
   const bufferingBackstopRef = useRef(initialBufferingBackstop());
+  const bufferingTransitionsRef = useRef(0); // mpv buffering transitions, so the backstop sees each new episode
   // A params (track/quality) change rejected mid-transition, replayed when it finishes (see goTo's finally).
   const paramsDirtyRef = useRef(false);
   // Start of the current freeze observation (a user/rollover move restarts it). Kept apart from
@@ -591,6 +592,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const onBuffering = useCallback((e: { nativeEvent: { buffering: boolean } }) => {
     const buffering = e.nativeEvent.buffering;
     bufferingRef.current = buffering;
+    bufferingTransitionsRef.current += 1;
     console.log(`[mpv] +${Date.now() - loadStartRef.current}ms BUFFERING ${buffering}`);
     note(buffering ? "buffering" : "buffering done");
     setStatus((s) => (s.buffering === buffering ? s : { ...s, buffering }));
@@ -743,6 +745,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           paused: pausedRef.current,
           busy: transitioning.current,
           started: cur.baselineReady && firstProgressRef.current,
+          transitions: bufferingTransitionsRef.current,
         });
         bufferingBackstopRef.current = backstop.state;
         if (backstop.clear) {

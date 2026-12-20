@@ -7,7 +7,7 @@ function run(ticks: Array<Partial<BufferingBackstopInput> & { pos: number }>) {
   let state = initialBufferingBackstop();
   const cleared: number[] = [];
   ticks.forEach((t, i) => {
-    const r = stepBufferingBackstop(state, { buffering: true, paused: false, busy: false, started: true, ...t });
+    const r = stepBufferingBackstop(state, { buffering: true, paused: false, busy: false, started: true, transitions: 0, ...t });
     state = r.state;
     if (r.clear) cleared.push(i);
   });
@@ -53,6 +53,15 @@ describe("buffering backstop", () => {
 
   test("a stale flag clears once playback is seen advancing after it was set", () => {
     expect(run([{ pos: 100, buffering: false }, { pos: 100.5, buffering: false }, { pos: 101 }, { pos: 101.5 }, { pos: 102 }])).toEqual([4]);
+  });
+
+  test("progress spanning separate buffering episodes doesn't clear the latest stall", () => {
+    // mpv went false -> (played) -> true between each pair of ticks: each tick sees a new episode.
+    expect(run([{ pos: 100, transitions: 1 }, { pos: 100.5, transitions: 3 }, { pos: 101, transitions: 5 }, { pos: 101, transitions: 5 }])).toEqual([]);
+  });
+
+  test("a stale flag still clears during uninterrupted progress after the last transition", () => {
+    expect(run([{ pos: 100, transitions: 1 }, { pos: 100.5, transitions: 3 }, { pos: 101, transitions: 3 }, { pos: 101.5, transitions: 3 }])).toEqual([3]);
   });
 
   test("no clear signal when the flag isn't set", () => {
