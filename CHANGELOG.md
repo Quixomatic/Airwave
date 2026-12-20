@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.8] - 2026-12-20
+
+tv-native picks up eight player and connection fixes first found while building the phone app, whose reviews caught them in code it had copied from tv-native.
+
+### Fixed
+- **Connection probe:** the relay check now reads the HTTP status, so a failing remote address (for example a 502) falls through to the relay; and a probe that finishes after you've switched servers no longer publishes its result for the old one.
+- **Sidecar subtitles:** a server-relative WebVTT URL is now made absolute, and the playlist and subtitle URLs are built from the server the request went to, so a mid-request server switch can't point them at the wrong server.
+- **Channel changes:** the previous channel's schedule no longer lingers after a tune, and the playback clock is anchored to when the schedule arrived.
+- **Off air:** a channel with an empty schedule now settles to off-air instead of spinning, cancels any media request still in flight, and clears once a later refresh finds a program or bumper.
+- **Pause while loading:** pressing Pause while a stream is still loading now sticks.
+- **Daylight saving:** the guide's start time is correct during the repeated hour when clocks fall back.
+
 ## [0.17.7] - 2026-12-20
 
 tv-mobile: a Restart button in the full-screen player, and a phone guide that shows less time so every program is wider and easier to read.
