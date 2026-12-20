@@ -129,6 +129,11 @@ export interface MpvPlayerViewProps extends ViewProps {
    * background mode. Inert on tvOS and Android.
    */
   backgroundPlayback?: boolean;
+  /**
+   * **iOS only.** The pause state the picture in picture window shows, when the caller's playback clock differs from
+   * the engine (e.g. the engine is paused on purpose while the channel keeps playing). Omit to follow the engine.
+   */
+  pictureInPicturePaused?: boolean;
 
   onLoad?: (e: Native<MpvLoadEvent>) => void;
   onFirstFrame?: (e: Native<Record<string, never>>) => void;

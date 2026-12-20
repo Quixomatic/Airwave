@@ -93,6 +93,7 @@ public class MpvPlayerModule: Module {
       // inert on tvOS.
       Prop("pictureInPicture") { (view: MpvPlayerView, enabled: Bool?) in view.setPictureInPicture(enabled ?? false) }
       Prop("backgroundPlayback") { (view: MpvPlayerView, enabled: Bool?) in view.setBackgroundPlayback(enabled ?? false) }
+      Prop("pictureInPicturePaused") { (view: MpvPlayerView, paused: Bool?) in view.setPictureInPicturePaused(paused) }
 
       AsyncFunction("play") { (view: MpvPlayerView) in view.play() }
       AsyncFunction("pause") { (view: MpvPlayerView) in view.pause() }

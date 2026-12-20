@@ -237,8 +237,10 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   const [pipActive, setPipActive] = useState(false);
   const playing = channelId != null && tv.source != null && !status.paused;
   const pipSupported = useMemo(() => airwaveMedia.isPictureInPictureSupported(), []);
-  const live = useRef({ status, playing, background, pipActive, controls: tv.controls, onStep });
-  live.current = { status, playing, background, pipActive, controls: tv.controls, onStep };
+  // Picture in picture that opens by itself on leaving the app: iOS, and Android 12+ (older Android only has the button).
+  const pipOnLeave = background.pictureInPicture && pipSupported && (Platform.OS === "ios" || (typeof Platform.Version === "number" && Platform.Version >= 31));
+  const live = useRef({ status, playing, background, pipActive, pipOnLeave, channelId, controls: tv.controls, onStep });
+  live.current = { status, playing, background, pipActive, pipOnLeave, channelId, controls: tv.controls, onStep };
 
   // Remote commands (lock screen, notification, headset, the picture in picture window) act on the playback clock.
   const command = useCallback((cmd: RemoteCommand) => {
@@ -253,17 +255,21 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   }, [command]);
 
   // Closing the picture in picture window (rather than returning to the app) stops playback, as the system expects.
-  // Only a real active → inactive change counts; a window that failed to open leaves background audio alone.
+  // Only a real active → inactive change counts (a window that failed to open leaves background audio alone), and only
+  // for the channel that was in the window.
   const pipActiveRef = useRef(false);
   const pipChanged = useCallback(
     (active: boolean, failed = false) => {
       const wasActive = pipActiveRef.current;
       pipActiveRef.current = active;
       setPipActive(active);
-      if (!active && wasActive && !failed)
+      if (!active && wasActive && !failed) {
+        const closedOn = live.current.channelId;
         setTimeout(() => {
-          if (AppState.currentState !== "active" && !live.current.status.paused) command("pause");
+          const l = live.current;
+          if (AppState.currentState !== "active" && !l.pipActive && l.channelId === closedOn && !l.status.paused) command("pause");
         }, 400);
+      }
     },
     [command],
   );
@@ -272,32 +278,49 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
     const sub = airwaveMedia.onPictureInPictureChange(pipChanged);
     return () => sub.remove();
   }, [pipChanged]);
-  // Android: enter picture in picture automatically on leaving the app only while a channel is playing.
+  // A window can't outlive the player or the setting: clear the flag so it never vouches for playback that isn't shown.
+  useEffect(() => {
+    if (!channelId || !background.pictureInPicture) {
+      pipActiveRef.current = false;
+      setPipActive(false);
+    }
+  }, [channelId, background.pictureInPicture]);
+  // Android: enter picture in picture automatically on leaving the app only while a channel is playing. Re-applied when
+  // a window closes, since entering from the button stores auto-enter on the activity.
   useEffect(() => {
     if (Platform.OS === "android") void airwaveMedia.setPictureInPictureParams(background.pictureInPicture && playing);
-  }, [background.pictureInPicture, playing]);
+  }, [background.pictureInPicture, playing, pipActive]);
   useEffect(() => () => void airwaveMedia.setPictureInPictureParams(false), []);
-  // With neither picture in picture nor background audio wanted, leaving the app pauses.
+  // With neither picture in picture on leaving nor background audio, a channel doesn't play while the app is hidden:
+  // it pauses on leaving, and a tune that becomes playable while hidden pauses too.
+  const pauseIfHidden = useCallback(() => {
+    const l = live.current;
+    if (AppState.currentState === "active" || !l.playing || l.pipActive) return;
+    if (l.background.backgroundAudio || l.pipOnLeave) return;
+    l.controls.togglePause();
+  }, []);
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
-      const l = live.current;
-      if (state !== "background" || !l.playing || l.pipActive) return;
-      if (l.background.backgroundAudio || (l.background.pictureInPicture && pipSupported)) return;
-      l.controls.togglePause();
+      if (state !== "active") pauseIfHidden();
     });
     return () => sub.remove();
-  }, [pipSupported]);
+  }, [pauseIfHidden]);
+  useEffect(() => {
+    if (playing) pauseIfHidden();
+  }, [playing, pauseIfHidden]);
 
-  // Now Playing on the lock screen and in the media notification.
+  // Now Playing on the lock screen and in the media notification. A tune that settles with nothing to play (off air)
+  // clears it, so the OS doesn't show a playing card or keep the playback service.
   const guideTitle = status.guide ? (status.guide.showTitle ?? status.guide.title) : null;
   const nowTitle = status.state === "bumper" ? `Up next: ${guideTitle ?? ""}` : guideTitle;
+  const nothingToPlay = !!status.error && tv.source == null && !status.loading;
   useEffect(() => {
-    if (!channelId || !channel) {
+    if (!channelId || !channel || nothingToPlay) {
       void airwaveMedia.setNowPlaying(null);
       return;
     }
     void airwaveMedia.setNowPlaying({ title: nowTitle || channel.name, subtitle: `${channel.number} · ${channel.name}`, playing: !status.paused });
-  }, [channelId, channel, nowTitle, status.paused]);
+  }, [channelId, channel, nowTitle, status.paused, nothingToPlay]);
   useEffect(() => () => void airwaveMedia.setNowPlaying(null), []);
 
   const enterPictureInPicture = useCallback(() => {
@@ -316,7 +339,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
     <View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15 }}>
       {tv.source != null && (
         // Subtitles off unless the server's instruction picks a track (sid/sidecar), exactly as tv-native.
-        <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} pictureInPicture={background.pictureInPicture} backgroundPlayback={background.backgroundAudio} onPictureInPictureChange={(e) => pipChanged(e.nativeEvent.active, !!e.nativeEvent.error)} onPictureInPictureCommand={(e) => e.nativeEvent.command !== "restore" && command(e.nativeEvent.command)} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full || androidPip ? "contain" : "cover"} />
+        <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} pictureInPicture={background.pictureInPicture} backgroundPlayback={background.backgroundAudio} pictureInPicturePaused={status.paused} onPictureInPictureChange={(e) => pipChanged(e.nativeEvent.active, !!e.nativeEvent.error)} onPictureInPictureCommand={(e) => e.nativeEvent.command !== "restore" && command(e.nativeEvent.command)} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full || androidPip ? "contain" : "cover"} />
       )}
       {status.state === "bumper" && status.guide && channelId && <BumperCard channelId={channelId} guide={status.guide} remaining={status.bumperRemaining} total={status.bumperTotal} accent={accent} compact={!full} paused={status.paused} />}
       {(status.loading || status.buffering) && status.state !== "bumper" && (

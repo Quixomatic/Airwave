@@ -126,6 +126,7 @@ class MpvPlayerModule : Module() {
       // playback already continues without a surface, so these are inert here.
       Prop("pictureInPicture") { _: MpvPlayerView, _: Boolean? -> }
       Prop("backgroundPlayback") { _: MpvPlayerView, _: Boolean? -> }
+      Prop("pictureInPicturePaused") { _: MpvPlayerView, _: Boolean? -> }
 
       AsyncFunction("play") { view: MpvPlayerView -> view.play() }
       AsyncFunction("pause") { view: MpvPlayerView -> view.pause() }

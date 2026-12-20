@@ -76,6 +76,12 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     private var pipController: AVPictureInPictureController?
     private var backgroundPlayback = false
     private var videoOffForBackground = false
+    // The video track was dropped while an audio-only file played: restore it with the next video load instead of
+    // switching the audio file to a video track (which would draw its cover art).
+    private var restoreVideoOnNextLoad = false
+    // The caller's own idea of paused (its playback clock), when it differs from the engine's: during a silent bumper
+    // the engine is paused while the channel plays. The picture in picture window shows this when set.
+    private var reportedPaused: Bool?
     private var lifecycleObservers: [NSObjectProtocol] = []
   #endif
 
@@ -122,6 +128,12 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
   /// Load `src` with the staged mode and (video only) subtitle, and remember what the file shows.
   private func loadStaged(_ src: String, startTime: Double) {
     let video = currentMode != "audio"
+    #if os(iOS)
+      if video, restoreVideoOnNextLoad {
+        restoreVideoOnNextLoad = false
+        core.setVideoEnabled(true)
+      }
+    #endif
     appliedSubtitle = video ? subtitleKey : ""
     appliedAudioAid = video ? pendingAudioAid : 0
     core.load(
@@ -374,10 +386,22 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         pipController = controller
       } else if let controller = pipController {
-        if controller.isPictureInPictureActive { controller.stopPictureInPicture() }
+        // The delegate goes with the controller, so report the close here rather than waiting for its callback.
+        if controller.isPictureInPictureActive {
+          controller.stopPictureInPicture()
+          onPictureInPictureChange(["active": false])
+        }
         controller.delegate = nil
         pipController = nil
       }
+    #endif
+  }
+
+  /// The caller's playback-clock pause state for the picture in picture window (nil = follow the engine).
+  func setPictureInPicturePaused(_ paused: Bool?) {
+    #if os(iOS)
+      reportedPaused = paused
+      pipController?.invalidatePlaybackState()
     #endif
   }
 
@@ -417,7 +441,15 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     }
 
     private func didEnterBackground() {
-      guard backgroundPlayback, didSetup, currentMode != "audio", !pipShowsVideo, !videoOffForBackground else { return }
+      guard !pipShowsVideo else { return }
+      suppressVideoInBackground()
+    }
+
+    /// No window shows the video (picture in picture never opened, failed, or was closed): drop the track. Setting it
+    /// during an audio-only file is harmless (that file already plays without video) and carries to the next file.
+    private func suppressVideoInBackground() {
+      guard backgroundPlayback, didSetup, !videoOffForBackground, UIApplication.shared.applicationState == .background else { return }
+      if let controller = pipController, controller.isPictureInPictureActive { return }
       videoOffForBackground = true
       core.setVideoEnabled(false)
     }
@@ -425,7 +457,7 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     private func willEnterForeground() {
       guard videoOffForBackground else { return }
       videoOffForBackground = false
-      core.setVideoEnabled(true)
+      if currentMode == "audio" { restoreVideoOnNextLoad = true } else { core.setVideoEnabled(true) }
     }
   #endif
 
@@ -460,7 +492,7 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     }
 
     func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
-      isPaused
+      reportedPaused ?? isPaused
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
@@ -475,10 +507,12 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
       onPictureInPictureChange(["active": false])
+      suppressVideoInBackground()
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
       onPictureInPictureChange(["active": false, "error": error.localizedDescription])
+      suppressVideoInBackground()
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {

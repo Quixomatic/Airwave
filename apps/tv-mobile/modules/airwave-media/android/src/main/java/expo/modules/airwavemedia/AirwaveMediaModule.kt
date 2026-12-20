@@ -47,6 +47,7 @@ class AirwaveMediaModule : Module() {
       val activity = appContext.currentActivity ?: return@AsyncFunction
       watchPictureInPicture()
       runCatching { activity.setPictureInPictureParams(params(enabled, width, height)) }
+      Unit
     }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("enterPictureInPicture") { width: Int, height: Int ->
