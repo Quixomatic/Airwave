@@ -2,6 +2,15 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.1] - 2026-12-20
+
+Starts Airwave for phones: a new `apps/tv-mobile` app (iPhone and Android phones), built as a sister to the TV app without touching it.
+
+### Added
+- **apps/tv-mobile, Phase 0.** An Expo SDK 58 / stock React Native 0.88.2 app with its own identity (`com.airwave.mobile`, its own EAS project and dev-server port). For now it's a skeleton with a smoke screen that plays a pasted stream URL through the shared mpv player, to prove the native player builds and plays on stock React Native. The phone UI (portrait guide with a docked mini player, landscape full screen, gestures, picture-in-picture) follows in later phases.
+- **Isolated from tv-native by construction.** tv-mobile is its own pnpm workspace with its own lockfile (the root workspace excludes it); sharing one install leaked about 26 Expo packages into tv-native's dependency tree and flipped its react-native resolution. `scripts/check-tv-native-isolation.ts` proves tv-native is unchanged on every PR: no edits under `apps/tv-native`, a byte-identical dependency closure (following pnpm aliases and the workspace packages it links), the react-native fork still hoisted, identical Expo config and native module linking, and tv-native's typecheck and tests passing.
+- Root scripts for building and checking the mobile app (`pnpm check:mobile`), and the app joins the lockstep version bump.
+
 ## [0.17.0] - 2026-12-17
 
 Opens the 0.17 line. This version carries no code changes of its own: it rolls up everything shipped in 0.16.19 through 0.16.38 into one release, headlined by subtitles that render on the device across every client, per-user subtitle and audio-language preferences, mpv transcodes that start at the tune-in point, and Expo SDK 58 / Xcode 27 under the TV apps.
