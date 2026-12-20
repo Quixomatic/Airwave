@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.6] - 2026-12-20
+
+tv-mobile Phase 5: picture in picture, background audio and lock-screen controls, completing the planned phone app.
+
+### Added
+- **Picture in picture.** A button in the full-screen player, and on iOS and Android 12+ it starts on its own when you leave the app while a channel plays. The window shows the app's real play/pause state (a silent bumper doesn't look paused), and closing it pauses only the channel that was in it.
+- **Background audio** on iOS and Android (a media session and foreground service on Android), and **lock-screen, Control Center and notification controls**: play/pause, and next/previous to change channel, all through the same playback clock as the on-screen buttons.
+- **Settings > Leaving the app:** Picture in picture (shown only where the device supports it) and Background audio, both on by default.
+
+### Notes
+- The shared mpv player gains opt-in iOS props (`pictureInPicture`, `pictureInPicturePaused`, `backgroundPlayback`) that are off by default and excluded on tvOS. tv-native doesn't set them; its iPad and tvOS production builds were compiled from this change to confirm nothing breaks.
+
 ## [0.17.5] - 2026-12-20
 
 tv-mobile Phase 4: the settings sheet, with everything the TV app offers plus a phone-only quality setting for cellular.
