@@ -7,6 +7,7 @@
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#060a14",
+    "icon": "./assets/icons/icon-ios.png",
     "splash": {
       "backgroundColor": "#060a14",
       "resizeMode": "contain"
@@ -23,10 +24,17 @@
       }
     },
     "android": {
-      "package": "com.airwave.mobile"
+      "package": "com.airwave.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icons/android-adaptive-fg.png",
+        "backgroundImage": "./assets/icons/android-adaptive-bg.png",
+        "backgroundColor": "#060a14"
+      }
     },
     "plugins": [
       "expo-router",
+      "expo-secure-store",
+      "expo-screen-orientation",
       "@airwave/mpv-player",
       [
         "expo-build-properties",
