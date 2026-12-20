@@ -342,7 +342,8 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
   useEffect(() => {
     if (layout === "mini" && miniSlot && vw > vh && !pipActive) onLandscapeDocked();
   }, [layout, miniSlot, vw, vh, pipActive, onLandscapeDocked]);
-  const target = full || androidPip ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
+  const off = layout === "off";
+  const target = off ? { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 } : full || androidPip ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
   // The docked player's swipe-up offset: a transform only (the frame stays put), dimmed as it rises. Back to rest
   // whenever the player isn't docked, so the next tune never starts lifted.
   const lift = useRef(new Animated.Value(0)).current;
@@ -352,7 +353,9 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
   }, [docked, layout, lift]);
   const closeDistance = Math.max(1, target.y + target.height);
   const dim = useMemo(() => lift.interpolate({ inputRange: [-closeDistance, 0], outputRange: [0.75, 0], extrapolate: "clamp" }), [lift, closeDistance]);
-  if (layout === "off") return null;
+  // Close keeps the view mounted (hidden) until the player has paused it and dropped its source, as tv-native does.
+  // Unmounting it first left mpv playing with nothing on screen to stop it, heard under the next channel.
+  if (off && tv.source == null) return null;
 
   return (
     <Animated.View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15, transform: [{ translateY: docked ? lift : 0 }] }}>
@@ -367,7 +370,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
         </View>
       )}
       {docked && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#000", opacity: dim }]} />}
-      {androidPip ? null : full ? (
+      {off || androidPip ? null : full ? (
         <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} onPictureInPicture={background.pictureInPicture && pipSupported ? enterPictureInPicture : undefined} />
       ) : (
         <MiniChrome player={tv} lift={lift} height={target.height} closeDistance={closeDistance} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
