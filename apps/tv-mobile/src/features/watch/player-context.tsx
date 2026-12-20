@@ -12,6 +12,7 @@ import { useGuide } from "@/hooks/queries";
 import { api, type GuideGridChannel } from "@/lib/api";
 import { useAudioMode } from "@/lib/audio-pref";
 import { getServerUrl } from "@/lib/auth";
+import { qualityForCurrentNetwork } from "@/lib/cellular-quality";
 import { useMpvSubtitleStyle } from "@/lib/subtitle-style";
 
 import { accentForChannel } from "./accent";
@@ -176,6 +177,21 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   // Track and quality picks, as tv-native's PlayerHost: a subtitle pick (Off included) lasts for the channel session;
   // a new channel starts again from the person's language preference, which the server applies.
   const [quality, setQuality] = useState("original");
+  // A new channel starts at the cellular preset while on cellular (Settings → Quality on cellular), else Original. The
+  // player only starts once that's resolved: the first /media request must already carry the starting quality.
+  const [readyFor, setReadyFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!channelId) return;
+    let alive = true;
+    void qualityForCurrentNetwork().then((q) => {
+      if (!alive) return;
+      setQuality(q);
+      setReadyFor(channelId);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [channelId]);
   const [audioStreamId, setAudioStreamId] = useState<string | undefined>(undefined);
   const [subPick, setSubPick] = useState<{ channelId: string | null; id: string } | null>(null);
   const subtitleStreamId = subPick && subPick.channelId === channelId ? subPick.id : undefined;
@@ -184,7 +200,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   const { data: qualityData } = useQuery({ queryKey: ["qualities", getServerUrl()], queryFn: () => api.qualities(), enabled: layout !== "off" });
   const qualities = qualityData?.qualities ?? [];
 
-  const tv = useTvPlayer(channelId, { quality, audioStreamId, subtitleStreamId, audioMode }, full);
+  const tv = useTvPlayer(readyFor === channelId ? channelId : null, { quality, audioStreamId, subtitleStreamId, audioMode }, full);
   const { status } = tv;
   // What's on is what the server says it showed (tv-native's rule), falling back to the pick while it's one of this
   // program's tracks.
