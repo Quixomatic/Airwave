@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { Check, ChevronLeft, ChevronRight, X } from "lucide-react-native";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -198,6 +198,14 @@ function Codecs() {
   const key = ["deviceCaps", dev];
   const { data } = useQuery({ queryKey: key, queryFn: () => api.deviceCaps(dev) });
   const GROUP: Record<CapKind, string> = { video: "Video codecs", audio: "Audio codecs", container: "Containers" };
+  // The server rewrites the whole override map on each change, so this phone sends its changes one at a time, in order:
+  // a Reset can't be undone by a toggle that was still in flight, and two toggles can't drop each other.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const enqueue = <T,>(fn: () => Promise<T>): Promise<T> => {
+    const run = queue.current.then(fn, fn);
+    queue.current = run.catch(() => {});
+    return run;
+  };
   const toggle = async (kind: CapKind, t: CapTokenState) => {
     const next = !t.effective;
     const value = next === (t.measured && !t.quirk) ? null : next;
@@ -205,14 +213,14 @@ function Codecs() {
       old ? { ...old, groups: old.groups.map((g) => (g.kind !== kind ? g : { ...g, tokens: g.tokens.map((x) => (x.token !== t.token ? x : { ...x, override: value, effective: value ?? (x.measured && !x.quirk) })) })) } : old,
     );
     try {
-      await api.setDeviceCap(dev, kind, t.token, value);
+      await enqueue(() => api.setDeviceCap(dev, kind, t.token, value));
     } finally {
       void qc.invalidateQueries({ queryKey: key });
     }
   };
   const reset = async () => {
     try {
-      await api.resetDeviceCaps(dev);
+      await enqueue(() => api.resetDeviceCaps(dev));
     } finally {
       void qc.invalidateQueries({ queryKey: key });
     }

@@ -93,10 +93,16 @@ type Connections = { local?: string | null; remote?: string | null; relay?: stri
  * probe can't run). Returns the chosen network. Call once at launch (and after login).
  */
 export async function probeConnection(): Promise<Network> {
+  // A probe that outlives a server change must not publish the old server's route over the new one's.
+  const server = getServerUrl();
+  const publish = (net: Network) => {
+    if (getServerUrl() === server) setProbed(net);
+    return net;
+  };
   let conns: Connections = {};
   try {
     const token = getToken();
-    const res = await fetch(`${getServerUrl()}/api/v1/connections`, {
+    const res = await fetch(`${server}/api/v1/connections`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (res.ok) conns = (await res.json()) as Connections;
@@ -110,15 +116,10 @@ export async function probeConnection(): Promise<Network> {
     ["relay", conns.relay],
   ];
   for (const [net, url] of candidates) {
-    if (url && (await reachable(url))) {
-      setProbed(net);
-      return net;
-    }
+    if (url && (await reachable(url))) return publish(net);
   }
   // Nothing answered in time — usually slow/flaky, not truly unreachable. Fall back to the most
   // universally-reachable URL we have: relay tunnels through Plex so it works from anywhere; local
   // (raw http LAN) is useless off-network.
-  const fallback: Network = conns.relay ? "relay" : conns.remote ? "remote" : "local";
-  setProbed(fallback);
-  return fallback;
+  return publish(conns.relay ? "relay" : conns.remote ? "remote" : "local");
 }

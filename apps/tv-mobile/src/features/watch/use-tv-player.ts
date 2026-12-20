@@ -117,9 +117,17 @@ const RESUME_MAX_RETRIES = 2;
 
 const titleOf = (g?: GuideMeta | null) => (!g ? "" : g.showTitle ? `${g.showTitle} — ${g.title}` : g.title);
 
-export type PlayerOptions = { quality?: string; audioStreamId?: string; subtitleStreamId?: string; audioMode?: string };
+export type PlayerOptions = {
+  quality?: string;
+  audioStreamId?: string;
+  subtitleStreamId?: string;
+  audioMode?: string;
+  /** tv-mobile: hold the tuned channel's first program until the caller is ready (its starting quality is known). */
+  hold?: boolean;
+};
 
 export function useTvPlayer(channelId: string | null, options: PlayerOptions = {}, scrubberActive = true) {
+  const hold = !!options.hold;
   const viewRef = useRef<MpvPlayerViewRef>(null);
   const [source, setSource] = useState<string | null>(null);
   const [startTime, setStartTime] = useState(0); // mpv open-at position (seconds) — loadfile … start=<offset>
@@ -911,7 +919,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
       const startS = new Date(slot.startsAt).getTime() / 1000;
       return { slot, startS, endS: startS + slot.durationSeconds };
     });
-    if (currentRef.current !== null) return;
+    if (currentRef.current !== null || hold) return;
     if (slotsRef.current.length > 0) {
       void goTo(now());
       return;
@@ -921,7 +929,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     setSource(null);
     currentUrlRef.current = null;
     setStatus((s) => ({ ...s, loading: false, buffering: false, error: "Nothing is scheduled on this channel right now." }));
-  }, [timeline.data, timeline.dataUpdatedAt, goTo, now]);
+  }, [timeline.data, timeline.dataUpdatedAt, goTo, now, hold]);
 
   // Re-resolve the current program at the same spot on a quality/audio/subtitle change. If a transition (e.g. a
   // freeze recovery) is in flight, goTo would reject it — mark it so goTo replays it once that finishes.
