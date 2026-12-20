@@ -7,11 +7,16 @@ import type { GuideGridProgram } from "@/lib/api";
  * The phone guide's layout. The helpers below are copied from apps/tv-native/src/features/guide/layout.ts at 42233ae4
  * (hexA, fmtTime, fmtDay, subLine, audioBadge, channelIcon). The sizes are the phone's: tv-native scales its grid off
  * the screen width, which on a phone would make a half-hour show about 50 pt wide, so the rail and rows are fixed
- * here and the 180-minute window scrolls sideways.
+ * here and the timeline scrolls sideways.
  */
 export const RAIL_W = 92;
 export const ROW_H = 72;
-export const PPM = 3.4; // points per minute
+/**
+ * The phone's time axis, shorter than tv-native's (30-59 min of history, a 180-minute window at its scale): 10-39 min
+ * before now, a 150-minute window (about 2 h ahead), at 4.8 pt per minute. On a 390 pt phone the lane shows about an
+ * hour, and a half-hour show gets a 138 pt tile.
+ */
+export const TIMELINE = { leadMin: 10, windowMin: 150, ppm: 4.8 } as const;
 export const CELL_GAP = 6;
 export const HEADER_H = 34;
 

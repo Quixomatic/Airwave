@@ -14,6 +14,7 @@ import { getSubtitleRender } from "@/lib/subtitle-render-pref";
 
 import { initialFreezeState, stepFreeze } from "./freeze-recovery";
 import { buildDiagnostics, EventLog, PROBLEM_OUTCOMES, sessionKey } from "./playback-diagnostics";
+import { restartTarget } from "./restart";
 import { subtitleCaps, subtitleForPlayer } from "./subtitle-delivery";
 
 /**
@@ -1001,10 +1002,10 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
       liveEdge: () => now(),
       previewScrubber: (target: number) => buildScrubber(target, now()),
       restart: () => {
-        const cur = currentRef.current;
-        if (!cur) return;
-        if (cur.kind === "BUMPER") void goTo(now());
-        else void goTo(cur.startS);
+        const target = restartTarget(currentRef.current, now());
+        if (target == null) return;
+        pendingSeekRef.current = null; // Restart overrides a scrub commit held mid-transition
+        void goTo(target);
       },
     }),
     [goTo, now, currentEffective, buildScrubber],

@@ -31,17 +31,19 @@ type Timed = Pick<GuideGridProgram, "startsAt" | "durationSeconds">;
 /**
  * The lane's coordinate system. `T0` is the timeline start, `ppm` the dp per minute, `laneW` the lane's width in
  * dp, and `gap` the dp left between adjacent cells (chrome-scaled by the caller: raw dp read ~2x too wide on
- * Android TV's 960 dp layout space).
+ * Android TV's 960 dp layout space). `windowMin` (tv-mobile only) is the minutes the lane spans; it defaults to
+ * WINDOW_MIN.
  */
-export type Lane = { T0: Date; ppm: number; laneW: number; gap: number };
+export type Lane = { T0: Date; ppm: number; laneW: number; gap: number; windowMin?: number };
 export type CellBox = { left: number; width: number };
 
 /**
- * The grid's start: `now` minus LEAD_MIN, snapped back to the latest :01 or :31 mark at or before it (local
- * time). So :31..:59 lands on :31, :01..:30 on :01 of the same hour, and exactly :00 on :31 of the hour before.
+ * The grid's start: `now` minus the lead (LEAD_MIN unless tv-mobile passes its own), snapped back to the latest :01
+ * or :31 mark at or before it (local time). So :31..:59 lands on :31, :01..:30 on :01 of the same hour, and exactly
+ * :00 on :31 of the hour before.
  */
-export function timelineOrigin(now: Date): Date {
-  const d = new Date(now.getTime() - LEAD_MIN * MIN);
+export function timelineOrigin(now: Date, leadMin = LEAD_MIN): Date {
+  const d = new Date(now.getTime() - leadMin * MIN);
   const m = d.getMinutes();
   // Step back by elapsed time rather than setting clock fields, which pick the wrong instant in a repeated DST hour.
   const back = m >= 31 ? m - 31 : m >= 1 ? m - 1 : 29;
@@ -53,10 +55,10 @@ export function timelineOrigin(now: Date): Date {
  * before the rail, starts past the window, or is narrower than MIN_CELL_W once the gap is taken off. A program
  * that began before the rail is clamped to start at `gap`, so the cell keeps a margin against the rail.
  */
-export function cellBox(program: Timed, { T0, ppm, laneW, gap }: Lane): CellBox | null {
+export function cellBox(program: Timed, { T0, ppm, laneW, gap, windowMin = WINDOW_MIN }: Lane): CellBox | null {
   const startMin = (new Date(program.startsAt).getTime() - T0.getTime()) / MIN;
   const durMin = program.durationSeconds / 60;
-  if (!(startMin + durMin > 0 && startMin < WINDOW_MIN)) return null;
+  if (!(startMin + durMin > 0 && startMin < windowMin)) return null;
   const rawLeft = startMin * ppm;
   const rawRight = rawLeft + Math.max(laneW * MIN_CELL_FRAC, durMin * ppm) - gap;
   const left = rawLeft < 0 ? gap : rawLeft;
