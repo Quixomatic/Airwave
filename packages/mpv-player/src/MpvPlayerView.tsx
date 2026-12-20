@@ -14,6 +14,8 @@ type NativeRef = {
   setLoop: (loop: boolean) => Promise<void>;
   setRate: (rate: number) => Promise<void>;
   append: (url: string, startTime: number) => Promise<void>;
+  startPictureInPicture: () => Promise<void>;
+  stopPictureInPicture: () => Promise<void>;
 };
 const NativeView = requireNativeView<MpvPlayerViewProps & { ref?: React.Ref<NativeRef> }>("MpvPlayer");
 
@@ -50,6 +52,12 @@ export const MpvPlayerView = forwardRef<MpvPlayerViewRef, MpvPlayerViewProps>((p
       },
       append: async (url: string, startTime = 0) => {
         await nativeRef.current?.append(url, startTime);
+      },
+      startPictureInPicture: async () => {
+        await nativeRef.current?.startPictureInPicture();
+      },
+      stopPictureInPicture: async () => {
+        await nativeRef.current?.stopPictureInPicture();
       },
     }),
     [],

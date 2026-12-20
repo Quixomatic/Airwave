@@ -93,7 +93,7 @@ class MpvPlayerModule : Module() {
     }
 
     View(MpvPlayerView::class) {
-      Events("onLoad", "onFirstFrame", "onProgress", "onBuffering", "onTracks", "onError", "onEnd")
+      Events("onLoad", "onFirstFrame", "onProgress", "onBuffering", "onTracks", "onError", "onEnd", "onPictureInPictureChange", "onPictureInPictureCommand")
 
       // `startTime` is set alongside `source` in the same render; store it first, then a source change
       // triggers the coalesced load. (DVR seeks go through the imperative `seek` below, not startTime.)
@@ -122,6 +122,11 @@ class MpvPlayerModule : Module() {
       // How subtitles look: mpv sub-* properties, applied once mpv exists and live on change (no reload).
       Prop("subtitleStyle") { view: MpvPlayerView, style: Map<String, String>? -> view.setSubtitleStyle(style ?: emptyMap()) }
       Prop("options") { view: MpvPlayerView, options: Map<String, String>? -> view.options = options ?: emptyMap() }
+      // Accepted for the 1:1 contract with iOS. Android picture in picture is the activity's (the app enters it), and
+      // playback already continues without a surface, so these are inert here.
+      Prop("pictureInPicture") { _: MpvPlayerView, _: Boolean? -> }
+      Prop("backgroundPlayback") { _: MpvPlayerView, _: Boolean? -> }
+      Prop("pictureInPicturePaused") { _: MpvPlayerView, _: Boolean? -> }
 
       AsyncFunction("play") { view: MpvPlayerView -> view.play() }
       AsyncFunction("pause") { view: MpvPlayerView -> view.pause() }
@@ -132,6 +137,8 @@ class MpvPlayerModule : Module() {
       AsyncFunction("setLoop") { view: MpvPlayerView, loop: Boolean -> view.setLoop(loop) }
       AsyncFunction("setRate") { view: MpvPlayerView, rate: Double -> view.setRate(rate) }
       AsyncFunction("append") { view: MpvPlayerView, url: String, startTime: Double -> view.appendTrack(url, startTime) }
+      AsyncFunction("startPictureInPicture") { _: MpvPlayerView -> }
+      AsyncFunction("stopPictureInPicture") { _: MpvPlayerView -> }
     }
   }
 

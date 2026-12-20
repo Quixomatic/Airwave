@@ -8,6 +8,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { PlayerProvider } from "@/features/watch/player-context";
 import { hydrateAudioMode } from "@/lib/audio-pref";
 import { hydrateCellularQuality } from "@/lib/cellular-quality";
+import { hydrateBackgroundPrefs } from "@/lib/background-pref";
 import { Button } from "@/components/button";
 import { getToken, hasServerUrl, loadSession, onSessionChange } from "@/lib/auth";
 import { loadDevice } from "@/lib/device";
@@ -34,7 +35,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     // Preferences fall back to their defaults if a read fails; the session and device id are required before routing.
-    const optional = [hydrateNetwork, hydrateAudioMode, hydrateSubtitleCarry, hydrateSubtitleRender, hydratePlaybackPrefs, hydrateSubtitleStyle, hydrateCellularQuality].map((h) => h().catch(() => {}));
+    const optional = [hydrateNetwork, hydrateAudioMode, hydrateSubtitleCarry, hydrateSubtitleRender, hydratePlaybackPrefs, hydrateSubtitleStyle, hydrateCellularQuality, hydrateBackgroundPrefs].map((h) => h().catch(() => {}));
     let cancelled = false;
     Promise.all([loadSession(), loadDevice(), ...optional])
       .then(() => {

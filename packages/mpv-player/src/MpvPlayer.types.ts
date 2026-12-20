@@ -117,6 +117,23 @@ export interface MpvPlayerViewProps extends ViewProps {
   audioMode?: "auto" | "stereo";
   /** Extra mpv options applied at init, e.g. `{ "cache": "yes", "hwdec": "videotoolbox" }`. */
   options?: Record<string, string>;
+  /**
+   * **iOS only, opt-in (default off).** Lets the system show this view's video in picture in picture, including
+   * starting it automatically when the app goes to the background mid-playback. Needs the app's `audio` background
+   * mode. Inert on tvOS and Android (Android picture in picture belongs to the app's activity).
+   */
+  pictureInPicture?: boolean;
+  /**
+   * **iOS only, opt-in (default off).** Keep the audio playing while the app is in the background: the video track
+   * is dropped while hidden (unless picture in picture shows it) and restored on return. Needs the app's `audio`
+   * background mode. Inert on tvOS and Android.
+   */
+  backgroundPlayback?: boolean;
+  /**
+   * **iOS only.** The pause state the picture in picture window shows, when the caller's playback clock differs from
+   * the engine (e.g. the engine is paused on purpose while the channel keeps playing). Omit to follow the engine.
+   */
+  pictureInPicturePaused?: boolean;
 
   onLoad?: (e: Native<MpvLoadEvent>) => void;
   onFirstFrame?: (e: Native<Record<string, never>>) => void;
@@ -125,6 +142,19 @@ export interface MpvPlayerViewProps extends ViewProps {
   onTracks?: (e: Native<MpvTracksEvent>) => void;
   onError?: (e: Native<MpvErrorEvent>) => void;
   onEnd?: (e: Native<MpvEndEvent>) => void;
+  /** Picture in picture started or stopped (`error` when it failed to start). iOS only. */
+  onPictureInPictureChange?: (e: Native<MpvPictureInPictureChangeEvent>) => void;
+  /** A control in the picture in picture window: play/pause (not applied: call play()/pause()), or "restore" (back to the app). */
+  onPictureInPictureCommand?: (e: Native<MpvPictureInPictureCommandEvent>) => void;
+}
+
+export interface MpvPictureInPictureChangeEvent {
+  active: boolean;
+  error?: string;
+}
+
+export interface MpvPictureInPictureCommandEvent {
+  command: "play" | "pause" | "restore";
 }
 
 export interface MpvPlayerViewRef {
@@ -147,4 +177,8 @@ export interface MpvPlayerViewRef {
   setRate: (rate: number) => Promise<void>;
   /** Queue a track AFTER the current one for GAPLESS handoff (radio). Call after a `source` load. */
   append: (url: string, startTime?: number) => Promise<void>;
+  /** Start picture in picture now, when the `pictureInPicture` prop is on and it's possible. iOS only; no-op elsewhere. */
+  startPictureInPicture: () => Promise<void>;
+  /** Leave picture in picture. iOS only; no-op elsewhere. */
+  stopPictureInPicture: () => Promise<void>;
 }

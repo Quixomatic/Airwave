@@ -2,8 +2,8 @@
 .expo/
 dist/
 web-build/
-android/
-ios/
+/android/
+/ios/
 *.orig.*
 
 # Expo Router / TypeScript generated

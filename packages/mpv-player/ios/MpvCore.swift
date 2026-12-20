@@ -304,6 +304,9 @@ final class MpvCore {
 
   func stop() { command(["stop"]) }
   func setPaused(_ paused: Bool) { setProperty("pause", paused ? "yes" : "no") }
+  /// Drop or restore the video track without touching audio (opt-in background playback: no frames to draw while the
+  /// app is in the background, so VideoToolbox isn't asked to decode for a hidden layer).
+  func setVideoEnabled(_ enabled: Bool) { setProperty("vid", enabled ? "auto" : "no") }
   func setMuted(_ muted: Bool) { setProperty("mute", muted ? "yes" : "no") }
   /// Set volume in mpv units (0..100). Cancels any in-flight fade.
   func setVolume(_ volume: Double) {
