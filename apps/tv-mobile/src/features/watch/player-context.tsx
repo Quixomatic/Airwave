@@ -3,9 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { DeviceMotion } from "expo-sensors";
 import { setStatusBarHidden } from "expo-status-bar";
-import { ArrowLeft, Maximize, Pause, Play, Radio, Tv, X } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Animated, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useGuide } from "@/hooks/queries";
@@ -67,6 +66,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setLayout("mini");
     force("portrait");
   }, [force]);
+  // The docked player found itself in a landscape window (a stale orientation event dropped full screen back to
+  // docked after the screen had already turned): the guide's 16:9 slot then fills the screen and looks like full
+  // screen with the docked player's controls. Landscape on the guide means full screen, so take it there. Not while a
+  // button is turning the screen to portrait, when the window is landscape for a moment on purpose.
+  const landscapeDocked = useCallback(() => {
+    if (forced.current === "portrait") return;
+    setLayout((l) => (l === "mini" ? "full" : l));
+  }, []);
   // Child effects run before this provider's, so by the time the effect below sees null, the player's channel-change
   // cleanup has already sent its requests with the session that was current.
   const releaseWaiters = useRef<(() => void)[]>([]);
@@ -162,12 +169,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={tune} onStep={channelStep} />
+      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onLandscapeDocked={landscapeDocked} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={tune} onStep={channelStep} />
     </Ctx.Provider>
   );
 }
 
-function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1) => void }) {
+function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onLandscapeDocked: () => void; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1) => void }) {
   const { width: vw, height: vh } = useWindowDimensions();
   const channel = lineup.find((c) => c.id === channelId);
   const accent = accentForChannel(channel);
@@ -332,11 +339,30 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   // isn't on screen, e.g. in Settings. No animation between them: a real layout pass is what makes the native
   // surface re-bind and repaint (tv-native learned this the hard way).
   const androidPip = Platform.OS === "android" && pipActive;
-  const target = full || androidPip ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
-  if (layout === "off") return null;
+  useEffect(() => {
+    if (layout === "mini" && miniSlot && vw > vh && !pipActive) onLandscapeDocked();
+  }, [layout, miniSlot, vw, vh, pipActive, onLandscapeDocked]);
+  const off = layout === "off";
+  const target = off ? { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 } : full || androidPip ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
+  // The docked player's swipe-up offset: a transform only (the frame stays put), dimmed as it rises. Back to rest
+  // whenever the player isn't docked or the channel changes (which also cancels a close still sliding), so a tune
+  // never starts lifted.
+  const lift = useRef(new Animated.Value(0)).current;
+  const docked = !full && !androidPip;
+  useEffect(() => {
+    lift.setValue(0);
+  }, [channelId, lift]);
+  useEffect(() => {
+    if (!docked || layout === "off") lift.setValue(0);
+  }, [docked, layout, lift]);
+  const closeDistance = Math.max(1, target.y + target.height);
+  const dim = useMemo(() => lift.interpolate({ inputRange: [-closeDistance, 0], outputRange: [0.75, 0], extrapolate: "clamp" }), [lift, closeDistance]);
+  // Close keeps the view mounted (hidden) until the player has paused it and dropped its source, as tv-native does.
+  // Unmounting it first left mpv playing with nothing on screen to stop it, heard under the next channel.
+  if (off && tv.source == null) return null;
 
   return (
-    <View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15 }}>
+    <Animated.View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15, transform: [{ translateY: docked ? lift : 0 }] }}>
       {tv.source != null && (
         // Subtitles off unless the server's instruction picks a track (sid/sidecar), exactly as tv-native.
         <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} pictureInPicture={background.pictureInPicture} backgroundPlayback={background.backgroundAudio} pictureInPicturePaused={status.paused} onPictureInPictureChange={(e) => pipChanged(e.nativeEvent.active, !!e.nativeEvent.error)} onPictureInPictureCommand={(e) => e.nativeEvent.command !== "restore" && command(e.nativeEvent.command)} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full || androidPip ? "contain" : "cover"} />
@@ -347,10 +373,11 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
           <ActivityIndicator color="#fff" size={full ? "large" : "small"} />
         </View>
       )}
-      {androidPip ? null : full ? (
+      {docked && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#000", opacity: dim }]} />}
+      {off || androidPip ? null : full ? (
         <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} onPictureInPicture={background.pictureInPicture && pipSupported ? enterPictureInPicture : undefined} />
       ) : (
-        <MiniChrome player={tv} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
+        <MiniChrome player={tv} channelId={channelId} lift={lift} height={target.height} closeDistance={closeDistance} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
       )}
       {!androidPip && sheet === "drawer" && (
         <ChannelDrawer
@@ -376,6 +403,6 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
           onClose={() => setSheet(null)}
         />
       )}
-    </View>
+    </Animated.View>
   );
 }
