@@ -52,7 +52,11 @@ export function MiniChrome({ player, lift, height, closeDistance, onGoFull, onCl
               if (finished) l.onClose();
             });
           } else springBack(g.vy);
-        } else if (axis === "x") {
+          return;
+        }
+        // A tap or a sideways swipe can interrupt a spring still settling: put the player back either way.
+        springBack();
+        if (axis === "x") {
           const step = stepFor(g.dx, g.vx);
           if (step) l.onStep(step);
         } else (l.open ? l.hide : l.show)();
