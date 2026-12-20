@@ -2,6 +2,21 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.2] - 2026-12-20
+
+tv-mobile Phase 1: the phone app can sign in, run the capability check and play a channel full screen, using the same core as the TV app.
+
+### Added
+- **The proven core, copied into tv-mobile** with its tests: the API client and auth, the live-channel player clock with DVR and rollover, bumpers and the bumper music bed, preferences, and the subtitle and audio delivery contract. tv-native is not modified.
+- **Setup and sign-in mirror tv-native:** find the server by LAN scan or address, then sign in with the Plex link or an Airwave device code.
+- **The capability check** runs on the phone. Each result is saved and confirmed by the server before the check counts as done, and Try again resends anything unsaved.
+- **A persistent full-screen landscape player** with the bumper card and basic controls, plus a temporary channel list (the portrait guide arrives in Phase 2).
+
+### Fixed (during review)
+- The connection probe checks the response status, so a failing remote address falls through to the relay.
+- A late sign-in response after Back, Change server or a new attempt can no longer save a token or navigate.
+- Tuning clears the previous channel's schedule, anchors the clock to when the schedule arrived, shows an empty schedule as off-air, keeps a Pause pressed during loading, and loads bumper music on the first tune.
+
 ## [0.17.1] - 2026-12-20
 
 Starts Airwave for phones: a new `apps/tv-mobile` app (iPhone and Android phones), built as a sister to the TV app without touching it.
