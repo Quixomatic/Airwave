@@ -2,6 +2,20 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.3] - 2026-12-20
+
+tv-mobile Phase 2: the portrait guide. The phone app now opens on Airwave's channel grid with the player docked above it, and turning the phone switches to full screen.
+
+### Added
+- **The aurora guide on a phone.** tv-native's grid rows (tinted channel rail, two-tone on-now cell with the live bar, half-hour header and now marker) laid out for portrait, with the rail and header pinned while the three-hour window scrolls sideways. The guide follows the server's clock.
+- **A featured strip** under the docked player that follows focus, with the app-settings cog next to play and full screen.
+- **Category slider, favorites and a program details sheet.**
+- **One persistent player** docked above the guide, with the compact bumper card. Rotating the phone switches between the guide and full screen without reloading the stream; the buttons lock orientation until the phone matches. Android Back returns from full screen to the guide.
+
+### Fixed (during review)
+- The guide's start time was wrong in the repeated hour when clocks fall back (logic carried over from tv-native); fixed with a test.
+- Sign out and Change server wait for the player's cleanup and drop the guide from history; running the capability check from Settings stops playback first. The docked player shows errors such as off-air.
+
 ## [0.17.2] - 2026-12-20
 
 tv-mobile Phase 1: the phone app can sign in, run the capability check and play a channel full screen, using the same core as the TV app.
