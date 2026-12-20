@@ -139,7 +139,7 @@ export interface MpvPlayerViewProps extends ViewProps {
   onEnd?: (e: Native<MpvEndEvent>) => void;
   /** Picture in picture started or stopped (`error` when it failed to start). iOS only. */
   onPictureInPictureChange?: (e: Native<MpvPictureInPictureChangeEvent>) => void;
-  /** A control in the picture in picture window: play/pause (already applied to mpv), or "restore" (back to the app). */
+  /** A control in the picture in picture window: play/pause (not applied: call play()/pause()), or "restore" (back to the app). */
   onPictureInPictureCommand?: (e: Native<MpvPictureInPictureCommandEvent>) => void;
 }
 

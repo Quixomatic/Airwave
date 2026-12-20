@@ -448,9 +448,11 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
   // A live channel: the PiP window shows play/pause and a live indicator, no scrubbing or skip buttons. Play/pause
   // acts on mpv at once and is reported to JS (which owns the playback clock) as a command.
   extension MpvPlayerView: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureInPictureControllerDelegate {
+    // Reported, not applied: the app's playback clock decides (during a silent bumper mpv stays paused on purpose)
+    // and calls play()/pause(), which updates the window's state.
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {
-      setPausedState(!playing)
       onPictureInPictureCommand(["command": playing ? "play" : "pause"])
+      pictureInPictureController.invalidatePlaybackState()
     }
 
     func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
