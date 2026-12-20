@@ -40,7 +40,10 @@
       ]
     ],
     "extra": {
-      "router": {}
+      "router": {},
+      "eas": {
+        "projectId": "9c08768a-86c3-45fa-9890-b3ed7019cd58"
+      }
     },
     "owner": "quixomatic"
   }

@@ -35,6 +35,9 @@
   },
   "submit": {
     "production": {
+      "ios": {
+        "appName": "Airwave Mobile"
+      },
       "android": {
         "serviceAccountKeyPath": "./google-play-service-account.json",
         "track": "internal",
