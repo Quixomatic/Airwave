@@ -14,12 +14,12 @@ type Player = ReturnType<typeof useTvPlayer>;
  * enough or fast enough and it slides off the top and the channel closes, otherwise it springs back. A drag commits to
  * one axis, so the two swipes never mix.
  */
-export function MiniChrome({ player, lift, height, closeDistance, onGoFull, onClose, onStep }: { player: Player; lift: Animated.Value; height: number; closeDistance: number; onGoFull: () => void; onClose: () => void; onStep: (dir: 1 | -1) => void }) {
+export function MiniChrome({ player, channelId, lift, height, closeDistance, onGoFull, onClose, onStep }: { player: Player; channelId: string | null; lift: Animated.Value; height: number; closeDistance: number; onGoFull: () => void; onClose: () => void; onStep: (dir: 1 | -1) => void }) {
   const { open, show, hide } = useAutoHide(3500);
   const [hint, setHint] = useState<string | null>(null);
   const { status, controls } = player;
-  const live = useRef({ open, show, hide, height, closeDistance, onClose, onStep });
-  live.current = { open, show, hide, height, closeDistance, onClose, onStep };
+  const live = useRef({ open, show, hide, height, closeDistance, onClose, onStep, channelId });
+  live.current = { open, show, hide, height, closeDistance, onClose, onStep, channelId };
 
   const pan = useMemo(() => {
     let axis: SwipeAxis | null = null;
@@ -48,8 +48,10 @@ export function MiniChrome({ player, lift, height, closeDistance, onGoFull, onCl
         setHint(null);
         if (axis === "y") {
           if (shouldClose(g.dy, g.vy, l.height)) {
+            // The close belongs to the channel that was swiped away: a tune that lands mid-slide isn't closed.
+            const dismissed = l.channelId;
             Animated.timing(lift, { toValue: -l.closeDistance, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
-              if (finished) l.onClose();
+              if (finished && live.current.channelId === dismissed) live.current.onClose();
             });
           } else springBack(g.vy);
           return;

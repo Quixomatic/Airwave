@@ -345,9 +345,13 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
   const off = layout === "off";
   const target = off ? { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 } : full || androidPip ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
   // The docked player's swipe-up offset: a transform only (the frame stays put), dimmed as it rises. Back to rest
-  // whenever the player isn't docked, so the next tune never starts lifted.
+  // whenever the player isn't docked or the channel changes (which also cancels a close still sliding), so a tune
+  // never starts lifted.
   const lift = useRef(new Animated.Value(0)).current;
   const docked = !full && !androidPip;
+  useEffect(() => {
+    lift.setValue(0);
+  }, [channelId, lift]);
   useEffect(() => {
     if (!docked || layout === "off") lift.setValue(0);
   }, [docked, layout, lift]);
@@ -373,7 +377,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
       {off || androidPip ? null : full ? (
         <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} onPictureInPicture={background.pictureInPicture && pipSupported ? enterPictureInPicture : undefined} />
       ) : (
-        <MiniChrome player={tv} lift={lift} height={target.height} closeDistance={closeDistance} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
+        <MiniChrome player={tv} channelId={channelId} lift={lift} height={target.height} closeDistance={closeDistance} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
       )}
       {!androidPip && sheet === "drawer" && (
         <ChannelDrawer
