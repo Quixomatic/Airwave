@@ -30,7 +30,13 @@
     "build:android": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 build --platform android --profile production-androidtv",
     "build:firetv": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 build --platform android --profile production-firetv",
     "submit:ipad": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 submit --platform ios --profile production",
-    "submit:android": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 submit --platform android --profile production-androidtv"
+    "submit:android": "pnpm -C apps/tv-native dlx eas-cli@28.3.1 submit --platform android --profile production-androidtv",
+    "check:tv-native-isolation": "bun scripts/check-tv-native-isolation.ts",
+    "install:mobile": "pnpm -C apps/tv-mobile install",
+    "check:mobile": "pnpm -C apps/tv-mobile check-fast",
+    "build:mobile-ios": "pnpm -C apps/tv-mobile dlx eas-cli@28.3.1 build --platform ios --profile production",
+    "build:mobile-android": "pnpm -C apps/tv-mobile dlx eas-cli@28.3.1 build --platform android --profile production",
+    "build:mobile-apk": "pnpm -C apps/tv-mobile dlx eas-cli@28.3.1 build --platform android --profile preview-android"
   },
   "dependencies": {
     "@airwave/env": "workspace:*",

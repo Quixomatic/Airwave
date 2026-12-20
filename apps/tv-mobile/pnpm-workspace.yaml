@@ -1,0 +1,6 @@
+# tv-mobile is its own pnpm workspace, excluded from the repo root's (see the root pnpm-workspace.yaml).
+# It runs stock react-native; tv-native resolves the react-native-tvos fork. Keeping the two in separate
+# lockfiles means nothing tv-mobile installs can change how tv-native resolves. Shared packages come in as
+# file: dependencies (an installed copy whose peers resolve to this app's react-native).
+packages:
+  - "."
