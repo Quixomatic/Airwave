@@ -5,12 +5,14 @@ import { DeviceMotion } from "expo-sensors";
 import { setStatusBarHidden } from "expo-status-bar";
 import { ArrowLeft, Maximize, Pause, Play, Radio, Tv, X } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useGuide } from "@/hooks/queries";
 import { api, type GuideGridChannel } from "@/lib/api";
 import { useAudioMode } from "@/lib/audio-pref";
+import { useBackgroundPrefs } from "@/lib/background-pref";
+import { airwaveMedia, type RemoteCommand } from "../../../modules/airwave-media";
 import { getServerUrl } from "@/lib/auth";
 import { qualityForCurrentNetwork } from "@/lib/cellular-quality";
 import { useMpvSubtitleStyle } from "@/lib/subtitle-style";
@@ -230,17 +232,87 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
     if (!full) setSheet(null);
   }, [full]);
 
+  // Leaving the app: picture in picture (iOS on the mpv view; Android the activity's) and/or audio in the background.
+  const background = useBackgroundPrefs();
+  const [pipActive, setPipActive] = useState(false);
+  const playing = channelId != null && tv.source != null && !status.paused;
+  const pipSupported = useMemo(() => airwaveMedia.isPictureInPictureSupported(), []);
+  const live = useRef({ status, playing, background, pipActive, controls: tv.controls, onStep });
+  live.current = { status, playing, background, pipActive, controls: tv.controls, onStep };
+
+  // Remote commands (lock screen, notification, headset, the picture in picture window) act on the playback clock.
+  const command = useCallback((cmd: RemoteCommand) => {
+    const { status: s, controls, onStep: step } = live.current;
+    if (cmd === "toggle" || (cmd === "play" && s.paused) || (cmd === "pause" && !s.paused)) controls.togglePause();
+    else if (cmd === "next") step(1);
+    else if (cmd === "previous") step(-1);
+  }, []);
+  useEffect(() => {
+    const sub = airwaveMedia.onRemoteCommand(command);
+    return () => sub.remove();
+  }, [command]);
+
+  // Closing the picture in picture window (rather than returning to the app) stops playback, as the system expects.
+  const pipChanged = useCallback(
+    (active: boolean) => {
+      setPipActive(active);
+      if (!active)
+        setTimeout(() => {
+          if (AppState.currentState !== "active" && !live.current.status.paused) command("pause");
+        }, 400);
+    },
+    [command],
+  );
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const sub = airwaveMedia.onPictureInPictureChange(pipChanged);
+    return () => sub.remove();
+  }, [pipChanged]);
+  // Android: enter picture in picture automatically on leaving the app only while a channel is playing.
+  useEffect(() => {
+    if (Platform.OS === "android") void airwaveMedia.setPictureInPictureParams(background.pictureInPicture && playing);
+  }, [background.pictureInPicture, playing]);
+  useEffect(() => () => void airwaveMedia.setPictureInPictureParams(false), []);
+  // With neither picture in picture nor background audio wanted, leaving the app pauses.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      const l = live.current;
+      if (state !== "background" || !l.playing || l.pipActive) return;
+      if (l.background.backgroundAudio || (l.background.pictureInPicture && pipSupported)) return;
+      l.controls.togglePause();
+    });
+    return () => sub.remove();
+  }, [pipSupported]);
+
+  // Now Playing on the lock screen and in the media notification.
+  const guideTitle = status.guide ? (status.guide.showTitle ?? status.guide.title) : null;
+  const nowTitle = status.state === "bumper" ? `Up next: ${guideTitle ?? ""}` : guideTitle;
+  useEffect(() => {
+    if (!channelId || !channel) {
+      void airwaveMedia.setNowPlaying(null);
+      return;
+    }
+    void airwaveMedia.setNowPlaying({ title: nowTitle || channel.name, subtitle: `${channel.number} · ${channel.name}`, playing: !status.paused });
+  }, [channelId, channel, nowTitle, status.paused]);
+  useEffect(() => () => void airwaveMedia.setNowPlaying(null), []);
+
+  const enterPictureInPicture = useCallback(() => {
+    if (Platform.OS === "ios") void tv.viewRef.current?.startPictureInPicture();
+    else void airwaveMedia.enterPictureInPicture();
+  }, [tv.viewRef]);
+
   // Full fills the screen; mini sits in the slot the guide measured, or hides (audio keeps playing) while the guide
   // isn't on screen, e.g. in Settings. No animation between them: a real layout pass is what makes the native
   // surface re-bind and repaint (tv-native learned this the hard way).
-  const target = full ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
+  const androidPip = Platform.OS === "android" && pipActive;
+  const target = full || androidPip ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
   if (layout === "off") return null;
 
   return (
-    <View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full ? 50 : 15 }}>
+    <View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15 }}>
       {tv.source != null && (
         // Subtitles off unless the server's instruction picks a track (sid/sidecar), exactly as tv-native.
-        <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full ? "contain" : "cover"} />
+        <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} pictureInPicture={background.pictureInPicture} backgroundPlayback={background.backgroundAudio} onPictureInPictureChange={(e) => pipChanged(e.nativeEvent.active)} onPictureInPictureCommand={(e) => e.nativeEvent.command !== "restore" && command(e.nativeEvent.command)} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full || androidPip ? "contain" : "cover"} />
       )}
       {status.state === "bumper" && status.guide && channelId && <BumperCard channelId={channelId} guide={status.guide} remaining={status.bumperRemaining} total={status.bumperTotal} accent={accent} compact={!full} paused={status.paused} />}
       {(status.loading || status.buffering) && status.state !== "bumper" && (
@@ -248,12 +320,12 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
           <ActivityIndicator color="#fff" size={full ? "large" : "small"} />
         </View>
       )}
-      {full ? (
-        <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} />
+      {androidPip ? null : full ? (
+        <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} onPictureInPicture={background.pictureInPicture && pipSupported ? enterPictureInPicture : undefined} />
       ) : (
         <MiniChrome player={tv} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
       )}
-      {sheet === "drawer" && (
+      {!androidPip && sheet === "drawer" && (
         <ChannelDrawer
           channels={lineup}
           currentId={channelId}
@@ -264,7 +336,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
           onClose={() => setSheet(null)}
         />
       )}
-      {sheet === "playback" && (
+      {!androidPip && sheet === "playback" && (
         <PlaybackMenu
           tracks={tv.tracks}
           qualities={qualities}

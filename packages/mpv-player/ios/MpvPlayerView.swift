@@ -1,5 +1,5 @@
 import AVFoundation
-#if os(tvOS)
+#if os(tvOS) || os(iOS)
   import AVKit
 #endif
 import ExpoModulesCore
@@ -66,6 +66,18 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
   let onTracks = EventDispatcher()
   let onError = EventDispatcher()
   let onEnd = EventDispatcher()
+  // Opt-in picture in picture (iPhone/iPad only; both props default off, so a client that never sets them is unchanged).
+  let onPictureInPictureChange = EventDispatcher()
+  let onPictureInPictureCommand = EventDispatcher()
+
+  private var isPaused = false
+  #if os(iOS)
+    private var pipEnabled = false
+    private var pipController: AVPictureInPictureController?
+    private var backgroundPlayback = false
+    private var videoOffForBackground = false
+    private var lifecycleObservers: [NSObjectProtocol] = []
+  #endif
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -129,7 +141,14 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     }
   }
 
-  func setPaused(_ paused: Bool) { core.setPaused(paused) }
+  func setPaused(_ paused: Bool) { setPausedState(paused) }
+  private func setPausedState(_ paused: Bool) {
+    isPaused = paused
+    core.setPaused(paused)
+    #if os(iOS)
+      pipController?.invalidatePlaybackState()
+    #endif
+  }
   func setMuted(_ muted: Bool) { core.setMuted(muted) }
   func setVolume(_ v: Double) { core.setVolume(v) }
   func setAudioTrack(_ id: Int) { core.setAudioTrack(id) }
@@ -145,8 +164,8 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
 
   // MARK: imperative control (from module AsyncFunctions)
 
-  func play() { core.setPaused(false) }
-  func pause() { core.setPaused(true) }
+  func play() { setPausedState(false) }
+  func pause() { setPausedState(true) }
   func seek(_ seconds: Double) { core.seek(seconds) }
   /// Reopen the CURRENT source at `startTime` (a fresh `loadfile … start=`). Unlike `seek`, this replaces a
   /// dead input: once a network stream has ended early (keep-open EOF), mpv won't reconnect on a seek.
@@ -339,7 +358,82 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     }
   #endif
 
+  // MARK: picture in picture + background playback (iOS, opt-in)
+
+  /// Enable system picture in picture for this view's video layer, including the automatic start when the app goes
+  /// to the background while it plays inline. Off by default; ignored on tvOS and where PiP isn't supported.
+  func setPictureInPicture(_ enabled: Bool) {
+    #if os(iOS)
+      guard enabled != pipEnabled else { return }
+      pipEnabled = enabled
+      if enabled {
+        guard AVPictureInPictureController.isPictureInPictureSupported(), pipController == nil else { return }
+        let source = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: videoLayer, playbackDelegate: self)
+        let controller = AVPictureInPictureController(contentSource: source)
+        controller.delegate = self
+        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        pipController = controller
+      } else if let controller = pipController {
+        if controller.isPictureInPictureActive { controller.stopPictureInPicture() }
+        controller.delegate = nil
+        pipController = nil
+      }
+    #endif
+  }
+
+  func startPictureInPicture() {
+    #if os(iOS)
+      if let controller = pipController, controller.isPictureInPicturePossible { controller.startPictureInPicture() }
+    #endif
+  }
+
+  func stopPictureInPicture() {
+    #if os(iOS)
+      if let controller = pipController, controller.isPictureInPictureActive { controller.stopPictureInPicture() }
+    #endif
+  }
+
+  /// Keep playing audio while the app is in the background (the app must declare the `audio` background mode). The
+  /// video track is dropped while backgrounded, unless picture in picture is showing it, and restored on return.
+  func setBackgroundPlayback(_ enabled: Bool) {
+    #if os(iOS)
+      backgroundPlayback = enabled
+      if enabled, lifecycleObservers.isEmpty {
+        let center = NotificationCenter.default
+        lifecycleObservers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+          self?.didEnterBackground()
+        })
+        lifecycleObservers.append(center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+          self?.willEnterForeground()
+        })
+      }
+    #endif
+  }
+
+  #if os(iOS)
+    private var pipShowsVideo: Bool {
+      guard let controller = pipController else { return false }
+      return controller.isPictureInPictureActive || (controller.canStartPictureInPictureAutomaticallyFromInline && controller.isPictureInPicturePossible && !isPaused)
+    }
+
+    private func didEnterBackground() {
+      guard backgroundPlayback, didSetup, currentMode != "audio", !pipShowsVideo, !videoOffForBackground else { return }
+      videoOffForBackground = true
+      core.setVideoEnabled(false)
+    }
+
+    private func willEnterForeground() {
+      guard videoOffForBackground else { return }
+      videoOffForBackground = false
+      core.setVideoEnabled(true)
+    }
+  #endif
+
   deinit {
+    #if os(iOS)
+      lifecycleObservers.forEach { NotificationCenter.default.removeObserver($0) }
+      pipController?.delegate = nil
+    #endif
     // Close unmounts this view (source→null), so applySource's clear never runs — drop the HDMI link
     // back to SDR here, synchronously while self is still alive (an async-to-main hop would drain after
     // dealloc). Otherwise the TV stays in HDR after you stop an HDR program.
@@ -349,3 +443,45 @@ final class MpvPlayerView: ExpoView, MpvCoreDelegate {
     core.dispose()
   }
 }
+
+#if os(iOS)
+  // A live channel: the PiP window shows play/pause and a live indicator, no scrubbing or skip buttons. Play/pause
+  // acts on mpv at once and is reported to JS (which owns the playback clock) as a command.
+  extension MpvPlayerView: AVPictureInPictureSampleBufferPlaybackDelegate, AVPictureInPictureControllerDelegate {
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {
+      setPausedState(!playing)
+      onPictureInPictureCommand(["command": playing ? "play" : "pause"])
+    }
+
+    func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
+      CMTimeRange(start: .negativeInfinity, duration: .positiveInfinity)
+    }
+
+    func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
+      isPaused
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, skipByInterval skipInterval: CMTime, completion completionHandler: @escaping () -> Void) {
+      completionHandler()
+    }
+
+    func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+      onPictureInPictureChange(["active": true])
+    }
+
+    func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+      onPictureInPictureChange(["active": false])
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+      onPictureInPictureChange(["active": false, "error": error.localizedDescription])
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
+      onPictureInPictureCommand(["command": "restore"])
+      completionHandler(true)
+    }
+  }
+#endif

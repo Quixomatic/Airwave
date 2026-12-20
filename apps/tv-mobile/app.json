@@ -21,7 +21,8 @@
           "NSAllowsArbitraryLoads": true
         },
         "NSLocalNetworkUsageDescription": "Airwave looks for your Airwave server on this network.",
-        "NSMotionUsageDescription": "Airwave uses the phone's orientation to switch between the guide and full screen."
+        "NSMotionUsageDescription": "Airwave uses the phone's orientation to switch between the guide and full screen.",
+        "UIBackgroundModes": ["audio"]
       }
     },
     "android": {
@@ -37,6 +38,7 @@
       "expo-secure-store",
       "expo-screen-orientation",
       "@airwave/mpv-player",
+      "./plugins/with-picture-in-picture",
       [
         "expo-build-properties",
         {

@@ -61,7 +61,7 @@ public class MpvPlayerModule: Module {
     }
 
     View(MpvPlayerView.self) {
-      Events("onLoad", "onFirstFrame", "onProgress", "onBuffering", "onTracks", "onError", "onEnd")
+      Events("onLoad", "onFirstFrame", "onProgress", "onBuffering", "onTracks", "onError", "onEnd", "onPictureInPictureChange", "onPictureInPictureCommand")
 
       // `startTime` is set alongside `source` in the same render; store it first, then a source change
       // triggers the coalesced load. (DVR seeks go through the imperative `seek` below, not startTime.)
@@ -89,6 +89,10 @@ public class MpvPlayerModule: Module {
       // How subtitles look: mpv sub-* properties, applied at setup and live on change (no reload).
       Prop("subtitleStyle") { (view: MpvPlayerView, style: [String: String]?) in view.setSubtitleStyle(style ?? [:]) }
       Prop("options") { (view: MpvPlayerView, options: [String: String]?) in view.options = options ?? [:] }
+      // Opt-in (default off): system picture in picture and audio that keeps playing in the background. iOS only;
+      // inert on tvOS.
+      Prop("pictureInPicture") { (view: MpvPlayerView, enabled: Bool?) in view.setPictureInPicture(enabled ?? false) }
+      Prop("backgroundPlayback") { (view: MpvPlayerView, enabled: Bool?) in view.setBackgroundPlayback(enabled ?? false) }
 
       AsyncFunction("play") { (view: MpvPlayerView) in view.play() }
       AsyncFunction("pause") { (view: MpvPlayerView) in view.pause() }
@@ -99,6 +103,8 @@ public class MpvPlayerModule: Module {
       AsyncFunction("setLoop") { (view: MpvPlayerView, loop: Bool) in view.setLoop(loop) }
       AsyncFunction("setRate") { (view: MpvPlayerView, rate: Double) in view.setRate(rate) }
       AsyncFunction("append") { (view: MpvPlayerView, url: String, startTime: Double) in view.appendTrack(url, startTime) }
+      AsyncFunction("startPictureInPicture") { (view: MpvPlayerView) in view.startPictureInPicture() }
+      AsyncFunction("stopPictureInPicture") { (view: MpvPlayerView) in view.stopPictureInPicture() }
     }
   }
 

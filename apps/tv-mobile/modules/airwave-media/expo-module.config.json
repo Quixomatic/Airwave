@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["AirwaveMediaModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.airwavemedia.AirwaveMediaModule"]
+  }
+}
