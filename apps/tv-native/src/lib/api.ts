@@ -326,8 +326,10 @@ export const api = {
     // mpv walks Plex's whole-program HLS playlist from segment 0 (#68): ask for the server's trimmed playlist,
     // which comes back server-relative. An older server ignores the flag and returns Plex's URL as before.
     p.set("trimHls", "1");
+    // Bind server-relative URLs to the server that issued them, even if the server changes while this is in flight.
+    const server = getServerUrl();
     const info = await request<MediaInfo>(`/api/v1/channels/${channelId}/media?${p.toString()}`, {}, MEDIA_TIMEOUT_MS);
-    const onServer = (url: string) => (url.startsWith("/") ? `${getServerUrl()}${url}` : url);
+    const onServer = (url: string) => (url.startsWith("/") ? `${server}${url}` : url);
     // A WebVTT sidecar is served by the Airwave server too, so it comes back server-relative like the trimmed playlist.
     const sub = info.subtitle;
     return { ...info, url: onServer(info.url), ...(sub?.delivery === "sidecar" ? { subtitle: { ...sub, url: onServer(sub.url) } } : {}) };

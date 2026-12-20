@@ -6,7 +6,8 @@ import { MIN, timelineOrigin } from "./geometry";
 const tz = process.env.TZ;
 process.env.TZ = "America/New_York";
 afterAll(() => {
-  process.env.TZ = tz;
+  if (tz === undefined) delete process.env.TZ;
+  else process.env.TZ = tz;
 });
 
 test("timelineOrigin keeps its lead in the repeated DST hour", () => {

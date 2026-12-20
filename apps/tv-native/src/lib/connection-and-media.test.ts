@@ -62,3 +62,13 @@ test("absolute and non-sidecar subtitle URLs are left alone", async () => {
   answer({ url: "/x.m3u8", mode: "direct", subtitle: { delivery: "embedded", sid: 2, ffIndex: 3 } });
   expect((await api.media("ch", "rk", 0, {})).subtitle).toEqual({ delivery: "embedded", sid: 2, ffIndex: 3 } as Info["subtitle"]);
 });
+
+test("relative URLs bind to the server that issued them, even if it changes mid-request", async () => {
+  globalThis.fetch = (async () => {
+    server = "http://b.test";
+    return Response.json({ url: "/x.m3u8", mode: "hls", subtitle: { delivery: "sidecar", url: "/1.vtt", sid: 1 } });
+  }) as unknown as typeof fetch;
+  const info = await api.media("ch", "rk", 0, {});
+  expect(info.url).toBe("http://a.test/x.m3u8");
+  expect(subUrl(info)).toBe("http://a.test/1.vtt");
+});

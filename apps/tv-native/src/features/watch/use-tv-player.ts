@@ -113,6 +113,8 @@ const LOOKAHEAD_S = 6 * 60;
 // reloads (reset on any real progress) so a permanently-dead stream can't loop.
 const RESUME_STALL_MS = 5000;
 const RESUME_MAX_RETRIES = 2;
+// The off-air status for a channel with nothing scheduled right now.
+const OFF_AIR = "Nothing is scheduled on this channel right now.";
 
 const titleOf = (g?: GuideMeta | null) => (!g ? "" : g.showTitle ? `${g.showTitle} — ${g.title}` : g.title);
 
@@ -296,6 +298,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
           bumperEffRef.current = clamped;
           pausedRef.current = false;
           note("enter bumper");
+          setStatus((s) => (s.error === OFF_AIR ? { ...s, error: null } : s)); // the schedule came back
           // Disarm the resume-stall watchdog: a bumper is intentionally not a program stream (no program
           // progress events), so an armed watchdog would mistake it for a dead stream, burn its retries, then
           // give up by setting pausedRef=true — poisoning the next program's resume. (Only armed after Play.)
@@ -905,10 +908,11 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
       return;
     }
     // Nothing scheduled: stop the previous channel's source and settle as off-air instead of loading forever.
+    genRef.current++; // and a /media request still in flight for this channel must not install its program
     void viewRef.current?.pause();
     setSource(null);
     currentUrlRef.current = null;
-    setStatus((s) => ({ ...s, loading: false, buffering: false, error: "Nothing is scheduled on this channel right now." }));
+    setStatus((s) => ({ ...s, loading: false, buffering: false, error: OFF_AIR }));
   }, [timeline.data, timeline.dataUpdatedAt, goTo, now]);
 
   // Re-resolve the current program at the same spot on a quality/audio/subtitle change. If a transition (e.g. a
