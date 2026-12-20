@@ -1,5 +1,5 @@
 import { LinearGradient } from "expo-linear-gradient";
-import { ChevronDown, Info, List, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, SlidersHorizontal } from "lucide-react-native";
+import { ChevronDown, Info, List, Pause, Play, RotateCcw, RotateCw, SlidersHorizontal } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,7 +23,7 @@ const DOUBLE_TAP_MS = 280;
  * segmented DVR scrubber at the bottom. Gestures on the video: tap shows or hides the chrome, drag sideways scrubs
  * (debounced, clamped to live), swipe up or down changes channel, double-tap a side skips 10 s.
  */
-export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDrawer, onOpenPlayback, onPictureInPicture }: { player: Player; channel?: GuideChannel; accent: string; onBack: () => void; onStep: (dir: 1 | -1) => void; onOpenDrawer: () => void; onOpenPlayback: () => void; onPictureInPicture?: () => void }) {
+export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDrawer, onOpenPlayback }: { player: Player; channel?: GuideChannel; accent: string; onBack: () => void; onStep: (dir: 1 | -1) => void; onOpenDrawer: () => void; onOpenPlayback: () => void }) {
   const insets = useSafeAreaInsets();
   const { open, show, hide } = useAutoHide(4000);
   const [info, setInfo] = useState(false);
@@ -149,11 +149,6 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
                 )}
               </View>
             </View>
-            {onPictureInPicture && (
-              <Pressable onPress={onPictureInPicture} hitSlop={8} accessibilityLabel="Picture in picture" style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}>
-                <PictureInPicture2 size={21} color="#dfe4ec" />
-              </Pressable>
-            )}
             <Pressable onPress={() => setInfo(true)} hitSlop={8} accessibilityLabel="Program info" style={{ width: 40, height: 40, alignItems: "center", justifyContent: "center" }}>
               <Info size={21} color="#dfe4ec" />
             </Pressable>

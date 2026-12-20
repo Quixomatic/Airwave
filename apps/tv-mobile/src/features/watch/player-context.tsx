@@ -3,9 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { DeviceMotion } from "expo-sensors";
 import { setStatusBarHidden } from "expo-status-bar";
-import { ArrowLeft, Maximize, Pause, Play, Radio, Tv, X } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Animated, AppState, BackHandler, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useGuide } from "@/hooks/queries";
@@ -237,8 +236,8 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   const [pipActive, setPipActive] = useState(false);
   const playing = channelId != null && tv.source != null && !status.paused;
   const pipSupported = useMemo(() => airwaveMedia.isPictureInPictureSupported(), []);
-  // Picture in picture that opens by itself on leaving the app: iOS, and Android 12+ (older Android only has the button).
-  const pipOnLeave = background.pictureInPicture && pipSupported && (Platform.OS === "ios" || (typeof Platform.Version === "number" && Platform.Version >= 31));
+  // Picture in picture opens by itself on leaving the app (iOS, Android 12+); there's no button for it.
+  const pipOnLeave = background.pictureInPicture && pipSupported;
   const live = useRef({ status, playing, background, pipActive, pipOnLeave, channelId, controls: tv.controls, onStep });
   live.current = { status, playing, background, pipActive, pipOnLeave, channelId, controls: tv.controls, onStep };
 
@@ -286,7 +285,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
     }
   }, [channelId, background.pictureInPicture]);
   // Android: enter picture in picture automatically on leaving the app only while a channel is playing. Re-applied when
-  // a window closes, since entering from the button stores auto-enter on the activity.
+  // a window closes.
   useEffect(() => {
     if (Platform.OS === "android") void airwaveMedia.setPictureInPictureParams(background.pictureInPicture && playing);
   }, [background.pictureInPicture, playing, pipActive]);
@@ -323,20 +322,24 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   }, [channelId, channel, nowTitle, status.paused, nothingToPlay]);
   useEffect(() => () => void airwaveMedia.setNowPlaying(null), []);
 
-  const enterPictureInPicture = useCallback(() => {
-    if (Platform.OS === "ios") void tv.viewRef.current?.startPictureInPicture();
-    else void airwaveMedia.enterPictureInPicture();
-  }, [tv.viewRef]);
-
   // Full fills the screen; mini sits in the slot the guide measured, or hides (audio keeps playing) while the guide
   // isn't on screen, e.g. in Settings. No animation between them: a real layout pass is what makes the native
   // surface re-bind and repaint (tv-native learned this the hard way).
   const androidPip = Platform.OS === "android" && pipActive;
   const target = full || androidPip ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
+  // The docked player's swipe-up offset: a transform only (the frame stays put), dimmed as it rises. Back to rest
+  // whenever the player isn't docked, so the next tune never starts lifted.
+  const lift = useRef(new Animated.Value(0)).current;
+  const docked = !full && !androidPip;
+  useEffect(() => {
+    if (!docked || layout === "off") lift.setValue(0);
+  }, [docked, layout, lift]);
+  const closeDistance = Math.max(1, target.y + target.height);
+  const dim = useMemo(() => lift.interpolate({ inputRange: [-closeDistance, 0], outputRange: [0.75, 0], extrapolate: "clamp" }), [lift, closeDistance]);
   if (layout === "off") return null;
 
   return (
-    <View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15 }}>
+    <Animated.View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15, transform: [{ translateY: docked ? lift : 0 }] }}>
       {tv.source != null && (
         // Subtitles off unless the server's instruction picks a track (sid/sidecar), exactly as tv-native.
         <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} pictureInPicture={background.pictureInPicture} backgroundPlayback={background.backgroundAudio} pictureInPicturePaused={status.paused} onPictureInPictureChange={(e) => pipChanged(e.nativeEvent.active, !!e.nativeEvent.error)} onPictureInPictureCommand={(e) => e.nativeEvent.command !== "restore" && command(e.nativeEvent.command)} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full || androidPip ? "contain" : "cover"} />
@@ -347,10 +350,11 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
           <ActivityIndicator color="#fff" size={full ? "large" : "small"} />
         </View>
       )}
+      {docked && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#000", opacity: dim }]} />}
       {androidPip ? null : full ? (
-        <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} onPictureInPicture={background.pictureInPicture && pipSupported ? enterPictureInPicture : undefined} />
+        <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} />
       ) : (
-        <MiniChrome player={tv} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
+        <MiniChrome player={tv} lift={lift} height={target.height} closeDistance={closeDistance} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
       )}
       {!androidPip && sheet === "drawer" && (
         <ChannelDrawer
@@ -376,6 +380,6 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
           onClose={() => setSheet(null)}
         />
       )}
-    </View>
+    </Animated.View>
   );
 }

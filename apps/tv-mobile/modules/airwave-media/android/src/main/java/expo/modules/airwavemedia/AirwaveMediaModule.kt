@@ -50,12 +50,6 @@ class AirwaveMediaModule : Module() {
       Unit
     }.runOnQueue(Queues.MAIN)
 
-    AsyncFunction("enterPictureInPicture") { width: Int, height: Int ->
-      val activity = appContext.currentActivity ?: return@AsyncFunction false
-      watchPictureInPicture()
-      runCatching { activity.enterPictureInPictureMode(params(true, width, height)) }.getOrDefault(false)
-    }.runOnQueue(Queues.MAIN)
-
     AsyncFunction("setNowPlaying") { info: NowPlayingInfo? ->
       val context = appContext.reactContext ?: return@AsyncFunction
       if (info == null) MediaSessionHolder.clear(context)

@@ -19,7 +19,6 @@ public class AirwaveMediaModule: Module {
 
     Function("isPictureInPictureSupported") { AVPictureInPictureController.isPictureInPictureSupported() }
     AsyncFunction("setPictureInPictureParams") { (_: Bool, _: Int, _: Int) in }
-    AsyncFunction("enterPictureInPicture") { (_: Int, _: Int) -> Bool in false }
 
     AsyncFunction("setNowPlaying") { (info: NowPlayingInfo?) in
       guard let info else {
