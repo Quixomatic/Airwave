@@ -2,6 +2,17 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.9] - 2026-12-20
+
+tv-mobile: the mini player now really slides away when you swipe it up, closing it stops the stream, and a docked player that ends up in a landscape window switches to the full player.
+
+### Changed
+- **Swipe up to close.** The whole docked player follows your finger and dims. Past about a third of its height, or on a quick flick, it slides off the top and the channel closes; a shorter drag springs back. The drag locks to one direction, so it never fights the sideways channel swipe. A tap or a channel change during the slide or spring-back resets it.
+
+### Fixed
+- **Closing the player stops playback.** Closing with X or a swipe left the stream playing underneath the next tune. The player now stays mounted (hidden) until its source is dropped, the same order tv-native uses.
+- **No more mini controls on a landscape screen.** If the docked player ever finds itself in a landscape window on the guide (for example after a late orientation event), it switches to the full player. This stays off while exiting full screen back to portrait and during picture in picture.
+
 ## [0.17.8] - 2026-12-20
 
 tv-native picks up eight player and connection fixes first found while building the phone app, whose reviews caught them in code it had copied from tv-native.
