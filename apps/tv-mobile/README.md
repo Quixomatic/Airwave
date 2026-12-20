@@ -30,6 +30,10 @@ To also compare the installed environment (the hidden hoist, the Expo config and
 
 ## Working on it
 
+- Shared logic (the API client, auth, the live-channel player clock, subtitle and audio prefs, the bumper card) is
+  **copied** from tv-native, and each copied file's first line names its source and the commit it came from. Fixing
+  one of those files in tv-native? Port the fix to the copy too.
+
 - Install: `pnpm install:mobile` (or `pnpm install` in this folder). The root `pnpm install` doesn't cover it.
 - After changing `packages/mpv-player`, run `pnpm install:mobile` again to refresh the `file:` copy.
 - Typecheck: `pnpm check:mobile`.
