@@ -10,6 +10,7 @@ import { useServerVersion } from "@/hooks/use-server-version";
 import { api, type CapKind, type CapTokenState, type DeviceCapView } from "@/lib/api";
 import { APP_VERSION } from "@/lib/app-info";
 import { type AudioMode, setAudioMode, useAudioMode } from "@/lib/audio-pref";
+import { setBackgroundPrefs, useBackgroundPrefs } from "@/lib/background-pref";
 import { authClient } from "@/lib/auth-client";
 import { clearServerUrl, getServerUrl, setToken } from "@/lib/auth";
 import { setCellularQuality, useCellularQuality } from "@/lib/cellular-quality";
@@ -21,6 +22,8 @@ import { setSubtitleCarry, useSubtitleCarry } from "@/lib/subtitle-pref";
 import { setSubtitleRender, useSubtitleRender } from "@/lib/subtitle-render-pref";
 import { choiceLabel, getSubtitleStyle, nextChoice, setSubtitleStyle, SUBTITLE_BACKGROUNDS, SUBTITLE_COLORS, SUBTITLE_POSITIONS, SUBTITLE_SIZES, type SubtitleStyle, useSubtitleStyle } from "@/lib/subtitle-style";
 import { C } from "@/lib/theme";
+
+import { airwaveMedia } from "../modules/airwave-media";
 
 /**
  * App settings, the sheet from the approved mockup, reached from the guide's cog. The content is tv-native's settings
@@ -105,6 +108,8 @@ function Root({ onPage }: { onPage: (p: Page) => void }) {
   const changeServer = () => void leave(true);
   const cellularLabel = qualities.data?.qualities.find((q) => q.id === cellular)?.label ?? "Original";
   const style = useSubtitleStyle();
+  const background = useBackgroundPrefs();
+  const pipSupported = airwaveMedia.isPictureInPictureSupported();
   const styleRow = (label: string, value: string, press: () => void, sub?: string) => <Row key={label} label={label} sub={sub} value={value} onPress={press} />;
   const update = (patch: Partial<SubtitleStyle>) => setSubtitleStyle({ ...getSubtitleStyle(), ...patch });
 
@@ -131,6 +136,11 @@ function Root({ onPage }: { onPage: (p: Page) => void }) {
         <Row label="Subtitle rendering" sub={subRender === "burn" ? "Your server burns every subtitle in (needs a transcode)." : "This phone draws subtitles itself when the program plays directly."} value={subRender === "burn" ? "Always burn in" : "Automatic"} onPress={() => setSubtitleRender(subRender === "burn" ? "auto" : "burn")} />
         <Row label="Audio output" sub="Stereo folds surround down to two channels." value={AUDIO_LABEL[audioMode]} onPress={() => setAudioMode(audioMode === "auto" ? "stereo" : "auto")} />
         <Row label="Quality on cellular" sub="The stream quality a channel starts at off Wi-Fi" value={cellularLabel} chevron onPress={() => onPage("cellular")} />
+      </Section>
+
+      <Section title="Leaving the app" note="With both off, a playing channel pauses when you leave the app.">
+        {pipSupported && <Row label="Picture in picture" sub="Keep watching in a small window when you leave the app" toggle={background.pictureInPicture} onPress={() => setBackgroundPrefs({ pictureInPicture: !background.pictureInPicture })} />}
+        <Row label="Background audio" sub="Keep listening with the app closed or the screen locked" toggle={background.backgroundAudio} onPress={() => setBackgroundPrefs({ backgroundAudio: !background.backgroundAudio })} />
       </Section>
 
       <Section title="Subtitle style" note="Changes apply right away. Burned-in subtitles are part of the picture and can't be restyled.">
