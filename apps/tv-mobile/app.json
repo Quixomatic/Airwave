@@ -1,0 +1,50 @@
+{
+  "expo": {
+    "name": "Airwave",
+    "slug": "airwave-mobile",
+    "version": "0.17.0",
+    "scheme": "airwave-mobile",
+    "orientation": "default",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#060a14",
+    "splash": {
+      "backgroundColor": "#060a14",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.airwave.mobile",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "NSLocalNetworkUsageDescription": "Airwave looks for your Airwave server on this network."
+      }
+    },
+    "android": {
+      "package": "com.airwave.mobile"
+    },
+    "plugins": [
+      "expo-router",
+      "@airwave/mpv-player",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26,
+            "enableMinifyInReleaseBuilds": true,
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "9c08768a-86c3-45fa-9890-b3ed7019cd58"
+      }
+    },
+    "owner": "quixomatic"
+  }
+}

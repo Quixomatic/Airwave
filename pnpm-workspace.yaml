@@ -1,6 +1,9 @@
 packages:
   - apps/*
   - packages/*
+  # tv-mobile is its own pnpm workspace (apps/tv-mobile/pnpm-workspace.yaml + its own lockfile) so its stock
+  # react-native never enters this graph, where tv-native resolves the react-native-tvos fork.
+  - "!apps/tv-mobile"
 allowBuilds:
   esbuild: true
   "@prisma/engines": true

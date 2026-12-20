@@ -1,0 +1,48 @@
+{
+  "cli": {
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "ios": {
+        "image": "sdk-58"
+      },
+      "env": {
+        "REACT_NATIVE_NODE_MODULES_DIR": "/Users/expo/workingdir/build/apps/tv-mobile/node_modules"
+      }
+    },
+    "preview-android": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "distribution": "store",
+      "ios": {
+        "image": "sdk-58"
+      },
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "REACT_NATIVE_NODE_MODULES_DIR": "/Users/expo/workingdir/build/apps/tv-mobile/node_modules"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "appName": "Airwave Mobile"
+      },
+      "android": {
+        "serviceAccountKeyPath": "./google-play-service-account.json",
+        "track": "internal",
+        "releaseStatus": "draft"
+      }
+    }
+  }
+}

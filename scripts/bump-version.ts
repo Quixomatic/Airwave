@@ -60,6 +60,7 @@ const TARGETS: Target[] = [
   { path: join(ROOT, "apps/tv-web/public/appinfo.json"), kind: "jsonVersion" }, // webOS manifest
   { path: join(ROOT, "apps/tv-web/public/config.xml"), kind: "tizenConfig" }, // Tizen (Samsung TV) manifest
   { path: join(ROOT, "apps/tv-native/app.json"), kind: "jsonVersion" }, // Expo
+  { path: join(ROOT, "apps/tv-mobile/app.json"), kind: "jsonVersion" }, // Expo (phones)
   { path: join(ROOT, "apps/tv-tauri/src-tauri/tauri.conf.json"), kind: "jsonVersion" },
   { path: join(ROOT, "apps/tv-tauri/src-tauri/Cargo.toml"), kind: "cargoPackage" },
   { path: join(ROOT, "apps/tv-tauri/src-tauri/Cargo.lock"), kind: "cargoLockPackage" },
