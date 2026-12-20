@@ -42,8 +42,17 @@ describe("buffering backstop", () => {
   });
 
   test("counts from the first sample after a transition settles, not across it", () => {
-    expect(run([{ pos: 10, busy: true }, { pos: 10.5 }, { pos: 11 }])).toEqual([2]);
-    expect(run([{ pos: 10, busy: true }, { pos: 10.5 }])).toEqual([]);
+    expect(run([{ pos: 10, busy: true }, { pos: 10.5 }, { pos: 11 }, { pos: 11.5 }])).toEqual([3]);
+    expect(run([{ pos: 10, busy: true }, { pos: 10.5 }, { pos: 11 }])).toEqual([]);
+  });
+
+  test("progress from before a fresh stall doesn't clear it", () => {
+    expect(run([{ pos: 100, buffering: false }, { pos: 100.5, buffering: false }, { pos: 101, buffering: false }, { pos: 101.2 }])).toEqual([]);
+    expect(run([{ pos: 100, buffering: false }, { pos: 100.5, buffering: false }, { pos: 101 }, { pos: 101 }, { pos: 101 }])).toEqual([]);
+  });
+
+  test("a stale flag clears once playback is seen advancing after it was set", () => {
+    expect(run([{ pos: 100, buffering: false }, { pos: 100.5, buffering: false }, { pos: 101 }, { pos: 101.5 }, { pos: 102 }])).toEqual([4]);
   });
 
   test("no clear signal when the flag isn't set", () => {

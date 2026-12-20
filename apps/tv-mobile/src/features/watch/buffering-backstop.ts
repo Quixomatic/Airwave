@@ -38,7 +38,9 @@ export function stepBufferingBackstop(
   state: BufferingBackstopState,
   input: BufferingBackstopInput,
 ): { state: BufferingBackstopState; clear: boolean } {
-  if (input.paused || input.busy || !input.started) return { state: { lastPos: input.pos, advancing: 0 }, clear: false };
+  // Only progress observed WHILE the flag is set, and while nothing else is in the way, counts: the count restarts from
+  // a fresh sample, so history from before a fresh stall (or from an outgoing load) can't clear it.
+  if (!input.buffering || input.paused || input.busy || !input.started) return { state: initialBufferingBackstop(), clear: false };
   const step = state.lastPos == null ? 0 : input.pos - state.lastPos;
   const advancing = step > 0 && step <= MAX_STEP_S ? state.advancing + 1 : 0;
   const clear = input.buffering && advancing >= ADVANCING_TICKS;
