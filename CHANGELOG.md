@@ -2,6 +2,14 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.10] - 2026-12-20
+
+tv-mobile: the loading spinner no longer stays on screen after a scrub or a subtitle or audio change once playback has resumed.
+
+### Fixed
+- **Stuck loading spinner.** Every move along the timeline marked the player as buffering, and only a new file load cleared it. A scrub within the same direct-play file, or a subtitle or audio change that kept the same stream, never loaded a new file, so the spinner could stay up over playing video. The player now follows mpv's real buffering state on those moves, clears it when a media request fails, and has a backstop that clears it after steady forward progress while playing (counting only progress since the last buffering change, so a genuine stall still shows).
+- tv-native carries the same stale flag but only shows its spinner while loading, so it was never visible there; nothing changes on the TV apps.
+
 ## [0.17.9] - 2026-12-20
 
 tv-mobile: the mini player now really slides away when you swipe it up, closing it stops the stream, and a docked player that ends up in a landscape window switches to the full player.

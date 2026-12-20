@@ -2,7 +2,7 @@
   "expo": {
     "name": "Airwave",
     "slug": "airwave-mobile",
-    "version": "0.17.9",
+    "version": "0.17.10",
     "scheme": "airwave-mobile",
     "orientation": "default",
     "userInterfaceStyle": "dark",
