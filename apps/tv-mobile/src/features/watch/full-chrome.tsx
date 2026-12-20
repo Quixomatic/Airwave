@@ -28,6 +28,8 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
   const [flash, setFlash] = useState<string | null>(null);
   const scrubRef = useRef<ScrubberHandle>(null);
   useEffect(() => show(), [show]);
+  // A pending scrub belongs to the channel it started on: drop it when the channel changes.
+  useEffect(() => scrubRef.current?.cancel(), [channel?.id]);
   const openRef = useRef(open);
   openRef.current = open;
 
@@ -155,7 +157,7 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
                 <Text style={{ position: "absolute", fontSize: 9, fontWeight: "800", color: "#f1f5f9" }}>10</Text>
               </Pressable>
               {!atLive && (
-                <Pressable onPress={() => { controls.jumpToLive(); show(); }} hitSlop={8} style={{ position: "absolute", right: -110, paddingHorizontal: 13, paddingVertical: 6, borderRadius: 999, backgroundColor: "#ef4444" }}>
+                <Pressable onPress={() => { scrubRef.current?.cancel(); controls.jumpToLive(); show(); }} hitSlop={8} style={{ position: "absolute", right: -110, paddingHorizontal: 13, paddingVertical: 6, borderRadius: 999, backgroundColor: "#ef4444" }}>
                   <Text style={{ fontSize: 12, fontWeight: "700", color: "#fff" }}>Go live</Text>
                 </Pressable>
               )}

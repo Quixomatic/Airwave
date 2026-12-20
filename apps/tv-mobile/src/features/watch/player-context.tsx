@@ -1,4 +1,5 @@
 import { MpvPlayerView, mpvDisplay } from "@airwave/mpv-player";
+import { useQuery } from "@tanstack/react-query";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { DeviceMotion } from "expo-sensors";
 import { setStatusBarHidden } from "expo-status-bar";
@@ -10,6 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useGuide } from "@/hooks/queries";
 import { api, type GuideGridChannel } from "@/lib/api";
 import { useAudioMode } from "@/lib/audio-pref";
+import { getServerUrl } from "@/lib/auth";
 import { useMpvSubtitleStyle } from "@/lib/subtitle-style";
 
 import { accentForChannel } from "./accent";
@@ -178,10 +180,9 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   const [subPick, setSubPick] = useState<{ channelId: string | null; id: string } | null>(null);
   const subtitleStreamId = subPick && subPick.channelId === channelId ? subPick.id : undefined;
   useEffect(() => setSubPick(null), [channelId]);
-  const [qualities, setQualities] = useState<{ id: string; label: string }[]>([]);
-  useEffect(() => {
-    api.qualities().then((r) => setQualities(r.qualities)).catch(() => {});
-  }, []);
+  // Fetched once something plays (so a session exists), refetched for a new server, and retried on failure.
+  const { data: qualityData } = useQuery({ queryKey: ["qualities", getServerUrl()], queryFn: () => api.qualities(), enabled: layout !== "off" });
+  const qualities = qualityData?.qualities ?? [];
 
   const tv = useTvPlayer(channelId, { quality, audioStreamId, subtitleStreamId, audioMode }, full);
   const { status } = tv;

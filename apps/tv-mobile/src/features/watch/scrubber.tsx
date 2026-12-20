@@ -23,6 +23,8 @@ export type ScrubberHandle = {
   previewTo: (target: number) => void;
   /** The current committed (or previewed) position, the base for a drag. */
   position: () => number;
+  /** Drop any pending scrub (a step or a drag) without seeking, e.g. before Go live. */
+  cancel: () => void;
 };
 
 /**
@@ -105,9 +107,25 @@ export const Scrubber = forwardRef<ScrubberHandle, { player: Player; accent: str
       controls.seekTo(t);
     }, 500);
   };
-  useEffect(() => () => {
+  // A pending drag commit belongs to the channel it started on: drop it when the player's controls change (a new
+  // channel) as well as on unmount.
+  useEffect(
+    () => () => {
+      if (commitTimer.current) clearTimeout(commitTimer.current);
+      commitTimer.current = null;
+    },
+    [controls],
+  );
+  const cancelAll = () => {
+    scrub.cancel();
     if (commitTimer.current) clearTimeout(commitTimer.current);
-  }, []);
+    commitTimer.current = null;
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settlingRef.current = false;
+    previewTarget.current = null;
+    setHot(false);
+    setPreview(null);
+  };
 
   useImperativeHandle(ref, () => ({
     step: (dir) => {
@@ -117,6 +135,7 @@ export const Scrubber = forwardRef<ScrubberHandle, { player: Player; accent: str
     },
     previewTo,
     position: () => previewTarget.current ?? controls.currentEffective(),
+    cancel: cancelAll,
   }));
 
   const sc = preview ?? status.scrubber;
@@ -125,23 +144,31 @@ export const Scrubber = forwardRef<ScrubberHandle, { player: Player; accent: str
   const atLive = sc?.atLive ?? true;
   const behind = sc?.behindS ?? 0;
 
-  // Dragging the bar: map the touch x back to a time by searching the (non-linear, 14%-peek) bar mapping.
+  // Dragging the bar: map the touch x back to a time on the bar as it's drawn now. buildScrubber centres its mapping
+  // on whichever program holds the time, so only candidates that produce this same layout (same segments) share the
+  // displayed mapping; the others are ignored.
   const barW = useRef(1);
+  const shownRef = useRef<ScrubberView | null>(null);
+  shownRef.current = sc;
+  const layoutKey = (v: ScrubberView | null | undefined) => (v ? v.segments.map((s) => `${s.leftPct.toFixed(2)}:${s.widthPct.toFixed(2)}`).join("|") : "");
   const timeAt = (x: number) => {
     const pct = Math.max(0, Math.min(100, (x / barW.current) * 100));
+    const shown = layoutKey(shownRef.current);
     const lo = controls.floor();
     const hi = controls.liveEdge();
-    let best = lo;
+    let best: number | null = null;
     let bestD = Infinity;
-    for (let i = 0; i <= 120; i++) {
-      const t = lo + ((hi - lo) * i) / 120;
-      const d = Math.abs(controls.previewScrubber(t).thumbPct - pct);
+    for (let i = 0; i <= 240; i++) {
+      const t = lo + ((hi - lo) * i) / 240;
+      const v = controls.previewScrubber(t);
+      if (shown && layoutKey(v) !== shown) continue;
+      const d = Math.abs(v.thumbPct - pct);
       if (d < bestD) {
         bestD = d;
         best = t;
       }
     }
-    return best;
+    return best ?? controls.currentEffective();
   };
   const pan = useMemo(
     () =>
@@ -174,7 +201,7 @@ export const Scrubber = forwardRef<ScrubberHandle, { player: Player; accent: str
       </View>
       <View style={{ position: "relative", height: 22 }}>
         <Text style={{ position: "absolute", left: `${posPct}%`, transform: posPct > 80 ? [{ translateX: -64 }] : undefined, fontSize: 14, fontWeight: "600", color: hot ? "#f1f5f9" : "#c3c9d4", fontVariant: ["tabular-nums"] }}>{fmt(sc?.slotPositionS ?? 0)}</Text>
-        <Pressable onPress={() => { scrub.cancel(); controls.jumpToLive(); onActivity(); }} hitSlop={10} style={{ position: "absolute", right: 0, flexDirection: "row", alignItems: "center", gap: 7 }}>
+        <Pressable onPress={() => { cancelAll(); controls.jumpToLive(); onActivity(); }} hitSlop={10} style={{ position: "absolute", right: 0, flexDirection: "row", alignItems: "center", gap: 7 }}>
           <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: atLive ? "#ef4444" : "#64748b" }} />
           <Text style={{ fontSize: 12.5, fontWeight: "700", letterSpacing: 0.5, color: atLive ? "#ef4444" : "#94a3b8" }}>{atLive ? "LIVE" : `-${fmt(behind)}`}</Text>
         </Pressable>
