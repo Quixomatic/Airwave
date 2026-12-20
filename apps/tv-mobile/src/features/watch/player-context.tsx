@@ -13,6 +13,7 @@ import { useAudioMode } from "@/lib/audio-pref";
 import { useMpvSubtitleStyle } from "@/lib/subtitle-style";
 
 import { accentForChannel } from "./accent";
+import { postureFromGravity } from "./posture";
 import { BumperCard } from "./bumper-card";
 import { Ctx, type Layout, type PlayerCtx } from "./player-ctx";
 import { useTvPlayer } from "./use-tv-player";
@@ -89,11 +90,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (layout === "off") return;
     DeviceMotion.setUpdateInterval(400);
-    const sub = DeviceMotion.addListener(({ orientation }) => {
+    const sub = DeviceMotion.addListener(({ accelerationIncludingGravity }) => {
       const want = forced.current;
       if (!want) return;
-      const facing: Facing = orientation === 90 || orientation === -90 ? "landscape" : "portrait";
-      if (facing === want) {
+      if (postureFromGravity(accelerationIncludingGravity) === want) {
         forced.current = null;
         void ScreenOrientation.unlockAsync().catch(() => {});
       }

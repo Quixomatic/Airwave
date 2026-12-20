@@ -1,4 +1,5 @@
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
+import { Settings as SettingsIcon } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, View, type ViewInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -85,11 +86,26 @@ export default function Guide() {
   // The docked player's slot: measured and handed to the persistent player, which draws the video there.
   const slotRef = useRef<ViewInstance>(null);
   const docked = player.playingChannelId != null;
+  // Only while the guide is the focused screen: a pushed screen (Settings) keeps the guide mounted, and the docked
+  // video must not draw over it. Blur clears the slot (the player hides, audio keeps playing); focus measures again.
+  const focusedRef = useRef(true);
   const measureSlot = useCallback(() => {
+    if (!focusedRef.current) return;
     slotRef.current?.measureInWindow((x, y, width, height) => {
-      if (width > 0 && height > 0) player.setMiniSlot({ x, y, width, height });
+      if (focusedRef.current && width > 0 && height > 0) player.setMiniSlot({ x, y, width, height });
     });
   }, [player]);
+  useFocusEffect(
+    useCallback(() => {
+      focusedRef.current = true;
+      const t = setTimeout(measureSlot, 50);
+      return () => {
+        focusedRef.current = false;
+        clearTimeout(t);
+        player.setMiniSlot(null);
+      };
+    }, [measureSlot, player]),
+  );
   useEffect(() => {
     if (!docked) return;
     const t = setTimeout(measureSlot, 50);
@@ -110,6 +126,13 @@ export default function Guide() {
     <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: tk.bg }}>
       {docked && <View ref={slotRef} onLayout={measureSlot} style={{ width: "100%", aspectRatio: 16 / 9, backgroundColor: "#000" }} />}
 
+      {!(focusedChannel && focusedProgram) && (
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 12, paddingTop: 6 }}>
+          <Pressable onPress={() => router.push("/settings")} hitSlop={8} accessibilityLabel="Settings" style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
+            <SettingsIcon size={20} color="#dfe4ec" />
+          </Pressable>
+        </View>
+      )}
       {focusedChannel && focusedProgram && (
         <FeaturedStrip
           channel={focusedChannel}
