@@ -3,7 +3,7 @@ import * as ScreenOrientation from "expo-screen-orientation";
 import { setStatusBarHidden } from "expo-status-bar";
 import { ArrowLeft, Pause, Play, Radio, Tv } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useGuide } from "@/hooks/queries";
@@ -55,6 +55,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     },
     [tune],
   );
+
+  // Android's Back leaves the full-screen player the same way the on-screen arrow does: the player is an overlay, not a
+  // route, so without this Back would act on the screen underneath (or exit the app).
+  useEffect(() => {
+    if (layout !== "full") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      stop();
+      return true;
+    });
+    return () => sub.remove();
+  }, [layout, stop]);
 
   // Full screen is landscape; everything else is portrait for now (the rotation behaviour comes with the guide).
   useEffect(() => {

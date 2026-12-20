@@ -80,8 +80,9 @@ export default function Diagnostic() {
     };
   }, [tests]);
 
-  const finish = () => {
-    void markCapsDone();
+  // Await the done flag: the entry gate reads it synchronously, and navigating first would send it straight back here.
+  const finish = async () => {
+    await markCapsDone();
     setSource(null);
     router.replace("/");
   };
@@ -120,7 +121,7 @@ export default function Diagnostic() {
           </View>
         )}
 
-        <Button label={done || error ? "Continue" : "Skip for now"} variant={done || error ? "primary" : "secondary"} onPress={finish} />
+        <Button label={done || error ? "Continue" : "Skip for now"} variant={done || error ? "primary" : "secondary"} onPress={() => void finish()} />
       </View>
     </SafeAreaView>
   );
