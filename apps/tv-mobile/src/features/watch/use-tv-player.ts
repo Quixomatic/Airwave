@@ -12,6 +12,7 @@ import { playbackPrefsQuery } from "@/lib/playback-prefs";
 import { getSubtitleCarry } from "@/lib/subtitle-pref";
 import { getSubtitleRender } from "@/lib/subtitle-render-pref";
 
+import { initialBufferingBackstop, stepBufferingBackstop } from "./buffering-backstop";
 import { initialFreezeState, stepFreeze } from "./freeze-recovery";
 import { buildDiagnostics, EventLog, PROBLEM_OUTCOMES, sessionKey } from "./playback-diagnostics";
 import { restartTarget } from "./restart";
@@ -214,6 +215,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
   const loggedRef = useRef(false); // already logged this load (onLoad/onError)? the watchdog skips if so
   // Mid-program freeze detection + recovery (#31 logging, #106 reload) — see freeze-recovery.ts.
   const freezeRef = useRef(initialFreezeState());
+  // The spinner's progress backstop (see buffering-backstop.ts).
+  const bufferingBackstopRef = useRef(initialBufferingBackstop());
   // A params (track/quality) change rejected mid-transition, replayed when it finishes (see goTo's finally).
   const paramsDirtyRef = useRef(false);
   // Start of the current freeze observation (a user/rollover move restarts it). Kept apart from
@@ -250,6 +253,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     subCarryRef.current = null;
   }, [channelId]);
   const [status, setStatus] = useState<PlayerStatus>({ loading: true, buffering: false, state: "idle", guide: null, paused: false, bumperRemaining: null, bumperElapsed: null, bumperTotal: null, bumperKey: null, canRestart: false, error: null, scrubber: null, delivery: null });
+  const statusBufferingRef = useRef(status.buffering); // the spinner's flag, for the tick's backstop
+  statusBufferingRef.current = status.buffering;
 
   const now = useCallback(() => (Date.now() + clockOffset.current) / 1000, []);
 
@@ -363,7 +368,8 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         } catch (err) {
           if (gen !== genRef.current) return;
           note(`media request failed: ${err instanceof Error ? err.message : "unknown"}`);
-          setStatus((s) => ({ ...s, loading: false, error: err instanceof Error ? err.message : "Playback failed" }));
+          // No new source was set, so no mpv event will clear the buffering flag set above: clear it here.
+          setStatus((s) => ({ ...s, loading: false, buffering: false, error: err instanceof Error ? err.message : "Playback failed" }));
           return;
         }
         if (gen !== genRef.current) return;
@@ -454,6 +460,11 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
             baselineArmedRef.current = true;
           }
           if (!pausedRef.current) void viewRef.current?.play();
+          // No reload, so neither onLoad nor onFirstFrame fires again (native emits each once per file), and a seek into
+          // cached data produces no paused-for-cache transition either. Mirror mpv's real buffering state instead of the
+          // `buffering: true` set above, or the spinner would stay over a stream that plays fine.
+          const buffering = bufferingRef.current;
+          setStatus((s) => (s.buffering === buffering ? s : { ...s, buffering }));
         } else {
           decodedDimsRef.current = { w: 0, h: 0 };
           positionSecRef.current = 0;
@@ -723,6 +734,21 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
         } else {
           stallTicksRef.current = 0;
           lastPosSampleRef.current = positionSecRef.current;
+        }
+        // The spinner's backstop: steady forward progress while playing means mpv isn't buffering, whatever event
+        // went missing (see buffering-backstop.ts).
+        const backstop = stepBufferingBackstop(bufferingBackstopRef.current, {
+          pos: positionSecRef.current,
+          buffering: bufferingRef.current || statusBufferingRef.current,
+          paused: pausedRef.current,
+          busy: transitioning.current,
+          started: cur.baselineReady && firstProgressRef.current,
+        });
+        bufferingBackstopRef.current = backstop.state;
+        if (backstop.clear) {
+          note("buffering cleared (playing)");
+          bufferingRef.current = false;
+          setStatus((s) => (s.buffering ? { ...s, buffering: false } : s));
         }
         // Freeze detection + recovery (GitHub #31, #106). A native player can freeze mid-stream with NO event —
         // onProgress just stops: the direct-play HTTP stream dropped and mpv played out its cache into a
