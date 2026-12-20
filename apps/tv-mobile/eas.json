@@ -36,7 +36,8 @@
   "submit": {
     "production": {
       "ios": {
-        "appName": "Airwave Mobile"
+        "appName": "Airwave Mobile",
+        "ascAppId": "6849737748"
       },
       "android": {
         "serviceAccountKeyPath": "./google-play-service-account.json",

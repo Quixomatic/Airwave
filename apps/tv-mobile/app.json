@@ -20,7 +20,8 @@
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
         },
-        "NSLocalNetworkUsageDescription": "Airwave looks for your Airwave server on this network."
+        "NSLocalNetworkUsageDescription": "Airwave looks for your Airwave server on this network.",
+        "NSMotionUsageDescription": "Airwave uses the phone's orientation to switch between the guide and full screen."
       }
     },
     "android": {
