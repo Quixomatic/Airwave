@@ -236,8 +236,8 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   const [pipActive, setPipActive] = useState(false);
   const playing = channelId != null && tv.source != null && !status.paused;
   const pipSupported = useMemo(() => airwaveMedia.isPictureInPictureSupported(), []);
-  // Picture in picture opens by itself on leaving the app (iOS, Android 12+); there's no button for it.
-  const pipOnLeave = background.pictureInPicture && pipSupported;
+  // Picture in picture that opens by itself on leaving the app: iOS, and Android 12+ (older Android only has the button).
+  const pipOnLeave = background.pictureInPicture && pipSupported && (Platform.OS === "ios" || (typeof Platform.Version === "number" && Platform.Version >= 31));
   const live = useRef({ status, playing, background, pipActive, pipOnLeave, channelId, controls: tv.controls, onStep });
   live.current = { status, playing, background, pipActive, pipOnLeave, channelId, controls: tv.controls, onStep };
 
@@ -285,7 +285,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
     }
   }, [channelId, background.pictureInPicture]);
   // Android: enter picture in picture automatically on leaving the app only while a channel is playing. Re-applied when
-  // a window closes.
+  // a window closes, since entering from the button stores auto-enter on the activity.
   useEffect(() => {
     if (Platform.OS === "android") void airwaveMedia.setPictureInPictureParams(background.pictureInPicture && playing);
   }, [background.pictureInPicture, playing, pipActive]);
@@ -322,6 +322,11 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   }, [channelId, channel, nowTitle, status.paused, nothingToPlay]);
   useEffect(() => () => void airwaveMedia.setNowPlaying(null), []);
 
+  const enterPictureInPicture = useCallback(() => {
+    if (Platform.OS === "ios") void tv.viewRef.current?.startPictureInPicture();
+    else void airwaveMedia.enterPictureInPicture();
+  }, [tv.viewRef]);
+
   // Full fills the screen; mini sits in the slot the guide measured, or hides (audio keeps playing) while the guide
   // isn't on screen, e.g. in Settings. No animation between them: a real layout pass is what makes the native
   // surface re-bind and repaint (tv-native learned this the hard way).
@@ -352,7 +357,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
       )}
       {docked && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#000", opacity: dim }]} />}
       {androidPip ? null : full ? (
-        <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} />
+        <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} onPictureInPicture={background.pictureInPicture && pipSupported ? enterPictureInPicture : undefined} />
       ) : (
         <MiniChrome player={tv} lift={lift} height={target.height} closeDistance={closeDistance} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
       )}

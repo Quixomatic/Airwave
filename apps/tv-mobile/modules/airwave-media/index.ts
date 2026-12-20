@@ -9,6 +9,7 @@ type Subscription = { remove: () => void };
 type Native = {
   isPictureInPictureSupported(): boolean;
   setPictureInPictureParams(enabled: boolean, width: number, height: number): Promise<void>;
+  enterPictureInPicture(width: number, height: number): Promise<boolean>;
   setNowPlaying(info: NowPlaying | null): Promise<void>;
   addListener(event: "onRemoteCommand", cb: (e: { command: RemoteCommand }) => void): Subscription;
   addListener(event: "onPictureInPictureChange", cb: (e: { active: boolean }) => void): Subscription;
@@ -22,14 +23,14 @@ const native = requireOptionalNativeModule<Native>("AirwaveMedia");
  * picture in picture (the activity's; iOS picture in picture lives on the mpv view, see @airwave/mpv-player).
  */
 export const airwaveMedia = {
-  /**
-   * Whether picture in picture can open by itself on leaving the app, the only way in: iOS when the system supports
-   * it, Android 12+ when the device offers it (older Android can only enter from a button, which the app doesn't have).
-   */
-  isPictureInPictureSupported: () => (Platform.OS !== "android" || (typeof Platform.Version === "number" && Platform.Version >= 31)) && (native?.isPictureInPictureSupported() ?? false),
+  /** Android: whether this device offers picture in picture. iOS: whether the system supports it at all. */
+  isPictureInPictureSupported: () => native?.isPictureInPictureSupported() ?? false,
   /** Android: allow (or stop) entering picture in picture automatically on leaving the app, at this aspect ratio. */
   setPictureInPictureParams: (enabled: boolean, width = 16, height = 9) =>
     Platform.OS === "android" ? (native?.setPictureInPictureParams(enabled, width, height) ?? Promise.resolve()) : Promise.resolve(),
+  /** Android: enter picture in picture now. Resolves false when it couldn't. */
+  enterPictureInPicture: (width = 16, height = 9) =>
+    Platform.OS === "android" ? (native?.enterPictureInPicture(width, height) ?? Promise.resolve(false)) : Promise.resolve(false),
   /** Show (or clear, with null) the Now Playing card and its controls. */
   setNowPlaying: (info: NowPlaying | null) => native?.setNowPlaying(info) ?? Promise.resolve(),
   onRemoteCommand: (cb: (command: RemoteCommand) => void): Subscription => native?.addListener("onRemoteCommand", (e) => cb(e.command)) ?? { remove: () => {} },
