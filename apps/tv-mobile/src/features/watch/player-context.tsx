@@ -66,6 +66,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setLayout("mini");
     force("portrait");
   }, [force]);
+  // The docked player found itself in a landscape window (a stale orientation event dropped full screen back to
+  // docked after the screen had already turned): the guide's 16:9 slot then fills the screen and looks like full
+  // screen with the docked player's controls. Landscape on the guide means full screen, so take it there. Not while a
+  // button is turning the screen to portrait, when the window is landscape for a moment on purpose.
+  const landscapeDocked = useCallback(() => {
+    if (forced.current === "portrait") return;
+    setLayout((l) => (l === "mini" ? "full" : l));
+  }, []);
   // Child effects run before this provider's, so by the time the effect below sees null, the player's channel-change
   // cleanup has already sent its requests with the session that was current.
   const releaseWaiters = useRef<(() => void)[]>([]);
@@ -161,12 +169,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={tune} onStep={channelStep} />
+      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onLandscapeDocked={landscapeDocked} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={tune} onStep={channelStep} />
     </Ctx.Provider>
   );
 }
 
-function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1) => void }) {
+function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onLandscapeDocked: () => void; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1) => void }) {
   const { width: vw, height: vh } = useWindowDimensions();
   const channel = lineup.find((c) => c.id === channelId);
   const accent = accentForChannel(channel);
@@ -331,6 +339,9 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   // isn't on screen, e.g. in Settings. No animation between them: a real layout pass is what makes the native
   // surface re-bind and repaint (tv-native learned this the hard way).
   const androidPip = Platform.OS === "android" && pipActive;
+  useEffect(() => {
+    if (layout === "mini" && miniSlot && vw > vh && !pipActive) onLandscapeDocked();
+  }, [layout, miniSlot, vw, vh, pipActive, onLandscapeDocked]);
   const target = full || androidPip ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
   // The docked player's swipe-up offset: a transform only (the frame stays put), dimmed as it rises. Back to rest
   // whenever the player isn't docked, so the next tune never starts lifted.
