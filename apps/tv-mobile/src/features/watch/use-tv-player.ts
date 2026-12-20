@@ -14,6 +14,7 @@ import { getSubtitleRender } from "@/lib/subtitle-render-pref";
 
 import { initialFreezeState, stepFreeze } from "./freeze-recovery";
 import { buildDiagnostics, EventLog, PROBLEM_OUTCOMES, sessionKey } from "./playback-diagnostics";
+import { restartTarget } from "./restart";
 import { subtitleCaps, subtitleForPlayer } from "./subtitle-delivery";
 
 /**
@@ -907,7 +908,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     }
     // Channel change (channelId non-null): leave the old source playing in the mounted view — bootstrap
     // swaps in the new URL below. One player, one surface, no remount (no double-audio, no re-attach).
-    setStatus((s) => ({ ...s, loading: !!channelId, state: "idle", error: null, guide: null, scrubber: null, delivery: null, paused: false }));
+    setStatus((s) => ({ ...s, loading: !!channelId, state: "idle", error: null, guide: null, scrubber: null, delivery: null, paused: false, canRestart: false }));
   }, [channelId]);
 
   // Build slots + bootstrap at live on first load.
@@ -928,7 +929,7 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
     void viewRef.current?.pause();
     setSource(null);
     currentUrlRef.current = null;
-    setStatus((s) => ({ ...s, loading: false, buffering: false, error: "Nothing is scheduled on this channel right now." }));
+    setStatus((s) => ({ ...s, loading: false, buffering: false, canRestart: false, error: "Nothing is scheduled on this channel right now." }));
   }, [timeline.data, timeline.dataUpdatedAt, goTo, now, hold]);
 
   // Re-resolve the current program at the same spot on a quality/audio/subtitle change. If a transition (e.g. a
@@ -1001,10 +1002,14 @@ export function useTvPlayer(channelId: string | null, options: PlayerOptions = {
       liveEdge: () => now(),
       previewScrubber: (target: number) => buildScrubber(target, now()),
       restart: () => {
-        const cur = currentRef.current;
-        if (!cur) return;
-        if (cur.kind === "BUMPER") void goTo(now());
-        else void goTo(cur.startS);
+        const target = restartTarget(currentRef.current, now());
+        if (target == null) return;
+        // Restart replaces a scrub commit held mid-transition, so it lands once the transition finishes.
+        if (transitioning.current) pendingSeekRef.current = target;
+        else {
+          pendingSeekRef.current = null;
+          void goTo(target);
+        }
       },
     }),
     [goTo, now, currentEffective, buildScrubber],

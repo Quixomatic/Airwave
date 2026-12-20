@@ -8,6 +8,7 @@ import { hexA } from "@/features/guide/layout";
 import type { GuideChannel } from "@/lib/api";
 import { C } from "@/lib/theme";
 
+import { pressRestart } from "./restart";
 import { Scrubber, type ScrubberHandle } from "./scrubber";
 import { glass, useAutoHide } from "./use-auto-hide";
 import type { useTvPlayer } from "./use-tv-player";
@@ -18,7 +19,7 @@ const DOUBLE_TAP_MS = 280;
 
 /**
  * The full-screen chrome from the approved mockup: exit, the channel chip, title and connection badge, then info,
- * the channel drawer and the Playback menu (sliders); −10 / play-pause / +10 and Go live in the centre; tv-native's
+ * the channel drawer and the Playback menu (sliders); Restart, −10 / play-pause / +10 and Go live in the centre; tv-native's
  * segmented DVR scrubber at the bottom. Gestures on the video: tap shows or hides the chrome, drag sideways scrubs
  * (debounced, clamped to live), swipe up or down changes channel, double-tap a side skips 10 s.
  */
@@ -166,6 +167,9 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
 
           <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center" }]}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 46 }}>
+              <Pressable onPress={() => { pressRestart(scrubRef.current, controls); show(); }} disabled={!status.canRestart} hitSlop={8} accessibilityRole="button" accessibilityLabel="Restart program" style={{ position: "absolute", left: -110, paddingHorizontal: 13, paddingVertical: 6, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.18)", opacity: status.canRestart ? 1 : 0.35 }}>
+                <Text style={{ fontSize: 12, fontWeight: "700", color: "#fff" }}>Restart</Text>
+              </Pressable>
               <Pressable onPress={() => scrubRef.current?.step(-1)} hitSlop={8} accessibilityLabel="Back 10 seconds" style={{ width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.3)" }}>
                 <RotateCcw size={26} color="#f1f5f9" />
                 <Text style={{ position: "absolute", fontSize: 9, fontWeight: "800", color: "#f1f5f9" }}>10</Text>

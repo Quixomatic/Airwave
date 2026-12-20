@@ -42,6 +42,13 @@ describe("timelineOrigin", () => {
     expect(origin(19, 30)).toEqual([18, 18, 31, 0, 0]);
   });
 
+  test("takes a shorter lead (tv-mobile's phone timeline)", () => {
+    const d = timelineOrigin(new Date(2026, 2, 18, 19, 4, 42, 500), 10); // 18:54 -> 18:31
+    expect([d.getHours(), d.getMinutes()]).toEqual([18, 31]);
+    const e = timelineOrigin(new Date(2026, 2, 18, 19, 15, 42, 500), 10); // 19:05 -> 19:01
+    expect([e.getHours(), e.getMinutes()]).toEqual([19, 1]);
+  });
+
   test("rolls back across midnight", () => {
     expect(origin(0, 10)).toEqual([17, 23, 31, 0, 0]); // 23:40 the day before -> 23:31
     expect(origin(0, 30)).toEqual([17, 23, 31, 0, 0]); // 00:00 -> 23:31 the day before
@@ -65,6 +72,12 @@ describe("cellBox", () => {
     expect(cellBox(at(WINDOW_MIN, 30), lane())).toBeNull();
     expect(cellBox(at(WINDOW_MIN - 0.5, 30), lane())).not.toBeNull();
     expect(cellBox({ startsAt: "not a date", durationSeconds: 1800 }, lane())).toBeNull();
+  });
+
+  test("a lane's own windowMin moves the end of the window", () => {
+    const short: Lane = { ...lane(), windowMin: 150 };
+    expect(cellBox(at(150, 30), short)).toBeNull();
+    expect(cellBox(at(149.5, 30), short)).not.toBeNull();
   });
 
   test("skips slivers narrower than 8 dp", () => {

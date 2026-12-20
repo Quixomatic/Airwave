@@ -6,9 +6,9 @@ import { Animated, Pressable, ScrollView, Text, View } from "react-native";
 import type { GuideGridChannel, GuideGridProgram } from "@/lib/api";
 import { accentOf, channelTint } from "@/lib/tint";
 
-import { cellBox, liveFill, MIN, timelineOrigin, WINDOW_MIN, type Lane } from "./geometry";
+import { cellBox, liveFill, MIN, timelineOrigin, type Lane } from "./geometry";
 import { useGuideTokens } from "./guide-tokens";
-import { CELL_GAP, channelIcon, fmtDay, fmtTime, HEADER_H, hexA, PPM, RAIL_W, ROW_H, subLine } from "./layout";
+import { CELL_GAP, channelIcon, fmtDay, fmtTime, HEADER_H, hexA, RAIL_W, ROW_H, subLine, TIMELINE } from "./layout";
 
 export type Zone = "grid" | "rail";
 export type GridFocus = { channelId: string | null; programId: string | null; zone: Zone };
@@ -37,12 +37,13 @@ export function AuroraGrid({
   onRailPress: (channel: GuideGridChannel) => void;
 }) {
   const tk = useGuideTokens();
-  const T0 = useMemo(() => timelineOrigin(now), [now]);
-  const laneW = WINDOW_MIN * PPM;
-  const lane = useMemo<Lane>(() => ({ T0, ppm: PPM, laneW, gap: CELL_GAP }), [T0, laneW]);
-  const nowX = ((now.getTime() - T0.getTime()) / MIN) * PPM;
+  const { leadMin, windowMin, ppm } = TIMELINE;
+  const T0 = useMemo(() => timelineOrigin(now, leadMin), [now, leadMin]);
+  const laneW = windowMin * ppm;
+  const lane = useMemo<Lane>(() => ({ T0, ppm, laneW, gap: CELL_GAP, windowMin }), [T0, ppm, laneW, windowMin]);
+  const nowX = ((now.getTime() - T0.getTime()) / MIN) * ppm;
   const scrollX = useRef(new Animated.Value(0)).current;
-  const ticks = Array.from({ length: Math.ceil(WINDOW_MIN / 30) + 1 }, (_, i) => new Date(T0.getTime() + i * 30 * MIN));
+  const ticks = Array.from({ length: Math.ceil(windowMin / 30) + 1 }, (_, i) => new Date(T0.getTime() + i * 30 * MIN));
 
   return (
     <View style={{ flex: 1 }}>
@@ -54,7 +55,7 @@ export function AuroraGrid({
         <View style={{ flex: 1, overflow: "hidden" }}>
           <Animated.View style={{ width: laneW, height: HEADER_H, transform: [{ translateX: Animated.multiply(scrollX, -1) }] }}>
             {ticks.map((t, i) => (
-              <Text key={i} style={{ position: "absolute", left: (i * 30 * PPM), top: 9, fontSize: 13, fontWeight: "600", color: tk.headerTick }}>
+              <Text key={i} style={{ position: "absolute", left: i * 30 * ppm, top: 9, fontSize: 13, fontWeight: "600", color: tk.headerTick }}>
                 {fmtTime(t)}
               </Text>
             ))}
