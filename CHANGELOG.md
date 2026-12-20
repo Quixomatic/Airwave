@@ -2,6 +2,20 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.4] - 2026-12-20
+
+tv-mobile Phase 3: the full-screen player, with Airwave's real scrubber, touch gestures and one menu for subtitles, audio and quality.
+
+### Added
+- **Full-screen controls** in the approved layout. The sliders button opens one Playback menu with the program's real subtitle tracks, its audio tracks and the server's stream-quality list.
+- **tv-native's segmented DVR scrubber** with bumper segments, the live marker and the debounced seek: dragging or the ±10 buttons move a preview, and one seek commits when you stop.
+- **A channel drawer and an info panel.**
+- **Gestures.** On full screen: tap to show or hide the controls, double-tap to skip, drag to scrub, swipe up or down to change channel. On the docked player: swipe sideways to change channel, swipe up to close it.
+
+### Fixed (during review)
+- A scrub landing while a seek is still loading is held and applied afterwards instead of being dropped; a ±10 step cancels a pending drag so only one seek fires.
+- A single tap waits out the double-tap window, so a double-tap no longer also toggles the controls.
+
 ## [0.17.3] - 2026-12-20
 
 tv-mobile Phase 2: the portrait guide. The phone app now opens on Airwave's channel grid with the player docked above it, and turning the phone switches to full screen.
