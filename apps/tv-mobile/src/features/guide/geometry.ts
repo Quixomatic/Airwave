@@ -43,8 +43,9 @@ export type CellBox = { left: number; width: number };
 export function timelineOrigin(now: Date): Date {
   const d = new Date(now.getTime() - LEAD_MIN * MIN);
   const m = d.getMinutes();
-  d.setMinutes(m >= 31 ? 31 : m >= 1 ? 1 : -29, 0, 0);
-  return d;
+  // Step back by elapsed time rather than setting clock fields, which pick the wrong instant in a repeated DST hour.
+  const back = m >= 31 ? m - 31 : m >= 1 ? m - 1 : 29;
+  return new Date(d.getTime() - back * MIN - d.getSeconds() * 1000 - d.getMilliseconds());
 }
 
 /**

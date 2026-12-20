@@ -17,6 +17,7 @@ export function ProgramSheet({ channel, program, accent, favorited, now, onWatch
   const start = new Date(program.startsAt);
   const end = new Date(start.getTime() + program.durationSeconds * 1000);
   const onNow = now >= start && now < end;
+  const ended = now >= end;
   const isEpisode = !!g.showTitle && g.season != null && g.episode != null;
   const meta = [g.year != null ? String(g.year) : null, g.contentRating ?? null, `${fmtTime(start)} - ${fmtTime(end)}`].filter(Boolean).join("  ·  ");
 
@@ -40,7 +41,7 @@ export function ProgramSheet({ channel, program, accent, favorited, now, onWatch
           <Text style={{ fontSize: 14, lineHeight: 21, color: tk.featured.summary }}>{g.summary ?? "No summary for this one."}</Text>
           <Pressable onPress={onWatch} disabled={!onNow} style={{ marginTop: 8, minHeight: 50, borderRadius: 14, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", backgroundColor: C.accent, opacity: onNow ? 1 : 0.5 }}>
             {onNow && <Play size={18} color="#04060c" />}
-            <Text style={{ fontSize: 16, fontWeight: "700", color: "#04060c" }}>{onNow ? "Watch now" : `Starts at ${fmtTime(start)}`}</Text>
+            <Text style={{ fontSize: 16, fontWeight: "700", color: "#04060c" }}>{onNow ? "Watch now" : ended ? `Ended at ${fmtTime(end)}` : `Starts at ${fmtTime(start)}`}</Text>
           </Pressable>
           <Pressable onPress={onToggleFavorite} style={{ minHeight: 48, borderRadius: 14, flexDirection: "row", gap: 8, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "rgba(148,163,184,0.25)" }}>
             <Heart size={17} color={tk.fav} fill={favorited ? tk.fav : "none"} />

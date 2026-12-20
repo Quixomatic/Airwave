@@ -17,7 +17,8 @@ export type PlayerCtx = {
   tune: (channelId: string) => void;
   goFull: () => void;
   goMini: () => void;
-  stop: () => void;
+  /** Resolves once the player has issued its server cleanup (transcode stop, session end) with the current session. */
+  stop: () => Promise<void>;
   focusMini: () => void;
   blurMini: () => void;
   miniMove: (dir: -1 | 1) => void;

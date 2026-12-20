@@ -34,7 +34,7 @@ export function subLine(g: GuideGridProgram["guide"]): string {
   return parts.join(" · ");
 }
 
-export const audioBadge = (ch?: number) => (ch === 8 ? "7.1" : ch === 6 ? "5.1" : ch === 2 ? "Stereo" : ch ? "Mono" : null);
+export const audioBadge = (ch?: number) => (ch === 8 ? "7.1" : ch === 6 ? "5.1" : ch === 2 ? "Stereo" : ch === 1 ? "Mono" : ch ? `${ch} ch` : null);
 
 type IconCmp = ComponentType<{ size?: number; color?: string; fill?: string }>;
 const LUCIDE = LucideIcons as unknown as Record<string, IconCmp>;

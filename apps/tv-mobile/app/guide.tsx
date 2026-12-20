@@ -26,16 +26,21 @@ export default function Guide() {
   const router = useRouter();
   const player = usePlayer();
   const tk = useGuideTokens();
-  const { data, error, isLoading, refetch } = useGuide(180);
+  const { data, error, isLoading, refetch, dataUpdatedAt } = useGuide(180);
   const { data: favData } = useFavorites();
   const { data: pkgData } = usePackages();
   const setFavorite = useSetFavorite();
   const favoriteIds = useMemo(() => new Set(favData?.channelIds ?? []), [favData?.channelIds]);
 
   // The clock the grid draws "now" from: the server's time at the last fetch, advanced locally.
+  const offsetRef = useRef(0);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 30_000);
+    if (data?.serverTime) offsetRef.current = new Date(data.serverTime).getTime() - dataUpdatedAt;
+    setNow(new Date(Date.now() + offsetRef.current));
+  }, [data?.serverTime, dataUpdatedAt]);
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date(Date.now() + offsetRef.current)), 30_000);
     return () => clearInterval(id);
   }, []);
 
@@ -51,7 +56,12 @@ export default function Guide() {
     return all;
   }, [data, lens, favoriteIds]);
 
-  const [focus, setFocus] = useState<GridFocus>({ channelId: null, programId: null, zone: "grid" });
+  const [storedFocus, setFocus] = useState<GridFocus>({ channelId: null, programId: null, zone: "grid" });
+  // A filter can hide the focused channel: fall back to the first visible one everywhere (strip, grid, taps).
+  const focus = useMemo<GridFocus>(
+    () => (channels.some((c) => c.id === storedFocus.channelId) ? storedFocus : { channelId: channels[0]?.id ?? null, programId: null, zone: "grid" }),
+    [channels, storedFocus],
+  );
   const focusedIndex = Math.max(0, channels.findIndex((c) => c.id === focus.channelId));
   const focusedChannel = channels[focusedIndex];
   const focusedProgram = useMemo(() => {
@@ -175,7 +185,7 @@ export default function Guide() {
           <Text style={{ fontSize: 13, textAlign: "center", color: tk.ghost.sub }}>{lens.type === "favorites" ? "Tap a channel's rail, then tap it again to add it to your favorites." : lens.type === "package" ? "Try another filter." : "Once channels are set up on your server, they'll appear here."}</Text>
         </View>
       ) : (
-        <AuroraGrid channels={channels} now={now} favoriteIds={favoriteIds} focus={focus.channelId ? focus : { ...focus, channelId: channels[0]!.id }} onCellPress={onCellPress} onRailPress={onRailPress} />
+        <AuroraGrid channels={channels} now={now} favoriteIds={favoriteIds} focus={focus} onCellPress={onCellPress} onRailPress={onRailPress} />
       )}
 
       {sheet && (

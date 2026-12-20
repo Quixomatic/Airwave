@@ -58,10 +58,25 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setLayout("mini");
     force("portrait");
   }, [force]);
-  const stop = useCallback(() => {
-    setActive(null);
-    setLayout("off");
-  }, []);
+  // Child effects run before this provider's, so by the time the effect below sees null, the player's channel-change
+  // cleanup has already sent its requests with the session that was current.
+  const releaseWaiters = useRef<(() => void)[]>([]);
+  const stop = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        if (activeRef.current === null) return resolve();
+        releaseWaiters.current.push(resolve);
+        setActive(null);
+        setLayout("off");
+      }),
+    [],
+  );
+  useEffect(() => {
+    if (activeChannelId !== null) return;
+    for (const resolve of releaseWaiters.current.splice(0)) resolve();
+  }, [activeChannelId]);
+  const miniSlotRef = useRef(miniSlot);
+  miniSlotRef.current = miniSlot;
   const noop = useCallback(() => {}, []);
 
   // Android's Back leaves full screen for the guide, the same as the on-screen arrow: the player is an overlay, not a
@@ -107,7 +122,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (forced.current || layoutRef.current === "off") return;
       const o = orientationInfo.orientation;
       const landscape = o === ScreenOrientation.Orientation.LANDSCAPE_LEFT || o === ScreenOrientation.Orientation.LANDSCAPE_RIGHT;
-      if (landscape && layoutRef.current === "mini") setLayout("full");
+      // Only from the guide: with another screen on top (no slot), playback stays docked off-screen.
+      if (landscape && layoutRef.current === "mini" && miniSlotRef.current) setLayout("full");
       else if (!landscape && layoutRef.current === "full") setLayout("mini");
     });
     return () => ScreenOrientation.removeOrientationChangeListener(sub);
@@ -203,6 +219,11 @@ function MiniChrome({ player, onGoFull, onClose }: { player: Player; onGoFull: (
   const { status, controls } = player;
   return (
     <Pressable style={StyleSheet.absoluteFill} onPress={() => (open ? hide() : show())}>
+      {status.error && !open && (
+        <View style={[StyleSheet.absoluteFill, { alignItems: "center", justifyContent: "center", padding: 16 }]} pointerEvents="none">
+          <Text style={{ color: "#e6eaf1", fontSize: 13, textAlign: "center" }}>{status.error}</Text>
+        </View>
+      )}
       {open && (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(6,10,20,0.45)", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 28 }]}>
           <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close the player" style={[{ width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }, glass]}>
