@@ -19,8 +19,14 @@ Before opening a PR that touches this app, a shared package or the root config, 
 pnpm check:tv-native-isolation
 ```
 
-To also compare the installed environment (the hidden hoist, the Expo config and autolinking), record a baseline on
-the base checkout with `--save <file>`, then pass `--compare <file>` on your branch.
+To also compare the installed environment (the hidden hoist, the Expo config and autolinking):
+
+1. In a checkout of the base commit, after `pnpm install`, copy `scripts/check-tv-native-isolation.ts` and
+   `scripts/tv-native-closure.ts` from your branch into its `scripts/` folder (the checker resolves paths from its
+   own location, so it has to run from inside the base checkout).
+2. Run `bun scripts/check-tv-native-isolation.ts --save <baseline.json> --skip-tests` there. Keep the file
+   somewhere outside both checkouts.
+3. On your branch, after `pnpm install`, run `pnpm check:tv-native-isolation --compare <baseline.json>`.
 
 ## Working on it
 

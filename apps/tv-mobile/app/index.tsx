@@ -44,7 +44,15 @@ export default function SmokeScreen() {
           style={{ color: C.fg, backgroundColor: C.card, borderColor: C.border, borderWidth: 1, borderRadius: 10, padding: 12 }}
         />
         <View style={{ flexDirection: "row", gap: 10 }}>
-          <Button label="Play" onPress={() => { setPaused(false); setSource(url.trim() || null); }} />
+          <Button
+            label="Play"
+            onPress={() => {
+              const next = url.trim() || null;
+              setPaused(false);
+              if (next && next === source) void player.current?.reload(0);
+              else setSource(next);
+            }}
+          />
           <Button label={paused ? "Resume" : "Pause"} onPress={() => setPaused((p) => !p)} />
           <Button label="Stop" onPress={() => { setSource(null); setStatus("Idle"); }} />
         </View>

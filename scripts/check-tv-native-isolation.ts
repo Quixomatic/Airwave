@@ -18,6 +18,8 @@
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { closure, type Lock } from "./tv-native-closure";
+
 const ROOT = join(import.meta.dir, "..");
 const APP = join(ROOT, "apps", "tv-native");
 const args = process.argv.slice(2);
@@ -40,56 +42,18 @@ function run(cmd: string[], cwd = ROOT, env: Record<string, string> = {}) {
 
 // ── 1. No diff under apps/tv-native ─────────────────────────────────────────
 {
-  const diff = run(["git", "diff", "--name-only", base, "--", "apps/tv-native"]).out.trim();
-  const untracked = run(["git", "ls-files", "--others", "--exclude-standard", "--", "apps/tv-native"]).out.trim();
-  const files = [diff, untracked].filter(Boolean).join("\n");
-  results.push({ name: "No changes under apps/tv-native", ok: files === "", detail: files === "" ? "0 files" : files });
+  const diff = run(["git", "diff", "--name-only", base, "--", "apps/tv-native"]);
+  const untracked = run(["git", "ls-files", "--others", "--exclude-standard", "--", "apps/tv-native"]);
+  const failed = [diff, untracked].find((r) => r.code !== 0);
+  const files = [diff.out.trim(), untracked.out.trim()].filter(Boolean).join("\n");
+  results.push(
+    failed
+      ? { name: "No changes under apps/tv-native", ok: false, detail: "git failed: " + failed.err.trim() }
+      : { name: "No changes under apps/tv-native", ok: files === "", detail: files === "" ? "0 files" : files },
+  );
 }
 
 // ── 2. Lockfile closure ─────────────────────────────────────────────────────
-type Lock = {
-  importers: Record<string, Record<string, Record<string, { specifier: string; version: string }>>>;
-  packages?: Record<string, unknown>;
-  snapshots?: Record<string, { dependencies?: Record<string, string>; optionalDependencies?: Record<string, string> }>;
-  patchedDependencies?: Record<string, unknown>;
-  overrides?: Record<string, unknown>;
-};
-
-function closure(lock: Lock): string {
-  const imp = lock.importers["apps/tv-native"];
-  if (!imp) throw new Error("apps/tv-native importer missing from the lockfile");
-  const seen = new Set<string>();
-  const queue: string[] = [];
-  const add = (name: string, version: string) => {
-    if (version.startsWith("link:")) return;
-    const key = name + "@" + version;
-    if (!seen.has(key)) {
-      seen.add(key);
-      queue.push(key);
-    }
-  };
-  for (const group of ["dependencies", "devDependencies", "optionalDependencies"]) {
-    for (const [name, dep] of Object.entries(imp[group] ?? {})) add(name, dep.version);
-  }
-  while (queue.length) {
-    const key = queue.shift()!;
-    const snap = lock.snapshots?.[key];
-    for (const deps of [snap?.dependencies, snap?.optionalDependencies]) {
-      for (const [name, version] of Object.entries(deps ?? {})) add(name, version);
-    }
-  }
-  const pkgKey = (k: string) => k.replace(/\(.*$/, "");
-  const keys = [...seen].sort();
-  const out = {
-    importer: imp,
-    overrides: lock.overrides ?? null,
-    patchedDependencies: lock.patchedDependencies ?? null,
-    snapshots: Object.fromEntries(keys.map((k) => [k, lock.snapshots?.[k] ?? null])),
-    packages: Object.fromEntries([...new Set(keys.map(pkgKey))].sort().map((k) => [k, lock.packages?.[k] ?? null])),
-  };
-  return JSON.stringify(out);
-}
-
 {
   const baseLock = run(["git", "show", base + ":pnpm-lock.yaml"]);
   if (baseLock.code !== 0) {
@@ -97,8 +61,9 @@ function closure(lock: Lock): string {
   } else {
     const a = closure(Bun.YAML.parse(baseLock.out) as Lock);
     const b = closure(Bun.YAML.parse(readFileSync(join(ROOT, "pnpm-lock.yaml"), "utf8")) as Lock);
-    const n = Object.keys(JSON.parse(b).snapshots).length;
-    results.push({ name: "tv-native lockfile closure unchanged", ok: a === b, detail: a === b ? n + " resolved packages, byte-identical" : "closure differs from " + base });
+    const parsed = JSON.parse(b);
+    const n = Object.keys(parsed.snapshots).length + " resolved packages across " + Object.keys(parsed.importers).length + " importers";
+    results.push({ name: "tv-native lockfile closure unchanged", ok: a === b, detail: a === b ? n + ", byte-identical" : "closure differs from " + base });
   }
 }
 
@@ -127,13 +92,16 @@ function fingerprint() {
 }
 
 if (saveTo || compareTo) {
+  // Read the baseline first, so --save and --compare naming the same file still compares against the old record.
+  const before = compareTo ? (JSON.parse(readFileSync(compareTo, "utf8")) as Record<string, unknown>) : null;
   const fp = fingerprint();
-  const text = JSON.stringify(fp, null, 2);
-  if (saveTo) writeFileSync(saveTo, text);
-  if (compareTo) {
-    const before = JSON.parse(readFileSync(compareTo, "utf8")) as Record<string, unknown>;
+  const errors = Object.entries(fp).filter(([, v]) => v && typeof v === "object" && "error" in (v as object)).map(([k]) => k);
+  if (saveTo) {
+    if (errors.length) results.push({ name: "tv-native install fingerprint saved", ok: false, detail: "not saved; could not compute: " + errors.join(", ") });
+    else writeFileSync(saveTo, JSON.stringify(fp, null, 2));
+  }
+  if (before) {
     const changed = Object.keys(fp).filter((k) => JSON.stringify(before[k]) !== JSON.stringify((fp as Record<string, unknown>)[k]));
-    const errors = Object.entries(fp).filter(([, v]) => v && typeof v === "object" && "error" in (v as object)).map(([k]) => k);
     results.push({
       name: "tv-native install fingerprint unchanged (hoist, Expo config, autolinking)",
       ok: changed.length === 0 && errors.length === 0,
