@@ -14,6 +14,7 @@ import type { useTvPlayer } from "./use-tv-player";
 
 type Player = ReturnType<typeof useTvPlayer>;
 const CONN: Record<string, string> = { remote: "REMOTE", relay: "RELAY" };
+const DOUBLE_TAP_MS = 280;
 
 /**
  * The full-screen chrome from the approved mockup: exit, the channel chip, title and connection badge, then info,
@@ -42,14 +43,23 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
   const atLive = status.scrubber?.atLive ?? true;
   const pad = { left: Math.max(insets.left, 24), right: Math.max(insets.right, 24) };
 
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flashFor = (text: string) => {
     setFlash(text);
-    setTimeout(() => setFlash(null), 600);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 600);
   };
 
   // The video's gesture layer: tap, double-tap a side, drag sideways, swipe vertically.
   const lastTap = useRef<{ at: number; x: number } | null>(null);
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+      if (tapTimer.current) clearTimeout(tapTimer.current);
+    },
+    [],
+  );
   const width = useRef(1);
   const base = useRef(0);
   const axis = useRef<"x" | "y" | null>(null);
@@ -77,7 +87,7 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
           if (axis.current === "x") return;
           const x = e.nativeEvent.locationX;
           const now = Date.now();
-          if (lastTap.current && now - lastTap.current.at < 300) {
+          if (lastTap.current && now - lastTap.current.at < DOUBLE_TAP_MS) {
             if (tapTimer.current) clearTimeout(tapTimer.current);
             lastTap.current = null;
             const dir = x < width.current / 2 ? -1 : 1;
@@ -87,7 +97,13 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
             return;
           }
           lastTap.current = { at: now, x };
-          tapTimer.current = setTimeout(() => (openRef.current ? hide() : show()), 260);
+          // A single tap acts only once the double-tap window has passed, so a double-tap never also toggles the chrome.
+          tapTimer.current = setTimeout(() => {
+            tapTimer.current = null;
+            lastTap.current = null;
+            if (openRef.current) hide();
+            else show();
+          }, DOUBLE_TAP_MS);
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps

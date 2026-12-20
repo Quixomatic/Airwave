@@ -42,6 +42,7 @@ export const Scrubber = forwardRef<ScrubberHandle, { player: Player; accent: str
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hot, setHot] = useState(false);
 
+  const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scrub = useMemo(
     () =>
       createScrubController({
@@ -49,7 +50,12 @@ export const Scrubber = forwardRef<ScrubberHandle, { player: Player; accent: str
         getFloor: () => controls.floor(),
         getLive: () => controls.liveEdge(),
         onPreview: (t) => {
-          if (t != null) settlingRef.current = false;
+          if (t != null) {
+            settlingRef.current = false;
+            if (settleTimer.current) clearTimeout(settleTimer.current);
+            if (commitTimer.current) clearTimeout(commitTimer.current);
+            commitTimer.current = null;
+          }
           previewTarget.current = t;
           setPreview(t == null ? null : controls.previewScrubber(t));
         },
@@ -67,15 +73,17 @@ export const Scrubber = forwardRef<ScrubberHandle, { player: Player; accent: str
       }),
     [controls],
   );
-  // Keep the thumb pinned at the target until the real position lands (no snap-back on a slow reload).
+  // Keep the thumb pinned at the target until the real position lands (no snap-back on a slow reload). Compared in
+  // time, not bar percent: a 10 s step is well under a percent of a long program.
   useEffect(() => {
-    if (settlingRef.current && preview && status.scrubber && Math.abs(status.scrubber.thumbPct - preview.thumbPct) < 2.5) {
+    const target = previewTarget.current;
+    if (settlingRef.current && target != null && status.scrubber && Math.abs(controls.currentEffective() - target) < 3) {
       if (settleTimer.current) clearTimeout(settleTimer.current);
       settlingRef.current = false;
       previewTarget.current = null;
       setPreview(null);
     }
-  }, [status.scrubber, preview]);
+  }, [status.scrubber, controls]);
   useEffect(
     () => () => {
       scrub.cancel();
@@ -85,11 +93,11 @@ export const Scrubber = forwardRef<ScrubberHandle, { player: Player; accent: str
   );
 
   // A drag sets an absolute target; the controller only knows ±steps, so drive its preview/commit directly.
-  const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewTo = (target: number) => {
     const t = Math.min(controls.liveEdge(), Math.max(controls.floor(), target));
     scrub.cancel();
     settlingRef.current = false;
+    if (settleTimer.current) clearTimeout(settleTimer.current);
     previewTarget.current = t;
     setHot(true);
     setPreview(controls.previewScrubber(t));
@@ -156,6 +164,9 @@ export const Scrubber = forwardRef<ScrubberHandle, { player: Player; accent: str
     const shown = layoutKey(shownRef.current);
     const lo = controls.floor();
     const hi = controls.liveEdge();
+    // Programs of equal length lay out identically, so several times can match one spot: take the one nearest the
+    // position on screen now, which is in the program the bar is drawn around.
+    const here = previewTarget.current ?? controls.currentEffective();
     let best: number | null = null;
     let bestD = Infinity;
     for (let i = 0; i <= 240; i++) {
@@ -163,7 +174,7 @@ export const Scrubber = forwardRef<ScrubberHandle, { player: Player; accent: str
       const v = controls.previewScrubber(t);
       if (shown && layoutKey(v) !== shown) continue;
       const d = Math.abs(v.thumbPct - pct);
-      if (d < bestD) {
+      if (d < bestD - 0.01 || (d <= bestD + 0.01 && best != null && Math.abs(t - here) < Math.abs(best - here))) {
         bestD = d;
         best = t;
       }

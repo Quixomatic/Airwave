@@ -22,7 +22,7 @@ export function MiniChrome({ player, onGoFull, onClose, onStep }: { player: Play
   const pan = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => !openRef.current,
+        onStartShouldSetPanResponder: () => true,
         onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dx) > 12 || Math.abs(g.dy) > 12,
         onPanResponderMove: (_e, g) => {
           if (g.dy < 0 && Math.abs(g.dy) > Math.abs(g.dx)) {
