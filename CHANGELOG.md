@@ -2,6 +2,16 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.7] - 2026-12-20
+
+tv-mobile: a Restart button in the full-screen player, and a phone guide that shows less time so every program is wider and easier to read.
+
+### Added
+- **Restart** sits to the left of the skip-back button in the full-screen player, mirroring Go live on the right. It takes the current program back to its start through the same restart path as the TV app, discards any pending scrub, and is disabled during a bumper, before a program is known, or on an off-air channel. A press during a loading seek is held and applied when the load finishes.
+
+### Changed
+- **The phone guide shows a shorter window:** about 10 to 39 minutes of history and roughly two hours ahead (the TV app shows 30 to 59 minutes back and three hours ahead). A half-hour program is now 138 pt wide instead of 96, so about an hour fits on a phone screen. The rail and time header stay pinned and the grid still scrolls sideways.
+
 ## [0.17.6] - 2026-12-20
 
 tv-mobile Phase 5: picture in picture, background audio and lock-screen controls, completing the planned phone app.
