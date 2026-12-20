@@ -7,6 +7,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { PlayerProvider } from "@/features/watch/player-context";
 import { hydrateAudioMode } from "@/lib/audio-pref";
+import { hydrateCellularQuality } from "@/lib/cellular-quality";
 import { Button } from "@/components/button";
 import { getToken, hasServerUrl, loadSession, onSessionChange } from "@/lib/auth";
 import { loadDevice } from "@/lib/device";
@@ -33,7 +34,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     // Preferences fall back to their defaults if a read fails; the session and device id are required before routing.
-    const optional = [hydrateNetwork, hydrateAudioMode, hydrateSubtitleCarry, hydrateSubtitleRender, hydratePlaybackPrefs, hydrateSubtitleStyle].map((h) => h().catch(() => {}));
+    const optional = [hydrateNetwork, hydrateAudioMode, hydrateSubtitleCarry, hydrateSubtitleRender, hydratePlaybackPrefs, hydrateSubtitleStyle, hydrateCellularQuality].map((h) => h().catch(() => {}));
     let cancelled = false;
     Promise.all([loadSession(), loadDevice(), ...optional])
       .then(() => {
@@ -72,7 +73,10 @@ export default function RootLayout() {
       <QueryClientProvider client={queryClient}>
         <StatusBar style="light" />
         <PlayerProvider>
-          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: "fade" }} />
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: "fade" }}>
+            {/* Settings opens as a sheet over the guide, as in the approved mockup. */}
+            <Stack.Screen name="settings" options={{ presentation: "formSheet", animation: "slide_from_bottom", contentStyle: { backgroundColor: C.card } }} />
+          </Stack>
         </PlayerProvider>
       </QueryClientProvider>
     </SafeAreaProvider>

@@ -12,6 +12,7 @@ import { useGuide } from "@/hooks/queries";
 import { api, type GuideGridChannel } from "@/lib/api";
 import { useAudioMode } from "@/lib/audio-pref";
 import { getServerUrl } from "@/lib/auth";
+import { qualityForCurrentNetwork } from "@/lib/cellular-quality";
 import { useMpvSubtitleStyle } from "@/lib/subtitle-style";
 
 import { accentForChannel } from "./accent";
@@ -176,6 +177,35 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   // Track and quality picks, as tv-native's PlayerHost: a subtitle pick (Off included) lasts for the channel session;
   // a new channel starts again from the person's language preference, which the server applies.
   const [quality, setQuality] = useState("original");
+  // A new channel starts at the cellular preset while on cellular (Settings → Quality on cellular), else Original. The
+  // player only starts once that's resolved: the first /media request must already carry the starting quality.
+  // Readiness belongs to one tune (a Close and a re-tune of the same channel is a new one), and a quality the viewer
+  // picks while the lookup runs wins over the preset. Until ready the channel stays tuned but held, so a channel change
+  // never looks like a Close (which would end the watch session).
+  // The tune is identified during render, so the very render that changes channel is already held.
+  const tune = useRef<{ channelId: string | null; id: number }>({ channelId: null, id: 0 });
+  if (tune.current.channelId !== channelId) tune.current = { channelId, id: tune.current.id + 1 };
+  const tuneId = tune.current.id;
+  const [readyTune, setReadyTune] = useState(0);
+  const pickedRef = useRef(false);
+  useEffect(() => {
+    pickedRef.current = false;
+    if (!channelId) return;
+    let alive = true;
+    void qualityForCurrentNetwork().then((q) => {
+      if (!alive) return;
+      if (!pickedRef.current) setQuality(q);
+      setReadyTune(tuneId);
+    });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tuneId]);
+  const pickQuality = useCallback((q: string) => {
+    pickedRef.current = true;
+    setQuality(q);
+  }, []);
   const [audioStreamId, setAudioStreamId] = useState<string | undefined>(undefined);
   const [subPick, setSubPick] = useState<{ channelId: string | null; id: string } | null>(null);
   const subtitleStreamId = subPick && subPick.channelId === channelId ? subPick.id : undefined;
@@ -184,7 +214,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
   const { data: qualityData } = useQuery({ queryKey: ["qualities", getServerUrl()], queryFn: () => api.qualities(), enabled: layout !== "off" });
   const qualities = qualityData?.qualities ?? [];
 
-  const tv = useTvPlayer(channelId, { quality, audioStreamId, subtitleStreamId, audioMode }, full);
+  const tv = useTvPlayer(channelId, { quality, audioStreamId, subtitleStreamId, audioMode, hold: readyTune !== tuneId }, full);
   const { status } = tv;
   // What's on is what the server says it showed (tv-native's rule), falling back to the pick while it's one of this
   // program's tracks.
@@ -241,7 +271,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onGoFull, onGoMini, o
           quality={quality}
           audioStreamId={audioOn}
           subtitleStreamId={subtitleOn}
-          onSelectQuality={setQuality}
+          onSelectQuality={pickQuality}
           onSelectAudio={setAudioStreamId}
           onSelectSub={(id) => setSubPick({ channelId, id })}
           onClose={() => setSheet(null)}
