@@ -1,4 +1,7 @@
 name: Store builds
+run-name: >-
+  store-builds: ${{ inputs.all && 'all' || format('{0}{1}{2}{3}{4}{5}', inputs.android_phone && 'android_phone ' || '', inputs.ios_phone && 'ios_phone ' || '', inputs.android_tv && 'android_tv ' || '', inputs.fire_tv && 'fire_tv ' || '', inputs.ipad && 'ipad ' || '', inputs.apple_tv && 'apple_tv ' || '') }}
+  @ ${{ github.sha }} (submit: ${{ inputs.submit && 'yes' || 'no' }})
 
 # Builds the production EAS profiles with `eas build --local` on GitHub-hosted runners (free on this public repo) instead
 # of EAS cloud builds, and optionally ships them. Signing credentials and build numbers stay on EAS (EXPO_TOKEN), and every
