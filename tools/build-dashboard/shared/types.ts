@@ -108,6 +108,14 @@ export interface BuildRecord {
   artifactName: string;
 }
 
+/** What the Builds list needs per settled run to show each target's outcome. */
+export interface RunResults {
+  records: BuildRecord[];
+  jobs: Pick<Job, "name" | "status" | "conclusion" | "targets">[];
+  /** Artifacts whose binaries can still be downloaded (and so submitted). */
+  liveArtifactIds: number[];
+}
+
 export interface ChangeCommit {
   sha: string;
   message: string;

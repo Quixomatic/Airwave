@@ -4,7 +4,7 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 
 import { REPO_SLUG, SUBMITTABLE, TARGET_KEYS } from "../shared/targets";
-import type { Session } from "../shared/types";
+import type { RunResults, Session } from "../shared/types";
 import { Cache } from "./cache";
 import { GitHub, GitHubError } from "./github";
 import { localGuard, securityHeaders } from "./security";
@@ -193,16 +193,19 @@ export function createApp(opts: AppOptions) {
       return fail(c, e);
     }
   });
-  // Records for several runs at once (the Builds list). Runs that fail to load are left out.
-  api.get("/records", async (c) => {
+  // Records, job results and live artifacts for several settled runs at once (the Builds list's per-target outcomes).
+  // Runs that fail to load are left out.
+  api.get("/results", async (c) => {
     try {
       const ids = runIds.parse(c.req.query("runs") ?? "");
-      const out: Record<number, Awaited<ReturnType<typeof records.forRun>>> = {};
+      const out: Record<number, RunResults> = {};
       for (let i = 0; i < ids.length; i += 2) {
         await Promise.all(
           ids.slice(i, i + 2).map(async (runId) => {
             try {
-              if (await runs.isStoreRun(runId)) out[runId] = await records.forRun(runId);
+              if (!(await runs.isStoreRun(runId))) return;
+              const [recs, jobs, artifacts] = await Promise.all([records.forRun(runId), runs.jobResults(runId), records.artifacts(runId)]);
+              out[runId] = { records: recs, jobs, liveArtifactIds: artifacts.filter((a) => !a.expired).map((a) => a.id) };
             } catch {
               /* skip */
             }
