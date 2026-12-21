@@ -19,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 /** Events surfaced from the mpv flows up to the Expo view (mirrors the iOS `MpvCoreDelegate`). */
@@ -129,6 +130,15 @@ class MpvCore(private val appContext: Context) {
   // for the previous file never lands on the next one.
   private val audioLock = Mutex()
   private var audioGen = 0
+  // Opt-in (the latestSurfaceSize prop): surface sizes applied one at a time, and only the newest. Off, each size is
+  // set on its own as before.
+  var latestSurfaceSize = false
+  private val surfaceSizeLock = Mutex()
+  private var surfaceSize: String? = null
+  // Opt-in (the orderedTeardown prop): dispose() frees mpv only after the surface teardown threads and the writes
+  // still in flight have finished. Off, close() runs straight away as before.
+  var orderedTeardown = false
+  private val detachThreads = mutableListOf<Thread>()
   private var pendingSurface: Surface? = null
   private var loadedEmitted = false
   private var firstFrameEmitted = false
@@ -555,7 +565,7 @@ class MpvCore(private val appContext: Context) {
     // closes, so mpv isn't rendering and there's no live frame to hit the just-destroyed surface. This is
     // mpv-android's fire-and-forget teardown (it uses fast JNI on the main thread; our wrapper's
     // setProperty blocks, so we move it off-thread instead).
-    Thread {
+    val teardown = Thread {
       runCatching {
         runBlocking {
           p.setProperty("vo", "null")
@@ -563,11 +573,31 @@ class MpvCore(private val appContext: Context) {
         }
       }
       runCatching { p.detachSurface() }
-    }.start()
+    }
+    teardown.start()
+    if (orderedTeardown) {
+      // Every teardown still running, not just the newest: a surface destroyed, recreated and destroyed again
+      // before the first one finished leaves two in flight.
+      detachThreads.removeAll { !it.isAlive }
+      detachThreads += teardown
+    }
   }
 
-  fun setSurfaceSize(width: Int, height: Int) = launchOnPlayer {
-    it.setProperty("android-surface-size", "${width}x${height}")
+  fun setSurfaceSize(width: Int, height: Int) {
+    if (!latestSurfaceSize) {
+      launchOnPlayer { it.setProperty("android-surface-size", "${width}x${height}") }
+      return
+    }
+    // A rotation and a layout change fire surfaceChanged back to back; each set hops to IO, so an older size could
+    // land last and leave mpv drawing for the wrong surface (cropped or squashed video). Every call runs in order
+    // under the lock (main thread only, as surfaceChanged) and one superseded by a newer size skips its set.
+    val size = "${width}x${height}"
+    surfaceSize = size
+    launchOnPlayer {
+      surfaceSizeLock.withLock {
+        if (surfaceSize == size) it.setProperty("android-surface-size", size)
+      }
+    }
   }
 
   // MARK: teardown
@@ -576,9 +606,25 @@ class MpvCore(private val appContext: Context) {
     val p = player
     player = null
     pendingSurface = null
-    scope.cancel()
     // close() detaches the surface + destroys mpv (AutoCloseable). Off the main thread to avoid a GPU-mutex
     // stall against view removal (plezy's detach-before-close ordering is handled inside close()).
+    if (p != null && orderedTeardown) {
+      // A write still on its way (the teardown's vo/force-window, or a setter already on IO) reaching mpv after
+      // close() freed it crashed the app (SIGSEGV in mpv_set_property) when the player closed mid-load. Wait for
+      // them first, still off the main thread and capped, so a stalled GL teardown can't hold close() forever.
+      val teardowns = detachThreads.toList()
+      val writes = scope.coroutineContext[Job]
+      detachThreads.clear()
+      scope.cancel()
+      Thread {
+        val deadline = System.currentTimeMillis() + TEARDOWN_WAIT_MS
+        for (t in teardowns) runCatching { t.join(maxOf(1L, deadline - System.currentTimeMillis())) }
+        runCatching { runBlocking { withTimeoutOrNull(TEARDOWN_WAIT_MS) { writes?.join() } } }
+        runCatching { p.close() }
+      }.start()
+      return
+    }
+    scope.cancel()
     if (p != null) {
       Thread { runCatching { p.close() } }.start()
     }
@@ -669,3 +715,6 @@ class MpvCore(private val appContext: Context) {
     }
   }
 }
+
+// orderedTeardown: how long dispose() waits for the surface teardown, then for in-flight writes, before close().
+private const val TEARDOWN_WAIT_MS = 5_000L

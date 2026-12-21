@@ -212,6 +212,12 @@ class MpvPlayerView(context: Context, appContext: AppContext) :
 
   /** The panel's HDR capability (staged for the future display-gated VO decision; not yet consulted). */
   fun setSupportsHdr(supported: Boolean) = core.setSupportsHdr(supported)
+  fun setLatestSurfaceSize(enabled: Boolean) {
+    core.latestSurfaceSize = enabled
+  }
+  fun setOrderedTeardown(enabled: Boolean) {
+    core.orderedTeardown = enabled
+  }
 
   fun setContentFit(fit: String) {
     contentFit = fit
