@@ -127,6 +127,8 @@ class MpvPlayerModule : Module() {
       Prop("pictureInPicture") { _: MpvPlayerView, _: Boolean? -> }
       Prop("backgroundPlayback") { _: MpvPlayerView, _: Boolean? -> }
       Prop("pictureInPicturePaused") { _: MpvPlayerView, _: Boolean? -> }
+      // Opt-in, default off: apply surface sizes in order, newest only (see MpvCore.setSurfaceSize).
+      Prop("latestSurfaceSize") { view: MpvPlayerView, enabled: Boolean? -> view.setLatestSurfaceSize(enabled ?: false) }
 
       AsyncFunction("play") { view: MpvPlayerView -> view.play() }
       AsyncFunction("pause") { view: MpvPlayerView -> view.pause() }

@@ -181,6 +181,9 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
   const audioMode = useAudioMode();
   const subtitleStyle = useMpvSubtitleStyle();
   const supportsHdr = useMemo(() => mpvDisplay.getInfo()?.hdr ?? false, []);
+  // Android: the surface resizes back to back on every rotation, docked/full switch and picture in picture, so have
+  // mpv take the newest size only (an older one landing last cropped or squashed the video).
+  const surfaceProps = Platform.OS === "android" ? { latestSurfaceSize: true } : {};
   const full = layout === "full";
 
   // Track and quality picks, as tv-native's PlayerHost: a subtitle pick (Off included) lasts for the channel session;
@@ -365,7 +368,7 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
     <Animated.View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15, transform: [{ translateY: docked ? lift : 0 }] }}>
       {tv.source != null && (
         // Subtitles off unless the server's instruction picks a track (sid/sidecar), exactly as tv-native.
-        <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} pictureInPicture={background.pictureInPicture} backgroundPlayback={background.backgroundAudio} pictureInPicturePaused={status.paused} onPictureInPictureChange={(e) => pipChanged(e.nativeEvent.active, !!e.nativeEvent.error)} onPictureInPictureCommand={(e) => e.nativeEvent.command !== "restore" && command(e.nativeEvent.command)} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full || androidPip ? "contain" : "cover"} />
+        <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} {...surfaceProps} pictureInPicture={background.pictureInPicture} backgroundPlayback={background.backgroundAudio} pictureInPicturePaused={status.paused} onPictureInPictureChange={(e) => pipChanged(e.nativeEvent.active, !!e.nativeEvent.error)} onPictureInPictureCommand={(e) => e.nativeEvent.command !== "restore" && command(e.nativeEvent.command)} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full || androidPip ? "contain" : "cover"} />
       )}
       {status.state === "bumper" && status.guide && channelId && <BumperCard channelId={channelId} guide={status.guide} remaining={status.bumperRemaining} total={status.bumperTotal} accent={accent} compact={!full} paused={status.paused} />}
       {(status.loading || status.buffering) && status.state !== "bumper" && (

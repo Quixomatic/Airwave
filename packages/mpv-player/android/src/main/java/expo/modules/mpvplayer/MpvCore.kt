@@ -129,6 +129,11 @@ class MpvCore(private val appContext: Context) {
   // for the previous file never lands on the next one.
   private val audioLock = Mutex()
   private var audioGen = 0
+  // Opt-in (the latestSurfaceSize prop): surface sizes applied one at a time, and only the newest. Off, each size is
+  // set on its own as before.
+  var latestSurfaceSize = false
+  private val surfaceSizeLock = Mutex()
+  private var surfaceSize: String? = null
   private var pendingSurface: Surface? = null
   private var loadedEmitted = false
   private var firstFrameEmitted = false
@@ -566,8 +571,21 @@ class MpvCore(private val appContext: Context) {
     }.start()
   }
 
-  fun setSurfaceSize(width: Int, height: Int) = launchOnPlayer {
-    it.setProperty("android-surface-size", "${width}x${height}")
+  fun setSurfaceSize(width: Int, height: Int) {
+    if (!latestSurfaceSize) {
+      launchOnPlayer { it.setProperty("android-surface-size", "${width}x${height}") }
+      return
+    }
+    // A rotation and a layout change fire surfaceChanged back to back; each set hops to IO, so an older size could
+    // land last and leave mpv drawing for the wrong surface (cropped or squashed video). Every call runs in order
+    // under the lock (main thread only, as surfaceChanged) and one superseded by a newer size skips its set.
+    val size = "${width}x${height}"
+    surfaceSize = size
+    launchOnPlayer {
+      surfaceSizeLock.withLock {
+        if (surfaceSize == size) it.setProperty("android-surface-size", size)
+      }
+    }
   }
 
   // MARK: teardown

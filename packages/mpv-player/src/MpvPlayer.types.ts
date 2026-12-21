@@ -134,6 +134,12 @@ export interface MpvPlayerViewProps extends ViewProps {
    * the engine (e.g. the engine is paused on purpose while the channel keeps playing). Omit to follow the engine.
    */
   pictureInPicturePaused?: boolean;
+  /**
+   * **Android only, opt-in (default off).** Apply the video surface's size changes one at a time, newest only. A
+   * rotation and a layout change resize the surface back to back, and without this an older size can reach mpv last
+   * (cropped or squashed video until the next resize). Not read on iOS or tvOS; pass it on Android only.
+   */
+  latestSurfaceSize?: boolean;
 
   onLoad?: (e: Native<MpvLoadEvent>) => void;
   onFirstFrame?: (e: Native<Record<string, never>>) => void;
