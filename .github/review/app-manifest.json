@@ -1,0 +1,19 @@
+{
+  "name": "Airwave Review",
+  "url": "https://github.com/Quixomatic/Airwave",
+  "description": "Pull request reviews for Airwave, run by Claude Code in GitHub Actions.",
+  "public": false,
+  "hook_attributes": {
+    "url": "https://github.com/Quixomatic/Airwave",
+    "active": false
+  },
+  "redirect_url": "https://github.com/Quixomatic/Airwave",
+  "default_permissions": {
+    "checks": "write",
+    "contents": "write",
+    "issues": "write",
+    "metadata": "read",
+    "pull_requests": "write"
+  },
+  "default_events": []
+}

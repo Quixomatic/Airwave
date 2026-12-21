@@ -1,0 +1,386 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "walkthrough",
+    "changes_title",
+    "changes",
+    "effort",
+    "change_type",
+    "merge_risk",
+    "security",
+    "architecture_findings",
+    "findings",
+    "prior_threads",
+    "pre_merge_checks"
+  ],
+  "properties": {
+    "walkthrough": {
+      "type": "string",
+      "description": "One paragraph, plain prose, of what the PR changes and why."
+    },
+    "changes_title": {
+      "type": "string",
+      "description": "Short name of the change, for example: Per-target build outcomes."
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "layer",
+          "files",
+          "summary"
+        ],
+        "properties": {
+          "layer": {
+            "type": "string"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "effort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "score",
+        "minutes"
+      ],
+      "properties": {
+        "score": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "minutes": {
+          "type": "integer"
+        }
+      }
+    },
+    "change_type": {
+      "type": "string",
+      "enum": [
+        "Feature",
+        "Bug fix",
+        "Refactor",
+        "Performance",
+        "Tests",
+        "Documentation",
+        "CI / Build",
+        "Chore",
+        "Mixed"
+      ]
+    },
+    "sequence_diagram": {
+      "type": "string",
+      "description": "Optional Mermaid sequenceDiagram source (no fences) when the change has a meaningful runtime flow."
+    },
+    "related_prs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "number",
+          "reason"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "merge_risk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "rationale"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "Low",
+            "Moderate",
+            "High",
+            "Critical"
+          ]
+        },
+        "rationale": {
+          "type": "string"
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "summary",
+        "sections"
+      ],
+      "properties": {
+        "level": {
+          "type": "string",
+          "enum": [
+            "Minimal",
+            "Low",
+            "Moderate",
+            "High",
+            "Critical"
+          ]
+        },
+        "partial_coverage": {
+          "type": "boolean"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "items"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "e.g. Security Blast Radius, Trust Boundaries and Controls, Before / after behavior, Public contracts, Data and control flow, Resilience and Maintainability Implications, Hardening Proposals, Rollout and rollback"
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "kind",
+                    "text"
+                  ],
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "observed",
+                        "inferred",
+                        "proposed"
+                      ]
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "architecture_findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "text"
+        ],
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "major",
+              "minor",
+              "trivial"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "line",
+          "severity",
+          "category",
+          "effort",
+          "title",
+          "body",
+          "verified",
+          "agent_prompt"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Repo-relative path of the file in the PR head."
+          },
+          "line": {
+            "type": "integer",
+            "description": "Last line (PR head numbering) the finding points at."
+          },
+          "start_line": {
+            "type": "integer",
+            "description": "First line of a multi-line range; omit for one line."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "major",
+              "minor",
+              "trivial"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "Functional Correctness",
+              "Security",
+              "Data Integrity & Integration",
+              "Reliability & Error Handling",
+              "Concurrency",
+              "Performance",
+              "Repo Conventions",
+              "Maintainability",
+              "Testing",
+              "Accessibility",
+              "Documentation"
+            ]
+          },
+          "effort": {
+            "type": "string",
+            "enum": [
+              "Quick win",
+              "Moderate effort",
+              "Significant effort"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "One imperative sentence ending in a period, for example: Wait for the runs list before computing the run outcome."
+          },
+          "body": {
+            "type": "string",
+            "description": "Markdown explanation: what goes wrong, when, and the evidence (file:line refs). No headings."
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "false when the code alone cannot settle it; it is then shown as an unverified possible risk."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional step-by-step reproduction of the failure."
+          },
+          "expected": {
+            "type": "string",
+            "description": "Optional: the behaviour that should happen (with steps)."
+          },
+          "suggestion": {
+            "type": "string",
+            "description": "Optional exact replacement text for lines start_line..line (GitHub one-click suggestion). Only when the fix fits those lines."
+          },
+          "diff": {
+            "type": "string",
+            "description": "Optional unified diff of a proposed fix when it spans other lines or files."
+          },
+          "agent_prompt": {
+            "type": "string",
+            "description": "Self-contained instruction an AI coding agent can act on to fix this, naming the code to change and what to preserve."
+          }
+        }
+      }
+    },
+    "prior_threads": {
+      "type": "array",
+      "description": "One entry per open thread listed in prior-threads.json.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "thread_id",
+          "status",
+          "note"
+        ],
+        "properties": {
+          "thread_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "addressed",
+              "dismissed",
+              "open"
+            ],
+            "description": "addressed: the code now fixes it. dismissed: a maintainer reply shows the finding was wrong or accepted as-is. open: still applies."
+          },
+          "note": {
+            "type": "string",
+            "description": "One sentence: what fixed it, why it is dismissed, or what still remains."
+          },
+          "commit": {
+            "type": "string",
+            "description": "Short sha of the commit that fixed it, when addressed."
+          }
+        }
+      }
+    },
+    "pre_merge_checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "status",
+          "explanation"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "passed",
+              "warning",
+              "failed"
+            ]
+          },
+          "explanation": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
