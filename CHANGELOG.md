@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.12] - 2026-12-21
+
+A local build dashboard for the new GitHub store-builds pipeline: start, watch, approve and download store builds from one page on your own PC.
+
+### Added
+- **tools/build-dashboard** (`pnpm build-dashboard`, http://127.0.0.1:5199). It's a private dev tool outside `apps/`, so it's never shipped or released.
+  - **Builds list** with filters and a banner when a run is waiting for approval.
+  - **New build:** pick targets and the submit toggle; it starts Store builds on main and opens the run.
+  - **Run page:** Approve or Reject for the `store-release` gate (with an extra confirmation when the run submits), live step status, searchable logs for finished jobs with "jump to first error", artifact downloads, Cancel and Re-run failed. It only acts on runs from the two store workflows.
+  - **Settings:** the GitHub token is stored in Windows Credential Manager and verified against GitHub.
+- Local only: bound to 127.0.0.1 with Host, Origin and CSRF checks. Credentials stay server-side, and it's read-only toward the stores.
+
 ## [0.17.11] - 2026-12-20
 
 tv-mobile: the phone app now opens on Airwave's launch screen and animated logo intro, like the TV apps.
