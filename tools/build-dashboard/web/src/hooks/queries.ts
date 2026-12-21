@@ -4,7 +4,7 @@ import type { TargetKey } from "@shared/targets";
 
 import { api } from "@/lib/api";
 
-/** Active runs poll every 5 s (GitHub answers 304s for free); idle lists every 30 s. Only while the tab is visible. */
+/** Active runs poll every 5 s (GitHub answers 304s for free); idle lists every 30 s. */
 const ACTIVE_MS = 5_000;
 const IDLE_MS = 30_000;
 
@@ -25,6 +25,8 @@ export function useRuns(enabled = true) {
     queryFn: api.runs,
     enabled,
     refetchInterval: (q) => (q.state.data?.some(isActive) ? ACTIVE_MS : IDLE_MS),
+    // Keeps the waiting count and approval notifications current while the tab is in the background (304s are free).
+    refetchIntervalInBackground: true,
   });
 }
 
@@ -34,6 +36,30 @@ export function useRun(id: number) {
     queryFn: () => api.run(id),
     refetchInterval: (q) => (!q.state.data || isActive(q.state.data.run) ? ACTIVE_MS : IDLE_MS * 2),
   });
+}
+
+/** Build records only change when a run's artifacts do, so they're fetched once the run settles. */
+export function useRunRecords(id: number, settled: boolean) {
+  return useQuery({ queryKey: [...keys.run(id), "records", settled], queryFn: () => api.records(id), enabled: settled, staleTime: 5 * 60_000 });
+}
+
+export function useListRecords(ids: number[]) {
+  return useQuery({
+    queryKey: ["records", ids],
+    queryFn: () => api.recordsFor(ids),
+    enabled: ids.length > 0,
+    staleTime: 5 * 60_000,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useChanges(id: number, enabled: boolean) {
+  return useQuery({ queryKey: [...keys.run(id), "changes"], queryFn: () => api.changes(id), enabled, staleTime: 10 * 60_000 });
+}
+
+export function useSubmitBuild(id: number) {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (target: TargetKey) => api.submitBuild(id, target), onSuccess: () => invalidate(id) });
 }
 
 export function useJobLog(jobId: number, finished: boolean, enabled: boolean) {

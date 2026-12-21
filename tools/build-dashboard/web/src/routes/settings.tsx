@@ -8,7 +8,10 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/layout";
+import { Switch } from "@airwave/ui/components/switch";
+
 import { useGitHubToken, useSettings } from "@/hooks/queries";
+import { useNotifyPreference } from "@/hooks/use-waiting-alerts";
 import { relativeTime } from "@/lib/format";
 
 const DAY = 86_400_000;
@@ -36,6 +39,7 @@ export function SettingsPage() {
           </ul>
         </FramePanel>
       </Frame>
+      <NotificationsFrame />
       {settings.data?.rateLimit && (
         <p className="mt-3 text-muted-foreground text-xs">
           GitHub API: {settings.data.rateLimit.remaining.toLocaleString()} of {settings.data.rateLimit.limit.toLocaleString()} requests left this
@@ -43,6 +47,25 @@ export function SettingsPage() {
         </p>
       )}
     </>
+  );
+}
+
+function NotificationsFrame() {
+  const notify = useNotifyPreference();
+  return (
+    <Frame className="mt-4">
+      <FrameHeader>
+        <FrameTitle>Notifications</FrameTitle>
+        <FrameDescription>While the dashboard is open (even in a background tab), it can alert you when a run starts waiting for approval.</FrameDescription>
+      </FrameHeader>
+      <FramePanel>
+        <label className="flex items-center gap-3 text-sm">
+          <Switch checked={notify.on} disabled={notify.permission === "unsupported" || (notify.permission === "denied" && !notify.on)} onCheckedChange={(v) => void notify.set(v)} />
+          Desktop notification when a run waits for store-release approval
+        </label>
+        {notify.permission === "denied" && <p className="mt-2 text-muted-foreground text-sm">Notifications are blocked for this site in the browser's settings.</p>}
+      </FramePanel>
+    </Frame>
   );
 }
 

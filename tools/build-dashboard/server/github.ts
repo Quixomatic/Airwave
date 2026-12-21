@@ -107,6 +107,33 @@ export class GitHub {
   }
 
   /**
+   * A byte-range reader over a redirected download (artifact zips), so small files can be pulled out of a large archive.
+   * If the blob host ignores Range and sends the whole body, that body is kept and sliced instead. Null on 404/410.
+   */
+  async rangeReader(path: string): Promise<((start: number, end: number) => Promise<Uint8Array>) | null> {
+    const headers = await this.headers();
+    const res = await this.fetchImpl(API + path, { headers, redirect: "manual" });
+    this.note(res);
+    if (res.status === 404 || res.status === 410) return null;
+    const location = res.headers.get("location");
+    if (res.status < 300 || res.status >= 400 || !location) return this.fail(res);
+    let whole: Uint8Array | null = null;
+    return async (start, end) => {
+      if (whole) return whole.subarray(start, end + 1);
+      const blob = await this.fetchImpl(location, { headers: { Range: `bytes=${start}-${end}`, "User-Agent": "airwave-build-dashboard" } });
+      if (blob.status === 206) return new Uint8Array(await blob.arrayBuffer());
+      if (blob.ok) {
+        // The host ignored Range. Buffer the body once, but not an unreasonably large one.
+        const length = Number(blob.headers.get("content-length") ?? 0);
+        if (length > 1024 * 1024 * 1024) throw new GitHubError(502, "The artifact host ignored Range on a very large file");
+        whole = new Uint8Array(await blob.arrayBuffer());
+        return whole.subarray(start, end + 1);
+      }
+      throw new GitHubError(blob.status, "Artifact read failed (" + blob.status + ")");
+    };
+  }
+
+  /**
    * Endpoints that answer with a 302 to a short-lived blob URL (job logs, artifact zips). The redirect is followed by
    * hand without the Authorization header, so the token never goes to the blob host. Null on 404/410.
    */

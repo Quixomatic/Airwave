@@ -86,6 +86,39 @@ export interface RunDetail {
   artifacts: Artifact[];
 }
 
+/** One target's <target>.json record from a store-builds (or submit-store-build) artifact. */
+export interface BuildRecord {
+  target: TargetKey;
+  app: string;
+  platform: string;
+  profile: string;
+  version: string;
+  buildNumber: number | null;
+  sha: string;
+  file: string;
+  sizeBytes: number | null;
+  buildMinutes: number | null;
+  /** "not requested", "failed", or where it went (e.g. "TestFlight (altool)"). */
+  submit: string;
+  validation: string | null;
+  artifactId: number;
+  artifactName: string;
+}
+
+export interface ChangeCommit {
+  sha: string;
+  message: string;
+  author: string | null;
+}
+
+/** Commits between the previous store-builds run that built one of the same targets and this one. */
+export interface ChangeSet {
+  baseRunId: number | null;
+  baseSha: string | null;
+  commits: ChangeCommit[];
+  total: number;
+}
+
 export interface Session {
   csrf: string;
   repo: string;

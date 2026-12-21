@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 import { serveStatic } from "hono/bun";
 
 import { createApp } from "./app";
+import { defaultCachePath } from "./cache";
 import { osSecretStore } from "./secrets";
 
 const HOST = "127.0.0.1";
@@ -11,7 +12,7 @@ const PORT = Number(process.env.BUILD_DASHBOARD_PORT ?? 5199);
 const DEV = process.argv.includes("--dev");
 const DIST = join(import.meta.dir, "..", "dist");
 
-const { app } = createApp({ secrets: osSecretStore, ports: DEV ? [PORT, PORT - 1] : [PORT] });
+const { app } = createApp({ secrets: osSecretStore, ports: DEV ? [PORT, PORT - 1] : [PORT], cachePath: defaultCachePath() });
 
 if (existsSync(join(DIST, "index.html"))) {
   // hono/bun's serveStatic resolves against the working directory.

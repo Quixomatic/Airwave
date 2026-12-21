@@ -3,11 +3,13 @@ import { randomBytes } from "node:crypto";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 
-import { REPO_SLUG, TARGET_KEYS } from "../shared/targets";
+import { REPO_SLUG, SUBMITTABLE, TARGET_KEYS } from "../shared/targets";
 import type { Session } from "../shared/types";
+import { Cache } from "./cache";
 import { GitHub, GitHubError } from "./github";
 import { localGuard, securityHeaders } from "./security";
 import type { SecretStore } from "./secrets";
+import { RecordsService } from "./services/records";
 import { RunsService } from "./services/runs";
 import { SettingsService } from "./services/settings";
 
@@ -17,6 +19,8 @@ export interface AppOptions {
   ports: number[];
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   csrf?: string;
+  /** SQLite cache file; ":memory:" (the default) keeps nothing between starts. */
+  cachePath?: string;
 }
 
 const id = z.coerce.number().int().positive();
@@ -24,6 +28,11 @@ const dispatchBody = z.object({
   targets: z.array(z.enum(TARGET_KEYS as [string, ...string[]])).min(1).max(TARGET_KEYS.length),
   submit: z.boolean(),
 });
+const submitBody = z.object({ target: z.enum(SUBMITTABLE as [string, ...string[]]) });
+const runIds = z
+  .string()
+  .transform((s) => s.split(",").filter(Boolean).map(Number))
+  .pipe(z.array(z.number().int().positive()).max(50));
 const reviewBody = z.object({ state: z.enum(["approved", "rejected"]), comment: z.string().max(1000).default("") });
 const tokenBody = z.object({ token: z.string().trim().min(20).max(400).regex(/^[A-Za-z0-9_]+$/, "That doesn't look like a GitHub token") });
 
@@ -53,7 +62,8 @@ function fail(c: Context, e: unknown) {
 export function createApp(opts: AppOptions) {
   const csrf = opts.csrf ?? randomBytes(32).toString("base64url");
   const gh = new GitHub(opts.secrets, opts.fetch);
-  const runs = new RunsService(gh);
+  const records = new RecordsService(gh, new Cache(opts.cachePath ?? ":memory:"));
+  const runs = new RunsService(gh, records);
   const settings = new SettingsService(opts.secrets, gh);
 
   const api = new Hono();
@@ -121,6 +131,51 @@ export function createApp(opts: AppOptions) {
     try {
       await runs.rerunFailed(id.parse(c.req.param("id")));
       return c.json({ ok: true });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.get("/runs/:id/records", async (c) => {
+    try {
+      const runId = id.parse(c.req.param("id"));
+      if (!(await runs.isStoreRun(runId))) return c.json({ error: "Not a store-builds or submit-store-build run" }, 404);
+      return c.json(await records.forRun(runId));
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  // Records for several runs at once (the Builds list). Runs that fail to load are left out.
+  api.get("/records", async (c) => {
+    try {
+      const ids = runIds.parse(c.req.query("runs") ?? "");
+      const out: Record<number, Awaited<ReturnType<typeof records.forRun>>> = {};
+      for (let i = 0; i < ids.length; i += 2) {
+        await Promise.all(
+          ids.slice(i, i + 2).map(async (runId) => {
+            try {
+              if (await runs.isStoreRun(runId)) out[runId] = await records.forRun(runId);
+            } catch {
+              /* skip */
+            }
+          }),
+        );
+      }
+      return c.json(out);
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.post("/runs/:id/submit", async (c) => {
+    try {
+      const { target } = submitBody.parse(await jsonBody(c));
+      return c.json(await runs.submitBuild(id.parse(c.req.param("id")), target as (typeof SUBMITTABLE)[number]));
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.get("/runs/:id/changes", async (c) => {
+    try {
+      return c.json(await runs.changes(id.parse(c.req.param("id"))));
     } catch (e) {
       return fail(c, e);
     }
