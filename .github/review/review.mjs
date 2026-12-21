@@ -30,7 +30,7 @@ const SECRET_RE = /\b(?:sk-ant-[A-Za-z0-9_-]{8,}|gh[opsur]_[A-Za-z0-9]{20,}|gith
 const SHA_RE = /<!-- airwave-review:last-reviewed-sha:([0-9a-f]{40}) -->/;
 const MAX_BODY = 60000;
 
-async function gh(method, path, body, { allow = [] } = {}) {
+async function gh(method, path, body, { allow = [], token = env.GH_TOKEN } = {}) {
   if (env.DRY_RUN && method !== "GET" && !path.endsWith("/graphql")) {
     const f = join(CTX, "dry-run.jsonl");
     appendFileSync(f, JSON.stringify({ method, path, body }) + "\n");
@@ -39,7 +39,7 @@ async function gh(method, path, body, { allow = [] } = {}) {
   const res = await fetch(path.startsWith("http") ? path : API + path, {
     method,
     headers: {
-      authorization: "Bearer " + env.GH_TOKEN,
+      authorization: "Bearer " + token,
       accept: "application/vnd.github+json",
       "x-github-api-version": "2022-11-28",
       "content-type": "application/json",
@@ -55,12 +55,12 @@ async function gh(method, path, body, { allow = [] } = {}) {
   return { status: res.status, data };
 }
 
-async function graphql(query, variables) {
+async function graphql(query, variables, token = env.GH_TOKEN) {
   if (env.DRY_RUN && query.startsWith("mutation")) {
     appendFileSync(join(CTX, "dry-run.jsonl"), JSON.stringify({ graphql: query.slice(0, 40), variables }) + "\n");
     return {};
   }
-  const { data } = await gh("POST", "/graphql", { query, variables });
+  const { data } = await gh("POST", "/graphql", { query, variables }, { token });
   if (data.errors) throw new Error("GraphQL: " + JSON.stringify(data.errors).slice(0, 500));
   return data.data;
 }
@@ -150,6 +150,7 @@ async function start() {
   if (env.TRIGGER_COMMENT_ID) {
     await gh("POST", "/repos/" + REPO + "/issues/comments/" + env.TRIGGER_COMMENT_ID + "/reactions", { content: "eyes" }, { allow: [422] });
   }
+  output("check_run_id", String(check.data.id));
   saveState({ check_run_id: check.data.id, walkthrough_id: commentId, head_sha: headSha, previous_sha: existing?.body.match(SHA_RE)?.[1] || null });
 }
 
@@ -158,7 +159,16 @@ function commentableLines(patch) {
   const map = {};
   let file = null;
   let line = 0;
+  let oldLeft = 0;
+  let newLeft = 0;
   for (const raw of patch.split("\n")) {
+    if (oldLeft > 0 || newLeft > 0) {
+      if (raw.startsWith("\\")) continue;
+      const c = raw[0];
+      if (c === "+" || c === " " || raw === "") { if (file) map[file].push(line); line++; newLeft--; }
+      if (c === "-" || c === " " || raw === "") oldLeft--;
+      continue;
+    }
     if (raw.startsWith("diff --git ")) { file = null; continue; }
     if (raw.startsWith("+++ ")) {
       const p = raw.slice(4).trim();
@@ -166,10 +176,12 @@ function commentableLines(patch) {
       if (file) map[file] = [];
       continue;
     }
-    const h = raw.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (h) { line = Number(h[1]); continue; }
-    if (!file || raw.startsWith("--- ") || raw.startsWith("\\")) continue;
-    if (raw.startsWith("+") || raw.startsWith(" ")) { map[file].push(line); line++; }
+    const h = raw.match(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (h) {
+      oldLeft = h[1] === undefined ? 1 : Number(h[1]);
+      line = Number(h[2]);
+      newLeft = h[3] === undefined ? 1 : Number(h[3]);
+    }
   }
   const ranges = {};
   for (const [f, lines] of Object.entries(map)) {
@@ -189,7 +201,7 @@ async function priorThreads() {
   let cursor = null;
   for (let i = 0; i < 20; i++) {
     const d = await graphql(
-      "query($o:String!,$n:String!,$pr:Int!,$c:String){repository(owner:$o,name:$n){pullRequest(number:$pr){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor}nodes{id isResolved isOutdated path line startLine comments(first:50){nodes{databaseId author{login} authorAssociation body createdAt}}}}}}}",
+      "query($o:String!,$n:String!,$pr:Int!,$c:String){repository(owner:$o,name:$n){pullRequest(number:$pr){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor}nodes{id isResolved isOutdated path line startLine comments(first:100){nodes{databaseId author{login} authorAssociation body createdAt}}}}}}}",
       { o: owner, n: name, pr: PR, c: cursor },
     );
     const page = d.repository.pullRequest.reviewThreads;
@@ -391,8 +403,8 @@ function renderWalkthrough(r, st, meta) {
     out.push(details("<strong>Pre-merge checks: " + sum + "</strong>", tbl), "");
   }
   out.push(details("ℹ️ Review info", reviewInfo(st, meta)), "");
-  out.push(footer(), "", MARK.sha(st.head_sha));
-  return clip(out.join("\n"));
+  out.push(footer());
+  return clip(out.join("\n")) + "\n\n" + MARK.sha(st.head_sha);
 }
 
 function reviewInfo(st, meta) {
@@ -446,9 +458,14 @@ function renderReviewBody(r, st, inline, outside, prior, meta) {
     out.push(st.re_review ? "No new actionable comments in this review." : "No actionable comments. The changes look good to merge from this review's point of view.", "");
   }
   if (prior.length) {
-    const lab = { addressed: "✅ Addressed", dismissed: "💬 Resolved after discussion", open: "⏳ Still open" };
-    let inner = prior.map((p) => "- " + lab[p.status] + " · \`" + p.path + "\` line " + (p.line ?? "?") + ": " + p.title + (p.note ? " — " + p.note : "")).join("\n");
-    out.push(details("Earlier comments · " + prior.filter((p) => p.status !== "open").length + " resolved, " + prior.filter((p) => p.status === "open").length + " still open", inner, true), "");
+    const label = (p) =>
+      p.status === "open" ? "⏳ Still open"
+      : p.outcome === "resolved" ? (p.status === "addressed" ? "✅ Addressed" : "💬 Resolved after discussion")
+      : p.outcome === "stale" ? "⏸️ Looked fixed at the reviewed commit; not resolved because the branch has moved since"
+      : "⚠️ Looked " + (p.status === "addressed" ? "fixed" : "settled") + "; the thread could not be resolved";
+    const inner = prior.map((p) => "- " + label(p) + " · `" + p.path + "` line " + (p.line ?? "?") + ": " + p.title + (p.note ? " — " + p.note : "")).join("\n");
+    const done = prior.filter((p) => p.outcome === "resolved").length;
+    out.push(details("Earlier comments · " + done + " resolved, " + (prior.length - done) + " still open", inner, true), "");
   }
   out.push(renderSecurity(r.security, short(st.head_sha)), "");
   const all = [...inline, ...outside];
@@ -479,9 +496,11 @@ async function liveState() {
   st.head_sha = env.HEAD_SHA;
   const wt = await findWalkthrough();
   st.walkthrough_id = wt?.id || null;
-  const { data } = await gh("GET", "/repos/" + REPO + "/commits/" + env.HEAD_SHA + "/check-runs?check_name=" + encodeURIComponent(CHECK_NAME) + "&filter=latest");
-  const run = (data.check_runs || []).find((c) => c.app?.slug + "[bot]" === BOT && c.status !== "completed");
-  st.check_run_id = run?.id || (env.DRY_RUN ? st.check_run_id : null);
+  st.check_run_id = null;
+  if (env.CHECK_RUN_ID) {
+    const { status, data } = await gh("GET", "/repos/" + REPO + "/check-runs/" + env.CHECK_RUN_ID, undefined, { allow: [404] });
+    if (status === 200 && data.app?.slug + "[bot]" === BOT && data.head_sha === env.HEAD_SHA && data.name === CHECK_NAME) st.check_run_id = data.id;
+  }
   if (env.DRY_RUN && !st.walkthrough_id) st.walkthrough_id = loadState().walkthrough_id;
   return st;
 }
@@ -519,6 +538,7 @@ async function finish() {
     return c;
   });
 
+  await settleThreads(prior);
   const body = renderReviewBody(r, st, inline, outside, prior, meta);
   let posted = await gh("POST", "/repos/" + REPO + "/pulls/" + PR + "/reviews", { commit_id: st.head_sha, event: "COMMENT", body, comments }, { allow: [422] });
   if (posted.status === 422) {
@@ -527,20 +547,6 @@ async function finish() {
     posted = await gh("POST", "/repos/" + REPO + "/pulls/" + PR + "/reviews", { commit_id: st.head_sha, event: "COMMENT", body: retryBody, comments: [] });
   }
 
-  for (const p of prior) {
-    if (p.status === "open") continue;
-    const first = await gh("GET", "/repos/" + REPO + "/pulls/comments/" + firstCommentId(p.thread), undefined, { allow: [404] });
-    if (first.status === 200 && first.data.user?.login === BOT) {
-      const tag = p.status === "addressed" ? "\n\n✅ Addressed" + (p.commit ? " in commit " + short(p.commit) : "") : "\n\n💬 Resolved after discussion";
-      if (!first.data.body.includes("✅ Addressed") && !first.data.body.includes("💬 Resolved after discussion")) {
-        await gh("PATCH", "/repos/" + REPO + "/pulls/comments/" + first.data.id, { body: clip(first.data.body + tag) });
-      }
-      if (p.note) {
-        await gh("POST", "/repos/" + REPO + "/pulls/" + PR + "/comments/" + first.data.id + "/replies", { body: clip((p.status === "addressed" ? "✅ " : "💬 ") + p.note + "\n\n<sub>" + NAME + "</sub>") }, { allow: [422] });
-      }
-    }
-    await graphql("mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}", { id: p.thread_id }).catch((e) => console.log("resolve failed: " + e.message));
-  }
 
   if (st.walkthrough_id) await gh("PATCH", "/repos/" + REPO + "/issues/comments/" + st.walkthrough_id, { body: renderWalkthrough(r, st, meta) });
   else await gh("POST", "/repos/" + REPO + "/issues/" + PR + "/comments", { body: renderWalkthrough(r, st, meta) });
@@ -560,11 +566,37 @@ async function finish() {
       ),
     },
   });
-  console.log("Posted review " + posted.data.html_url + " with " + inline.length + " inline, " + outside.length + " outside-diff, " + prior.filter((p) => p.status !== "open").length + " resolved threads");
+  console.log("Posted review " + posted.data.html_url + " with " + inline.length + " inline, " + outside.length + " outside-diff, " + prior.filter((p) => p.outcome === "resolved").length + " resolved threads");
 }
 
-function firstCommentId(thread) {
-  return thread.first_id;
+// Resolve a thread only when the branch still points at the reviewed commit, and record
+// what actually happened so the review never claims a resolution GitHub refused.
+async function settleThreads(prior) {
+  const todo = prior.filter((p) => p.status !== "open");
+  if (!todo.length) return;
+  const { data: pr } = await gh("GET", "/repos/" + REPO + "/pulls/" + PR);
+  const moved = pr.head.sha !== env.HEAD_SHA;
+  for (const p of todo) {
+    if (moved) { p.outcome = "stale"; continue; }
+    if (!env.RESOLVE_TOKEN && !env.DRY_RUN) { p.outcome = "unresolved"; continue; }
+    try {
+      await graphql("mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}", { id: p.thread_id }, env.RESOLVE_TOKEN);
+      p.outcome = "resolved";
+    } catch (err) {
+      console.log("resolve failed: " + err.message);
+      p.outcome = "unresolved";
+      continue;
+    }
+    const first = await gh("GET", "/repos/" + REPO + "/pulls/comments/" + p.thread.first_id, undefined, { allow: [404] });
+    if (first.status !== 200 || !isBot(first.data.user?.login)) continue;
+    const tag = p.status === "addressed" ? "\n\n✅ Addressed" + (p.commit ? " in commit " + short(p.commit) : "") : "\n\n💬 Resolved after discussion";
+    if (!first.data.body.includes("✅ Addressed") && !first.data.body.includes("💬 Resolved after discussion")) {
+      await gh("PATCH", "/repos/" + REPO + "/pulls/comments/" + first.data.id, { body: clip(first.data.body + tag) });
+    }
+    if (p.note) {
+      await gh("POST", "/repos/" + REPO + "/pulls/" + PR + "/comments/" + first.data.id + "/replies", { body: clip((p.status === "addressed" ? "✅ " : "💬 ") + p.note + "\n\n<sub>" + NAME + "</sub>") }, { allow: [422] });
+    }
+  }
 }
 
 // ---------------------------------------------------------------- fail

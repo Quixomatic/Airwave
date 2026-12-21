@@ -20,7 +20,7 @@ A re-review focuses new findings on the commits since the last reviewed one, and
 | `app-manifest.json`, `create-app.html` | GitHub App manifest and a one-click page to create the App. |
 | `assets/` | Avatar and the in-progress animation. |
 
-The workflow has three jobs. **prepare** checks the trigger and posts the check run and the in-progress comment. **review** runs Claude with read-only tools and the read-only job token, and hands over only its JSON result. **post** runs on a fresh runner that never ran Claude or checked out the pull request head, mints the App token and posts the review. (On a ready-for-review trigger its scripts still come from the pull request's merge commit, like any `pull_request` workflow.) The App has contents write only because GitHub requires it to resolve review threads; that token exists only in the post job.
+The workflow has three jobs. **prepare** checks the trigger and posts the check run and the in-progress comment. **review** runs Claude with read-only tools and the read-only job token, and hands over only its JSON result. **post** runs on a fresh runner that never ran Claude or checked out the pull request head, mints the App token and posts the review. (On a ready-for-review trigger its scripts still come from the pull request's merge commit, like any `pull_request` workflow.) The App has contents write only because GitHub requires it to resolve review threads; a separate token with that permission is minted only in the post job, just for resolving threads.
 
 On a comment trigger, the workflow, prompt and script come from the default branch, so a pull request cannot change how it is reviewed. On a ready-for-review trigger they come from the pull request, as with any `pull_request` workflow, which is why only same-repository pull requests run.
 
@@ -32,11 +32,11 @@ To try it without posting anything, use **Actions → Airwave Review → Run wor
 2. **Store its credentials** (within an hour of step 1), replacing `CODE`:
 
    ```sh
-   gh api -X POST /app-manifests/CODE/conversions > /tmp/app.json
-   gh variable set AIRWAVE_REVIEW_CLIENT_ID --repo Quixomatic/Airwave --body "$(jq -r .client_id /tmp/app.json)"
-   jq -r .pem /tmp/app.json | gh secret set AIRWAVE_REVIEW_PRIVATE_KEY --repo Quixomatic/Airwave
-   jq -r .html_url /tmp/app.json
-   rm /tmp/app.json
+   (umask 077; app=$(mktemp); trap 'rm -f "$app"' EXIT
+   gh api -X POST /app-manifests/CODE/conversions > "$app"
+   gh variable set AIRWAVE_REVIEW_CLIENT_ID --repo Quixomatic/Airwave --body "$(jq -r .client_id "$app")"
+   jq -r .pem "$app" | gh secret set AIRWAVE_REVIEW_PRIVATE_KEY --repo Quixomatic/Airwave
+   jq -r .html_url "$app")
    ```
 3. **Install it** on Quixomatic/Airwave only: open the App's page, choose *Install App*, then *Only select repositories*.
 4. **Set the avatar:** on the App's settings page, upload `assets/avatar.png` under *Display information*.

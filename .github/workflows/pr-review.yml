@@ -80,6 +80,7 @@ jobs:
       trigger: ${{ steps.pr.outputs.trigger }}
       note: ${{ steps.pr.outputs.note }}
       bot: ${{ steps.app.outputs.app-slug }}[bot]
+      check_run_id: ${{ steps.start.outputs.check_run_id }}
     steps:
       - name: Resolve pull request
         id: pr
@@ -94,6 +95,17 @@ jobs:
             echo "::notice::Skipping PR #$PR_NUMBER: its branch is not in $GITHUB_REPOSITORY."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
+            perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$GITHUB_ACTOR/permission" --jq .permission 2>/dev/null || echo none)
+            case "$perm" in
+              admin|maintain|write) ;;
+              *)
+                echo "::notice::Skipping: $GITHUB_ACTOR has $perm access, and comment triggers need write access."
+                echo "skip=true" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+            esac
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "head_sha=$(jq -r .head.sha <<<"$pr")" >> "$GITHUB_OUTPUT"
@@ -132,6 +144,7 @@ jobs:
 
       - name: Post in-progress status
         if: steps.pr.outputs.skip != 'true'
+        id: start
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           BOT_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
@@ -169,6 +182,12 @@ jobs:
           ref: ${{ needs.prepare.outputs.head_sha }}
           fetch-depth: 0
           persist-credentials: false
+
+      # Claude Code loads project MCP servers, hooks and settings from the working tree.
+      # The action restores these from the base branch on PR events, but not on manual
+      # runs, so drop the PR's copies for every trigger.
+      - name: Remove PR-supplied Claude configuration
+        run: rm -rf .mcp.json .claude .claude.json CLAUDE.local.md
 
       - name: Gather review context
         id: ctx
@@ -233,6 +252,7 @@ jobs:
       BOT_LOGIN: ${{ needs.prepare.outputs.bot }}
       HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
       TRIGGER: ${{ needs.prepare.outputs.trigger }}
+      CHECK_RUN_ID: ${{ needs.prepare.outputs.check_run_id }}
     steps:
       - name: Mint Airwave Review token
         id: app
@@ -241,8 +261,19 @@ jobs:
           client-id: ${{ vars.AIRWAVE_REVIEW_CLIENT_ID }}
           private-key: ${{ secrets.AIRWAVE_REVIEW_PRIVATE_KEY }}
           permission-checks: write
-          permission-contents: write
           permission-issues: write
+          permission-pull-requests: write
+
+      # GitHub requires contents: write to resolve review threads. Optional: without the
+      # grant the review still posts and earlier threads are listed as not resolved.
+      - name: Mint thread-resolution token
+        id: resolve
+        continue-on-error: true
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AIRWAVE_REVIEW_CLIENT_ID }}
+          private-key: ${{ secrets.AIRWAVE_REVIEW_PRIVATE_KEY }}
+          permission-contents: write
           permission-pull-requests: write
 
       - name: Check out reviewer files (trusted)
@@ -264,6 +295,7 @@ jobs:
         if: needs.review.result == 'success'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
+          RESOLVE_TOKEN: ${{ steps.resolve.outputs.token }}
           RESULT_FILE: ${{ env.CTX_DIR }}/result.json
         run: node .github/review/review.mjs finish
 
