@@ -12,7 +12,7 @@ A re-review focuses new findings on the commits since the last reviewed one, and
 
 ## Model and effort
 
-The first review of a pull request runs at the initial effort; every later one (an `@claude review` comment, or a pull request marked ready again after an earlier review) runs at the follow-up effort. The defaults come from these repository variables, with the workflow's fallbacks in brackets:
+A review started by the pull request itself (opened ready, or marked ready) runs at the initial effort the first time; an `@claude review` comment, or a pull request marked ready again after an earlier review, runs at the follow-up effort. The defaults come from these repository variables, with the workflow's fallbacks in brackets:
 
 | Variable | Default |
 | :- | :- |
