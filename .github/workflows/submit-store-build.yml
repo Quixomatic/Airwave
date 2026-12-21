@@ -29,11 +29,6 @@ jobs:
       RUN_ID: ${{ inputs.run_id }}
       TARGET: ${{ inputs.target }}
       GH_TOKEN: ${{ github.token }}
-      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-      GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-      APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-      APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
     steps:
       - uses: actions/checkout@v4
@@ -42,13 +37,17 @@ jobs:
         id: binary
         run: |
           case "$TARGET" in android_phone | android_tv) ext=aab ;; *) ext=ipa ;; esac
-          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/binaries"
-          file=$(find "$RUNNER_TEMP/binaries" -name "$TARGET.$ext" | head -1)
-          if [ -z "$file" ]; then
-            mapfile -t found < <(find "$RUNNER_TEMP/binaries" -name "*.$ext")
-            [ ${#found[@]} -eq 1 ] || { echo "::error::No unique .$ext for $TARGET in run $RUN_ID"; exit 1; }
-            file=${found[0]}
-          fi
+          read -r workflow conclusion sha < <(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json workflowName,conclusion,headSha --jq '[.workflowName, .conclusion, .headSha] | map(gsub(" "; "_")) | join(" ")')
+          [ "$workflow" = Store_builds ] || { echo "::error::Run $RUN_ID is not a Store builds run"; exit 1; }
+          echo "Run $RUN_ID: Store builds, $conclusion, sha $sha"
+          group=$(case "$TARGET" in apple_tv) echo "apple-tv-ipad apple-tv" ;; ipad) echo "apple-tv-ipad ipad" ;; *) echo "${TARGET//_/-}" ;; esac)
+          file=""
+          for name in $group; do
+            dir="$RUNNER_TEMP/binaries/$name"
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "store-$name" --dir "$dir" 2>/dev/null || continue
+            [ -f "$dir/$TARGET.$ext" ] && { file="$dir/$TARGET.$ext"; break; }
+          done
+          [ -n "$file" ] || { echo "::error::No $TARGET.$ext in run $RUN_ID"; exit 1; }
           ls -la "$file"
           echo "file=$file" >> "$GITHUB_OUTPUT"
           echo "dir=$(dirname "$file")" >> "$GITHUB_OUTPUT"
@@ -66,10 +65,17 @@ jobs:
         if: inputs.target != 'ipad' && inputs.target != 'apple_tv'
         run: |
           case "$TARGET" in android_phone | ios_phone) pnpm -C apps/tv-mobile install --frozen-lockfile ;; *) pnpm install --frozen-lockfile ;; esac
-          npm install -g eas-cli@28.3.1 && eas whoami
+          pnpm add -g eas-cli@28.3.1 && eas --version
 
       - name: Submit
-        run: .github/scripts/eas-store.sh submit "$TARGET" "${{ steps.binary.outputs.file }}"
+        env:
+          FILE: ${{ steps.binary.outputs.file }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ (inputs.target == 'android_phone' || inputs.target == 'android_tv') && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || '' }}
+          APPLE_API_KEY_ID: ${{ (inputs.target == 'ipad' || inputs.target == 'apple_tv') && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER_ID: ${{ (inputs.target == 'ipad' || inputs.target == 'apple_tv') && secrets.APPLE_API_ISSUER_ID || '' }}
+          APPLE_API_KEY_P8_BASE64: ${{ (inputs.target == 'ipad' || inputs.target == 'apple_tv') && secrets.APPLE_API_KEY_P8_BASE64 || '' }}
+        run: .github/scripts/eas-store.sh submit "$TARGET" "$FILE"
 
       - name: Upload the submit record
         if: always() && steps.binary.outputs.file != ''
