@@ -1,5 +1,9 @@
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
+/** Per-request deadline for store calls. The signal also aborts reading the body, so a stalled stream can't hang a panel. */
+export const STORE_TIMEOUT_MS = 20_000;
+export const deadline = () => AbortSignal.timeout(STORE_TIMEOUT_MS);
+
 export class StoreError extends Error {
   constructor(
     readonly source: string,

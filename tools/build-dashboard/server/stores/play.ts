@@ -1,4 +1,4 @@
-import { storeFail, StoreError, type Fetch } from "./http";
+import { deadline, storeFail, StoreError, type Fetch } from "./http";
 import { signJwt } from "./jwt";
 
 export interface PlayKey {
@@ -16,6 +16,7 @@ export interface PlayReleaseSummary {
 
 const API = "https://androidpublisher.googleapis.com/androidpublisher/v3";
 const SCOPE = "https://www.googleapis.com/auth/androidpublisher";
+const GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token";
 
 /** Pulls only what token exchange needs out of a Google service-account key file. */
 export function parseServiceAccount(json: string): PlayKey {
@@ -28,7 +29,8 @@ export function parseServiceAccount(json: string): PlayKey {
   if (raw.type !== "service_account" || !raw.client_email || !raw.private_key) throw new Error("That isn't a service-account JSON file");
   // Keep the key body only (no PEM armour or line breaks) so it fits the credential store.
   const body = raw.private_key.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, "").replace(/\s/g, "");
-  return { clientEmail: raw.client_email, privateKey: body, tokenUri: raw.token_uri ?? "https://oauth2.googleapis.com/token" };
+  // The signed assertion only ever goes to Google, whatever the file says.
+  return { clientEmail: raw.client_email, privateKey: body, tokenUri: GOOGLE_TOKEN_URI };
 }
 
 /** Google Play Developer API, read-only: the releases on each track (no edits are ever created). */
@@ -43,8 +45,9 @@ export class GooglePlay {
   private async auth(): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
     if (this.token && this.token.expires - 60 > now) return this.token.value;
-    const assertion = await signJwt("RS256", {}, { iss: this.key.clientEmail, scope: SCOPE, aud: this.key.tokenUri, iat: now, exp: now + 3600 }, this.key.privateKey);
-    const res = await this.fetchImpl(this.key.tokenUri, {
+    const assertion = await signJwt("RS256", {}, { iss: this.key.clientEmail, scope: SCOPE, aud: GOOGLE_TOKEN_URI, iat: now, exp: now + 3600 }, this.key.privateKey);
+    const res = await this.fetchImpl(GOOGLE_TOKEN_URI, {
+      signal: deadline(),
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString(),
@@ -58,6 +61,7 @@ export class GooglePlay {
   /** Releases on one track. A track the app doesn't use answers 404, which is an empty list. */
   async releases(packageName: string, track: string): Promise<PlayReleaseSummary[]> {
     const res = await this.fetchImpl(`${API}/applications/${packageName}/tracks/${track}/releases`, {
+      signal: deadline(),
       headers: { Authorization: `Bearer ${await this.auth()}` },
     });
     if (res.status === 404) return [];

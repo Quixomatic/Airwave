@@ -48,7 +48,9 @@ async function source<T>(configured: boolean, load: () => Promise<T[]>): Promise
  */
 export class StoresService {
   private cached: { at: number; value: StoreStatus } | null = null;
-  private inflight: Promise<StoreStatus> | null = null;
+  private inflight: { gen: number; promise: Promise<StoreStatus> } | null = null;
+  /** Bumped by invalidate(), so a load that started before a credential change can't repopulate the cache. */
+  private gen = 0;
 
   constructor(
     private secrets: SecretStore,
@@ -58,30 +60,50 @@ export class StoresService {
   ) {}
 
   invalidate(): void {
+    this.gen++;
     this.cached = null;
   }
 
   async status(force = false): Promise<StoreStatus> {
     if (!force && this.cached && Date.now() - this.cached.at < TTL_MS) return this.cached.value;
-    this.inflight ??= this.load().finally(() => (this.inflight = null));
-    const value = await this.inflight;
-    this.cached = { at: Date.now(), value };
+    const gen = this.gen;
+    if (!this.inflight || this.inflight.gen !== gen) {
+      const promise = this.load().finally(() => {
+        if (this.inflight?.promise === promise) this.inflight = null;
+      });
+      this.inflight = { gen, promise };
+    }
+    const value = await this.inflight.promise;
+    if (gen === this.gen) this.cached = { at: Date.now(), value };
     return value;
+  }
+
+  /** Clients built from one saved value, so a caller can label and check the same credential. */
+  ascFrom(value: string): AppStoreConnect {
+    return new AppStoreConnect(parseCredential<AscKey>(value, "App Store Connect key"), this.fetchImpl);
+  }
+
+  playFrom(value: string): GooglePlay {
+    return new GooglePlay(parseCredential<PlayKey>(value, "Play service account"), this.fetchImpl);
+  }
+
+  easFrom(value: string): Eas {
+    return new Eas(value, this.fetchImpl);
   }
 
   async asc(): Promise<AppStoreConnect | null> {
     const s = await this.secrets.get("asc-key");
-    return s ? new AppStoreConnect(parseCredential<AscKey>(s.value, "App Store Connect key"), this.fetchImpl) : null;
+    return s ? this.ascFrom(s.value) : null;
   }
 
   async play(): Promise<GooglePlay | null> {
     const s = await this.secrets.get("play-service-account");
-    return s ? new GooglePlay(parseCredential<PlayKey>(s.value, "Play service account"), this.fetchImpl) : null;
+    return s ? this.playFrom(s.value) : null;
   }
 
   async eas(): Promise<Eas | null> {
     const s = await this.secrets.get("expo-token");
-    return s ? new Eas(s.value, this.fetchImpl) : null;
+    return s ? this.easFrom(s.value) : null;
   }
 
   private async load(): Promise<StoreStatus> {

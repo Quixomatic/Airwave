@@ -54,14 +54,15 @@ export class SettingsService {
           await this.gh.get(`${REPO_PATH}/actions/workflows/${WORKFLOWS.build}`);
           return done(true, `Signed in as ${user.login}`, this.gh.tokenExpiresAt);
         }
+        // Each check uses the value read above, so the identity shown is the one that was verified.
         case "expo-token":
-          return done(true, `Signed in as ${await (await this.stores.eas())!.whoami()}`);
+          return done(true, `Signed in as ${await this.stores.easFrom(secret.value).whoami()}`);
         case "asc-key": {
-          const name = await (await this.stores.asc())!.appName(STORE_APPS[1].ascAppId);
+          const name = await this.stores.ascFrom(secret.value).appName(STORE_APPS[1].ascAppId);
           return done(true, `Key ${(JSON.parse(secret.value) as { keyId: string }).keyId} can read ${name}`);
         }
         case "play-service-account": {
-          await (await this.stores.play())!.releases(STORE_APPS[1].playPackage, "internal");
+          await this.stores.playFrom(secret.value).releases(STORE_APPS[1].playPackage, "internal");
           return done(true, `${(JSON.parse(secret.value) as { clientEmail: string }).clientEmail} can read ${STORE_APPS[1].playPackage}`);
         }
       }

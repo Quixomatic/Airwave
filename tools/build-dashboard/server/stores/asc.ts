@@ -1,5 +1,5 @@
 import type { ApplePlatform } from "../../shared/stores";
-import { storeFail, type Fetch } from "./http";
+import { deadline, storeFail, type Fetch } from "./http";
 import { signJwt } from "./jwt";
 
 export interface AscKey {
@@ -45,7 +45,7 @@ export class AppStoreConnect {
   }
 
   private async get<T>(path: string): Promise<T> {
-    const res = await this.fetchImpl(API + path, { headers: { Authorization: `Bearer ${await this.auth()}` } });
+    const res = await this.fetchImpl(API + path, { signal: deadline(), headers: { Authorization: `Bearer ${await this.auth()}` } });
     if (!res.ok) return storeFail("App Store Connect", res);
     return (await res.json()) as T;
   }

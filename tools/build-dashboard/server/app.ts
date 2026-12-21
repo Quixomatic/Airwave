@@ -124,7 +124,7 @@ export function createApp(opts: AppOptions) {
   });
   api.delete("/settings/:name", async (c) => {
     const name = c.req.param("name");
-    if (!(name in SECRETS)) return c.json({ error: "Unknown credential" }, 404);
+    if (!Object.hasOwn(SECRETS, name)) return c.json({ error: "Unknown credential" }, 404);
     await settings.clear(name as SecretName);
     return c.json(await settings.status());
   });

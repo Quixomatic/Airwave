@@ -74,15 +74,19 @@ describe("Google Play client", () => {
   test("keeps only the fields token exchange needs", () => {
     const key = parseServiceAccount(JSON.stringify({ type: "service_account", client_email: "sa@x.iam", private_key: "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n", private_key_id: "secret-id", project_id: "p" }));
     expect(key).toEqual({ clientEmail: "sa@x.iam", privateKey: "AAAA", tokenUri: "https://oauth2.googleapis.com/token" });
+    // A file can't redirect the signed assertion elsewhere.
+    const evil = parseServiceAccount(JSON.stringify({ type: "service_account", client_email: "sa@x.iam", private_key: "AAAA", token_uri: "https://evil.example/token" }));
+    expect(evil.tokenUri).toBe("https://oauth2.googleapis.com/token");
     expect(() => parseServiceAccount("{}")).toThrow("service-account");
   });
 
   test("exchanges a JWT for a token, then reads track releases (404 = none)", async () => {
     const { pem } = await pkcs8Pem("RS256");
     const calls: string[] = [];
-    const play = new GooglePlay({ clientEmail: "sa@x.iam", privateKey: pem, tokenUri: "https://oauth2.example/token" }, async (u, init) => {
+    const play = new GooglePlay({ clientEmail: "sa@x.iam", privateKey: pem, tokenUri: "https://evil.example/token" }, async (u, init) => {
       calls.push(`${init?.method ?? "GET"} ${u}`);
-      if (u === "https://oauth2.example/token") {
+      expect(init?.signal).toBeDefined();
+      if (u === "https://oauth2.googleapis.com/token") {
         expect(String(init?.body)).toContain("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer");
         return Response.json({ access_token: "ya29.x", expires_in: 3600 });
       }
@@ -213,6 +217,51 @@ describe("version rows: shared counters", () => {
     const rows = versionRows(status);
     expect(rows.find((r) => r.key === "tv-native-TV_OS")).toMatchObject({ store: 45, counterStore: 46 });
     expect(rows.filter((r) => r.appId === "tv-native" && r.icon !== "android").some(hasGap)).toBe(false);
+  });
+});
+
+describe("version rows: empty stores", () => {
+  test("a store that answered with no builds counts as having none, an unavailable one doesn't warn", () => {
+    const base: StoreStatus = {
+      testflight: { ok: true, error: null, items: [] },
+      play: { ok: false, error: "not-configured", items: [] },
+      eas: { ok: true, error: null, items: [] },
+      easVersions: { ok: true, error: null, items: [
+        { appId: "tv-mobile", platform: "IOS", applicationIdentifier: "com.airwave.mobile", storeVersion: "1", buildVersion: "1" },
+        { appId: "tv-mobile", platform: "ANDROID", applicationIdentifier: "com.airwave.mobile", storeVersion: "1", buildVersion: "1" },
+      ] },
+      appVersions: {},
+      fetchedAt: "",
+    };
+    const rows = versionRows(base);
+    expect(hasGap(rows.find((r) => r.key === "tv-mobile-IOS")!)).toBe(true);
+    expect(hasGap(rows.find((r) => r.key === "tv-mobile-android")!)).toBe(false);
+  });
+});
+
+describe("store status: credential changes", () => {
+  test("a load that started before invalidate() doesn't repopulate the cache", async () => {
+    const held: (() => void)[] = [];
+    let calls = 0;
+    const fetchImpl = async (u: string) => {
+      if (u.includes("/contents/apps/")) {
+        const n = ++calls;
+        if (n <= 2) await new Promise<void>((r) => held.push(r));
+        return Response.json({ content: Buffer.from(JSON.stringify({ expo: { version: n <= 2 ? "old" : "new" } })).toString("base64") });
+      }
+      return Response.json({}, { status: 404 });
+    };
+    const gh = new GitHub(memorySecretStore({ "github-token": "github_pat_x_aaaaaaaaaaaaaaaaaaaaaaaaaaaa" }), fetchImpl);
+    const stores = new StoresService(memorySecretStore(), gh, new Cache(":memory:"), fetchImpl);
+    const old = stores.status();
+    while (held.length < 2) await Bun.sleep(1);
+    stores.invalidate();
+    const fresh = await stores.status();
+    expect(fresh.appVersions["tv-native"]).toBe("new");
+    for (const r of held) r();
+    expect((await old).appVersions["tv-native"]).toBe("old");
+    // The old load finished last but didn't replace the cached fresh result.
+    expect(await stores.status()).toBe(fresh);
   });
 });
 

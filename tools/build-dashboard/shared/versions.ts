@@ -29,7 +29,8 @@ export function versionRows(s: StoreStatus): VersionRow[] {
   for (const app of STORE_APPS) {
     const easFor = (platform: "IOS" | "ANDROID") => num(s.easVersions.items.find((v) => v.appId === app.id && v.platform === platform)?.buildVersion);
     const appleNumbers = (builds: StoreStatus["testflight"]["items"]) => builds.map((b) => num(b.buildNumber)).filter((n): n is number => n !== null);
-    const counterStore = max(appleNumbers(s.testflight.items.filter((b) => b.appId === app.id)));
+    // A store that answered with no builds has received none (0); an unavailable one stays unknown (null).
+    const counterStore = s.testflight.ok ? (max(appleNumbers(s.testflight.items.filter((b) => b.appId === app.id))) ?? 0) : null;
     for (const platform of app.applePlatforms) {
       const builds = s.testflight.items.filter((b) => b.appId === app.id && b.platform === platform);
       rows.push({
@@ -64,7 +65,7 @@ export function versionRows(s: StoreStatus): VersionRow[] {
       eas: easFor("ANDROID"),
       store: best,
       storeWhere: where ? `Play ${where.track}` : null,
-      counterStore: best,
+      counterStore: s.play.ok ? (best ?? 0) : null,
       offStoreTargets: app.id === "tv-native" ? "Fire TV" : null,
       note: app.id === "tv-native" ? "Fire TV builds share this versionCode counter but ship outside Play." : null,
     });

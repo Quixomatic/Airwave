@@ -1,4 +1,4 @@
-import { storeFail, StoreError, type Fetch } from "./http";
+import { deadline, storeFail, StoreError, type Fetch } from "./http";
 
 const API = "https://api.expo.dev/graphql";
 
@@ -25,6 +25,7 @@ export class Eas {
 
   private async query<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
     const res = await this.fetchImpl(API, {
+      signal: deadline(),
       method: "POST",
       headers: { Authorization: `Bearer ${this.token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ query, variables }),

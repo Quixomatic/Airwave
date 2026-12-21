@@ -66,7 +66,7 @@ export function SubmissionsPage() {
         {(items) => (
           <ul className="divide-y">
             {items.map((b) => (
-              <li key={`${b.appId}-${b.platform}-${b.buildNumber}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-5 py-3">
+              <li key={`${b.appId}-${b.platform}-${b.version}-${b.buildNumber}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-5 py-3">
                 <span className="grid size-8 place-items-center rounded-lg bg-muted">
                   <BrandIcon icon={b.platform === "TV_OS" ? "appletv" : "apple"} />
                 </span>
@@ -104,8 +104,8 @@ export function SubmissionsPage() {
       >
         {(items) => (
           <ul className="divide-y">
-            {items.map((r, i) => (
-              <li key={`${r.packageName}-${r.track}-${i}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-5 py-3">
+            {items.map((r) => (
+              <li key={`${r.packageName}-${r.track}-${r.name}-${r.versionCodes.join(",")}-${r.state}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-5 py-3">
                 <span className="grid size-8 place-items-center rounded-lg bg-muted">
                   <BrandIcon icon="android" />
                 </span>
