@@ -10,6 +10,10 @@
 //
 // The compose copy also has its project name rewritten channelguide -> airwave, matched-line only, so installs
 // created through the script show as the "airwave" stack while the canonical repo compose is untouched.
+//
+// It also regenerates the two strings the home page and the Docker docs page display (app/(home)/compose.ts and
+// env-example.ts) from the root docker-compose.yml + .env.example, so the shown stack can't drift from the real one.
+// Those two files are committed; a dev/build rewrites them only when the root files changed — commit the result.
 
 import { execSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
@@ -52,7 +56,61 @@ const ASSETS = [
   ],
 ];
 
+const HOME = resolve(HERE, "../app/(home)");
+
+const lf = (text) => text.replace(/\r\n?/g, "\n");
+
+/** The repo compose as the site shows it: top comment header stripped, project name shown as airwave. */
+export function siteCompose(text) {
+  const lines = lf(text).split("\n");
+  let start = 0;
+  while (start < lines.length && lines[start].startsWith("#")) start++;
+  return lines
+    .slice(start)
+    .join("\n")
+    .replace(/^name: channelguide\n\n?/m, "name: airwave\n");
+}
+
+/** [sourcePath, outName, header comment, export name, transform] */
+const SITE_STRINGS = [
+  [
+    resolve(ROOT, "docker-compose.yml"),
+    "compose.ts",
+    "// The self-host stack shown on the site: the repo docker-compose.yml with its top comment header stripped and\n" +
+      "// the project name shown as airwave. GENERATED from the root file by scripts/sync-install-assets.mjs; don't edit.",
+    "COMPOSE",
+    siteCompose,
+  ],
+  [
+    resolve(ROOT, ".env.example"),
+    "env-example.ts",
+    "// The repo-root .env.example, shown next to compose.ts on the home page and the Docker docs page.\n" +
+      "// GENERATED from the root file by scripts/sync-install-assets.mjs; don't edit.",
+    "ENV_EXAMPLE",
+    lf,
+  ],
+];
+
+export function syncSiteStrings() {
+  for (const [src, name, header, exportName, transform] of SITE_STRINGS) {
+    try {
+      const out = `${header}\nexport const ${exportName} = ${JSON.stringify(transform(readFileSync(src, "utf8")))};\n`;
+      const target = resolve(HOME, name);
+      let current = "";
+      try {
+        current = lf(readFileSync(target, "utf8"));
+      } catch {}
+      if (current === out) continue;
+      writeFileSync(target, out);
+      console.log(`[sync-install-assets] regenerated app/(home)/${name} from ${src}`);
+    } catch (e) {
+      console.warn(`[sync-install-assets] couldn't regenerate app/(home)/${name}; keeping the committed copy. (${e.message})`);
+    }
+  }
+}
+
 export function syncInstallAssets() {
+  syncSiteStrings();
   mkdirSync(PUBLIC, { recursive: true });
   const marker = `airwave-build: ${commitSha()} ${new Date().toISOString()}`;
   for (const [src, name, transform] of ASSETS) {
