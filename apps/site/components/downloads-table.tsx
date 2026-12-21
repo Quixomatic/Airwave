@@ -103,7 +103,9 @@ export async function ClientDownloads() {
   const dl = await getHeroDownloads();
   const rows: Row[] = [
     { platform: "Apple TV", sub: "tvOS", Icon: FaApple, delivery: "Native app", href: APP_STORE_APPLE || undefined, getLabel: "App Store", external: true, status: "available" },
-    { platform: "iPad", sub: "iPadOS", Icon: FaApple, delivery: "Native app", href: APP_STORE_APPLE || undefined, getLabel: "App Store", external: true, status: "beta", statusLabel: "In review" },
+    { platform: "iPad", sub: "iPadOS", Icon: FaApple, delivery: "Native app", href: APP_STORE_APPLE || undefined, getLabel: "App Store", external: true, status: "available" },
+    { platform: "iPhone", sub: "iOS", Icon: FaApple, delivery: "Native app", getLabel: "App Store", status: "planned", statusLabel: "Coming soon" },
+    { platform: "Android phone", sub: "Android", Icon: FaAndroid, delivery: "Native app", getLabel: "Google Play", status: "planned", statusLabel: "Coming soon" },
     { platform: "Android TV / Google TV", Icon: FaAndroid, delivery: "Native app", href: PLAY_STORE, getLabel: "Google Play", external: true, status: "available" },
     { platform: "Fire TV", Icon: FaAndroid, delivery: "Native app", href: AMAZON_APPSTORE, getLabel: "Amazon Appstore", external: true, status: "available" },
     { platform: "Roku", Icon: FaChrome, delivery: "Native channel", href: ROKU_CHANNEL_STORE, getLabel: "Roku Channel Store", external: true, status: "available" },
