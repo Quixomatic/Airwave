@@ -8,10 +8,6 @@
     "userInterfaceStyle": "dark",
     "backgroundColor": "#060a14",
     "icon": "./assets/icons/icon-ios.png",
-    "splash": {
-      "backgroundColor": "#060a14",
-      "resizeMode": "contain"
-    },
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.airwave.mobile",
@@ -37,6 +33,15 @@
       "expo-router",
       "expo-secure-store",
       "expo-screen-orientation",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#060a14",
+          "image": "./assets/logo.png",
+          "imageWidth": 72,
+          "resizeMode": "contain"
+        }
+      ],
       "@airwave/mpv-player",
       "./plugins/with-picture-in-picture",
       [

@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { Component, type ReactNode, useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { BootSplash } from "@/components/boot-splash";
 import { PlayerProvider } from "@/features/watch/player-context";
 import { hydrateAudioMode } from "@/lib/audio-pref";
 import { hydrateCellularQuality } from "@/lib/cellular-quality";
@@ -19,9 +21,32 @@ import { hydrateSubtitleRender } from "@/lib/subtitle-render-pref";
 import { hydrateSubtitleStyle } from "@/lib/subtitle-style";
 import { C } from "@/lib/theme";
 
+// Keep the native launch screen (the Airwave mark) up through hydration; the animated splash hides it once its first
+// frame matches, so the two hand off seamlessly.
+SplashScreen.preventAutoHideAsync().catch(() => {});
+const hideNativeSplash = () => void SplashScreen.hideAsync().catch(() => {});
+
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
 });
+
+/**
+ * Error boundary around the boot splash, as on tv-native: a splash render failure must never blank the app. It skips
+ * the animation, and drops the native splash so the app underneath shows.
+ */
+class SplashBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(err: unknown) {
+    console.warn("[boot-splash] render failed, skipping:", err);
+    hideNativeSplash();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 /**
  * Root layout, matching tv-native's boot: hydrate the session, device and playback prefs from storage before the
@@ -32,6 +57,7 @@ export default function RootLayout() {
   const [ready, setReady] = useState(false);
   const [bootFailed, setBootFailed] = useState(false);
   const [bootKey, setBootKey] = useState(0);
+  const [bootDone, setBootDone] = useState(false);
 
   useEffect(() => {
     // Preferences fall back to their defaults if a read fails; the session and device id are required before routing.
@@ -54,6 +80,10 @@ export default function RootLayout() {
   // Cached guide/timeline data belongs to one server and viewer: reset it (active queries refetch) when either changes.
   useEffect(() => onSessionChange(() => void queryClient.resetQueries()), []);
 
+  useEffect(() => {
+    if (bootFailed) hideNativeSplash();
+  }, [bootFailed]);
+
   if (bootFailed)
     return (
       <View style={{ flex: 1, backgroundColor: C.bg, padding: 24, gap: 16, justifyContent: "center" }}>
@@ -67,6 +97,7 @@ export default function RootLayout() {
         />
       </View>
     );
+  // Under the native splash while hydrating; same background colour.
   if (!ready) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
 
   return (
@@ -79,6 +110,18 @@ export default function RootLayout() {
             <Stack.Screen name="settings" options={{ presentation: "formSheet", animation: "slide_from_bottom", contentStyle: { backgroundColor: C.card } }} />
           </Stack>
         </PlayerProvider>
+        {/* Animated Airwave boot splash over the freshly mounted app, as on tv-native; it then fades out. */}
+        {!bootDone && (
+          <SplashBoundary>
+            <BootSplash
+              onShown={hideNativeSplash}
+              onFinish={() => {
+                hideNativeSplash();
+                setBootDone(true);
+              }}
+            />
+          </SplashBoundary>
+        )}
       </QueryClientProvider>
     </SafeAreaProvider>
   );
