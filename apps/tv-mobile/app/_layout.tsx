@@ -22,8 +22,10 @@ import { hydrateSubtitleStyle } from "@/lib/subtitle-style";
 import { C } from "@/lib/theme";
 
 // Keep the native launch screen (the Airwave mark) up through hydration; the animated splash hides it once its first
-// frame matches, so the two hand off seamlessly.
+// frame matches, so the two hand off seamlessly. No native exit fade (Android's default is 400ms): the mark is already
+// in place underneath, and a fading copy would overlap it as it starts to move.
 SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.setOptions({ duration: 0, fade: false });
 const hideNativeSplash = () => void SplashScreen.hideAsync().catch(() => {});
 
 const queryClient = new QueryClient({
