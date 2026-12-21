@@ -14,6 +14,7 @@ export const keys = {
   run: (id: number) => ["run", id] as const,
   log: (jobId: number) => ["log", jobId] as const,
   settings: ["settings"] as const,
+  stores: ["stores"] as const,
 };
 
 /** Whether a token is set can change from another tab, so the session refreshes on focus and every 30 s. */
@@ -97,13 +98,25 @@ export function useRunAction(id: number, action: "cancel" | "rerunFailed") {
   return useMutation({ mutationFn: () => api[action](id), onSettled: () => invalidate(id) });
 }
 
-export function useGitHubToken() {
+/** Every credential's save and remove, refreshing everything afterwards (store pages depend on them). */
+export function useCredentials() {
   const qc = useQueryClient();
   const refresh = () => {
     void qc.invalidateQueries();
   };
   return {
-    save: useMutation({ mutationFn: api.setGitHubToken, onSuccess: refresh }),
-    clear: useMutation({ mutationFn: api.clearGitHubToken, onSuccess: refresh }),
+    github: useMutation({ mutationFn: api.setGitHubToken, onSuccess: refresh }),
+    expo: useMutation({ mutationFn: api.setExpoToken, onSuccess: refresh }),
+    asc: useMutation({ mutationFn: api.setAscKey, onSuccess: refresh }),
+    play: useMutation({ mutationFn: api.setPlayServiceAccount, onSuccess: refresh }),
+    clear: useMutation({ mutationFn: api.clearCredential, onSuccess: refresh }),
   };
+}
+
+/** Store status changes slowly (TestFlight processing takes minutes); the server caches it for a minute too. */
+export function useStores() {
+  const qc = useQueryClient();
+  const query = useQuery({ queryKey: keys.stores, queryFn: () => api.stores(), refetchInterval: 60_000 });
+  const refresh = useMutation({ mutationFn: () => api.stores(true), onSuccess: (data) => qc.setQueryData(keys.stores, data) });
+  return { query, refresh };
 }

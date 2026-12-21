@@ -1,4 +1,4 @@
-import type { ApiError, BuildRecord, ChangeSet, DispatchResult, RunDetail, RunSummary, Session, SettingsStatus } from "@shared/types";
+import type { ApiError, BuildRecord, ChangeSet, DispatchResult, RunDetail, RunSummary, Session, SettingsStatus, StoreStatus } from "@shared/types";
 import type { TargetKey } from "@shared/targets";
 
 export class ApiFailure extends Error {
@@ -69,7 +69,11 @@ export const api = {
   },
   settings: () => request<SettingsStatus>("GET", "/settings"),
   setGitHubToken: (token: string) => request<SettingsStatus>("PUT", "/settings/github-token", { token }),
-  clearGitHubToken: () => request<SettingsStatus>("DELETE", "/settings/github-token"),
+  setExpoToken: (token: string) => request<SettingsStatus>("PUT", "/settings/expo-token", { token }),
+  setAscKey: (body: { keyId: string; issuerId: string; privateKey?: string; path?: string }) => request<SettingsStatus>("PUT", "/settings/asc-key", body),
+  setPlayServiceAccount: (body: { json?: string; path?: string }) => request<SettingsStatus>("PUT", "/settings/play-service-account", body),
+  clearCredential: (id: string) => request<SettingsStatus>("DELETE", `/settings/${id}`),
+  stores: (refresh = false) => request<StoreStatus>("GET", `/stores${refresh ? "?refresh=1" : ""}`),
 };
 
 export const jobLogDownloadUrl = (jobId: number) => `/api/jobs/${jobId}/logs?download=1`;

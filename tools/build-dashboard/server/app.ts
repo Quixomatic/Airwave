@@ -12,6 +12,9 @@ import type { SecretStore } from "./secrets";
 import { RecordsService } from "./services/records";
 import { RunsService } from "./services/runs";
 import { SettingsService } from "./services/settings";
+import { StoresService } from "./services/stores";
+import type { Fetch } from "./stores/http";
+import { SECRETS, type SecretName } from "./secrets";
 
 export interface AppOptions {
   secrets: SecretStore;
@@ -34,6 +37,16 @@ const runIds = z
   .transform((s) => s.split(",").filter(Boolean).map(Number))
   .pipe(z.array(z.number().int().positive()).max(50));
 const reviewBody = z.object({ state: z.enum(["approved", "rejected"]), comment: z.string().max(1000).default("") });
+const expoBody = z.object({ token: z.string().trim().min(20).max(400).regex(/^[A-Za-z0-9_-]+$/, "That doesn't look like an Expo access token") });
+const ascBody = z
+  .object({
+    keyId: z.string().trim().regex(/^[A-Z0-9]{8,12}$/, "The Key ID is 10 letters and digits"),
+    issuerId: z.string().trim().uuid("The Issuer ID is a UUID"),
+    privateKey: z.string().max(4000).optional(),
+    path: z.string().max(500).optional(),
+  })
+  .refine((b) => b.privateKey || b.path, "Paste the .p8 contents or give its path");
+const playBody = z.object({ json: z.string().max(8000).optional(), path: z.string().max(500).optional() });
 const tokenBody = z.object({ token: z.string().trim().min(20).max(400).regex(/^[A-Za-z0-9_]+$/, "That doesn't look like a GitHub token") });
 
 class BadRequest extends Error {}
@@ -62,9 +75,11 @@ function fail(c: Context, e: unknown) {
 export function createApp(opts: AppOptions) {
   const csrf = opts.csrf ?? randomBytes(32).toString("base64url");
   const gh = new GitHub(opts.secrets, opts.fetch);
-  const records = new RecordsService(gh, new Cache(opts.cachePath ?? ":memory:"));
+  const cache = new Cache(opts.cachePath ?? ":memory:");
+  const records = new RecordsService(gh, cache);
+  const stores = new StoresService(opts.secrets, gh, cache, (opts.fetch ?? fetch) as Fetch);
   const runs = new RunsService(gh, records);
-  const settings = new SettingsService(opts.secrets, gh);
+  const settings = new SettingsService(opts.secrets, gh, stores);
 
   const api = new Hono();
 
@@ -83,9 +98,43 @@ export function createApp(opts: AppOptions) {
       return fail(c, e);
     }
   });
-  api.delete("/settings/github-token", async (c) => {
-    await settings.clearGitHubToken();
+  api.put("/settings/expo-token", async (c) => {
+    try {
+      await settings.setExpoToken(expoBody.parse(await jsonBody(c)).token);
+      return c.json(await settings.status());
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.put("/settings/asc-key", async (c) => {
+    try {
+      await settings.setAscKey(ascBody.parse(await jsonBody(c)));
+      return c.json(await settings.status());
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.put("/settings/play-service-account", async (c) => {
+    try {
+      await settings.setPlayServiceAccount(playBody.parse(await jsonBody(c)));
+      return c.json(await settings.status());
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.delete("/settings/:name", async (c) => {
+    const name = c.req.param("name");
+    if (!(name in SECRETS)) return c.json({ error: "Unknown credential" }, 404);
+    await settings.clear(name as SecretName);
     return c.json(await settings.status());
+  });
+
+  api.get("/stores", async (c) => {
+    try {
+      return c.json(await stores.status(c.req.query("refresh") === "1"));
+    } catch (e) {
+      return fail(c, e);
+    }
   });
 
   api.get("/runs", async (c) => {

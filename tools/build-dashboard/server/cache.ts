@@ -34,6 +34,14 @@ export class Cache {
       .flatMap((r) => JSON.parse(r.records) as BuildRecord[]);
   }
 
+  /** Every cached build record with its run, for matching store builds back to runs. */
+  allRecords(): { runId: number; record: BuildRecord }[] {
+    return this.db
+      .query<{ run_id: number; records: string }, []>("SELECT run_id, records FROM artifact_records")
+      .all()
+      .flatMap((r) => (JSON.parse(r.records) as BuildRecord[]).map((record) => ({ runId: r.run_id, record })));
+  }
+
   saveRecords(artifactId: number, runId: number, records: BuildRecord[]): void {
     this.db
       .query("INSERT OR REPLACE INTO artifact_records (artifact_id, run_id, records, fetched_at) VALUES (?, ?, ?, ?)")
