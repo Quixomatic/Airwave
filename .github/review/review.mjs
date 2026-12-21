@@ -556,7 +556,21 @@ async function fail() {
   }
 }
 
+function dryRunSummary() {
+  const f = join(CTX, "dry-run.jsonl");
+  if (!env.DRY_RUN || !env.GITHUB_STEP_SUMMARY || !existsSync(f)) return;
+  let md = "# " + NAME + " dry run for #" + PR + "\n\nNothing was posted. These are the requests it would have made.\n\n";
+  for (const l of readFileSync(f, "utf8").trim().split("\n").map((x) => JSON.parse(x))) {
+    md += "---\n\n## " + (l.method ? l.method + " `" + l.path + "`" : "GraphQL `" + l.graphql + "…`") + "\n\n";
+    const b = l.body || {};
+    if (b.output) md += "**" + b.output.title + "**\n\n" + b.output.summary + "\n\n";
+    if (b.body) md += b.body + "\n\n";
+    for (const c of b.comments || []) md += "### Inline `" + c.path + "` " + (c.start_line ? c.start_line + "-" : "") + c.line + "\n\n" + c.body + "\n\n";
+  }
+  appendFileSync(env.GITHUB_STEP_SUMMARY, clip(md, 1000000));
+}
+
 const cmd = process.argv[2];
 const fn = { start, gather, finish, fail }[cmd];
 if (!fn) { console.error("usage: review.mjs start|gather|finish|fail"); process.exit(2); }
-fn().catch((e) => { console.error(e.stack || String(e)); process.exit(1); });
+fn().then(() => (cmd === "finish" || cmd === "fail") && dryRunSummary()).catch((e) => { console.error(e.stack || String(e)); process.exit(1); });

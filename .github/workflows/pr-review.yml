@@ -6,6 +6,8 @@ name: Airwave Review
 #
 # Runs once when a pull request is opened ready or marked ready for review, and again
 # only when a maintainer comments "@claude review" on it. Pushes do not trigger it.
+# Run workflow (workflow_dispatch) reviews any PR on demand; with dry_run it posts
+# nothing and writes the rendered review to the run summary instead.
 #
 # Security:
 # - Uses pull_request (never pull_request_target): fork PRs get no secrets, and the job
@@ -22,13 +24,24 @@ on:
     types: [opened, ready_for_review]
   issue_comment:
     types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to review
+        required: true
+        type: number
+      dry_run:
+        description: Render the review into the run summary instead of posting it
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
   pull-requests: read
 
 concurrency:
-  group: airwave-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: airwave-review-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
   cancel-in-progress: false
 
 jobs:
@@ -44,11 +57,13 @@ jobs:
         && github.event.comment.user.type != 'Bot'
         && contains(github.event.comment.body, '@claude review')
         && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+      || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       MODEL: claude-opus-5-5
-      PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+      PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       TRUSTED_DIR: /tmp/airwave-review/trusted
       CTX_DIR: /tmp/airwave-review/ctx
@@ -69,7 +84,10 @@ jobs:
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "head_sha=$(jq -r .head.sha <<<"$pr")" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "trigger=manual run by $GITHUB_ACTOR${DRY_RUN:+ (dry run)}" >> "$GITHUB_OUTPUT"
+            echo "note=" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
             echo "trigger=@claude review comment by $GITHUB_ACTOR" >> "$GITHUB_OUTPUT"
             note=$(printf '%s' "$COMMENT_BODY" | sed 's/@claude review//' | head -c 2000)
             { echo "note<<__AWR__"; echo "$note"; echo "__AWR__"; } >> "$GITHUB_OUTPUT"
@@ -114,7 +132,7 @@ jobs:
           BOT_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           TRIGGER_COMMENT_ID: ${{ github.event.comment.id }}
-          ASSETS_URL: ${{ github.server_url }}/${{ github.repository }}/raw/${{ github.sha }}/.github/review/assets
+          ASSETS_URL: ${{ github.server_url }}/${{ github.repository }}/raw/${{ github.event.pull_request.head.sha || github.sha }}/.github/review/assets
         run: node "$TRUSTED_DIR/review.mjs" start
 
       - name: Check out pull request head
