@@ -1,0 +1,103 @@
+import { z } from "zod";
+
+import { isTargetKey } from "../../shared/targets";
+import type { BuildRecord } from "../../shared/types";
+import type { Cache } from "../cache";
+import { REPO_PATH, type GitHub } from "../github";
+import { listEntries, readEntry } from "../zip";
+
+interface GhArtifact {
+  id: number;
+  name: string;
+  size_in_bytes: number;
+  expired: boolean;
+}
+
+/** eas-store.sh writes every field as a string (buildNumber may be empty). */
+const recordFile = z.object({
+  target: z.string(),
+  app: z.string().default(""),
+  platform: z.string().default(""),
+  profile: z.string().default(""),
+  version: z.string().default(""),
+  buildNumber: z.string().default(""),
+  sha: z.string().default(""),
+  file: z.string().default(""),
+  sizeBytes: z.string().default(""),
+  buildMinutes: z.string().default(""),
+  submit: z.string().default(""),
+  validation: z.string().optional(),
+});
+
+const toNumber = (s: string): number | null => (/^\d+$/.test(s) ? Number(s) : null);
+
+export function parseRecord(json: unknown, artifact: { id: number; name: string }): BuildRecord | null {
+  const parsed = recordFile.safeParse(json);
+  if (!parsed.success || !isTargetKey(parsed.data.target)) return null;
+  const r = parsed.data;
+  return {
+    target: parsed.data.target as BuildRecord["target"],
+    app: r.app,
+    platform: r.platform,
+    profile: r.profile,
+    version: r.version,
+    buildNumber: toNumber(r.buildNumber),
+    sha: r.sha,
+    file: r.file,
+    sizeBytes: toNumber(r.sizeBytes),
+    buildMinutes: toNumber(r.buildMinutes),
+    submit: r.submit,
+    validation: r.validation ?? null,
+    artifactId: artifact.id,
+    artifactName: artifact.name,
+  };
+}
+
+/**
+ * Reads the <target>.json build records out of a run's artifacts. Only the zip's directory and the small JSON entries
+ * are fetched (HTTP range requests), never the 100 MB binaries, and each artifact is read once, then cached.
+ */
+export class RecordsService {
+  private inflight = new Map<number, Promise<BuildRecord[]>>();
+
+  constructor(
+    private gh: GitHub,
+    private cache: Cache,
+  ) {}
+
+  async forRun(runId: number): Promise<BuildRecord[]> {
+    const { artifacts } = await this.gh.get<{ artifacts: GhArtifact[] }>(`${REPO_PATH}/actions/runs/${runId}/artifacts?per_page=50`);
+    const relevant = artifacts.filter((a) => a.name.startsWith("store-") || a.name.startsWith("submit-"));
+    const lists = await Promise.all(relevant.map((a) => this.forArtifact(runId, a)));
+    return lists.flat();
+  }
+
+  private forArtifact(runId: number, artifact: GhArtifact): Promise<BuildRecord[]> {
+    const cached = this.cache.records(artifact.id);
+    if (cached) return Promise.resolve(cached);
+    if (artifact.expired) return Promise.resolve([]);
+    let job = this.inflight.get(artifact.id);
+    if (!job) {
+      job = this.read(runId, artifact).finally(() => this.inflight.delete(artifact.id));
+      this.inflight.set(artifact.id, job);
+    }
+    return job;
+  }
+
+  private async read(runId: number, artifact: GhArtifact): Promise<BuildRecord[]> {
+    const read = await this.gh.rangeReader(`${REPO_PATH}/actions/artifacts/${artifact.id}/zip`);
+    if (!read) return [];
+    const entries = (await listEntries(read, artifact.size_in_bytes)).filter((e) => e.name.endsWith(".json") && e.size < 64 * 1024);
+    const records: BuildRecord[] = [];
+    for (const entry of entries) {
+      try {
+        const record = parseRecord(JSON.parse(new TextDecoder().decode(await readEntry(read, entry))), artifact);
+        if (record) records.push(record);
+      } catch {
+        /* not a build record */
+      }
+    }
+    this.cache.saveRecords(artifact.id, runId, records);
+    return records;
+  }
+}

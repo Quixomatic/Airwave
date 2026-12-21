@@ -36,6 +36,30 @@ export function useRun(id: number) {
   });
 }
 
+/** Build records only change when a run's artifacts do, so they're fetched once the run settles. */
+export function useRunRecords(id: number, settled: boolean) {
+  return useQuery({ queryKey: [...keys.run(id), "records", settled], queryFn: () => api.records(id), enabled: settled, staleTime: 5 * 60_000 });
+}
+
+export function useListRecords(ids: number[]) {
+  return useQuery({
+    queryKey: ["records", ids],
+    queryFn: () => api.recordsFor(ids),
+    enabled: ids.length > 0,
+    staleTime: 5 * 60_000,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useChanges(id: number, enabled: boolean) {
+  return useQuery({ queryKey: [...keys.run(id), "changes"], queryFn: () => api.changes(id), enabled, staleTime: 10 * 60_000 });
+}
+
+export function useSubmitBuild(id: number) {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: (target: TargetKey) => api.submitBuild(id, target), onSuccess: () => invalidate(id) });
+}
+
 export function useJobLog(jobId: number, finished: boolean, enabled: boolean) {
   return useQuery({ queryKey: [...keys.log(jobId), finished], queryFn: () => api.jobLog(jobId), enabled: enabled && finished, staleTime: Infinity });
 }

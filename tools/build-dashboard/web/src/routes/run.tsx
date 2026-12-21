@@ -17,7 +17,9 @@ import { PageHeader } from "@/components/layout";
 import { LogViewer } from "@/components/log-viewer";
 import { StatusBadge, StatusDot } from "@/components/status-badge";
 import { TargetIcons, targetLabels } from "@/components/target-icons";
-import { useJobLog, useReview, useRun, useRunAction } from "@/hooks/queries";
+import { BuildRecordsCard, versionLabel } from "@/components/build-records";
+import { ChangesCard } from "@/components/changes-card";
+import { useJobLog, useReview, useRun, useRunAction, useRunRecords, useRuns } from "@/hooks/queries";
 import { artifactDownloadUrl } from "@/lib/api";
 import { bytes, duration, relativeTime, shortSha } from "@/lib/format";
 
@@ -60,6 +62,10 @@ function RunView({ detail }: { detail: RunDetail }) {
   const cancel = useRunAction(run.id, "cancel");
   const rerun = useRunAction(run.id, "rerunFailed");
   const buildJobs = jobs.filter((j) => j.name !== "plan");
+  const records = useRunRecords(run.id, run.status === "completed" && artifacts.length > 0);
+  const allRuns = useRuns();
+  const submissions = (allRuns.data ?? []).filter((r) => r.workflow === "submit" && r.sourceRunId === run.id);
+  const submitResults = (records.data ?? []).filter((r) => r.artifactName.startsWith("submit-"));
   const plan = jobs.find((j) => j.name === "plan");
 
   const act = (m: typeof cancel, done: string) =>
@@ -124,6 +130,14 @@ function RunView({ detail }: { detail: RunDetail }) {
 
       {pending.length > 0 && <ApprovalCard detail={detail} />}
 
+      {run.workflow === "build" && <ChangesCard runId={run.id} />}
+
+      {submitResults.map((r) => (
+        <div key={r.artifactId} className="mb-4 rounded-xl border px-4 py-3 text-sm">
+          {TARGETS[r.target].label} {versionLabel(r)}: <span className={r.submit === "failed" ? "text-destructive" : "font-medium"}>{r.submit === "failed" ? "submit failed" : `submitted to ${r.submit}`}</span>
+        </div>
+      ))}
+
       {plan && displayState(plan) === "failed" && (
         <p className="mb-4 text-destructive text-sm">The plan job failed, so no build jobs started. Open it on GitHub for details.</p>
       )}
@@ -137,6 +151,8 @@ function RunView({ detail }: { detail: RunDetail }) {
           <JobCard key={job.id} job={job} waiting={run.status === "waiting"} />
         ))}
       </div>
+
+      {run.workflow === "build" && <BuildRecordsCard run={run} records={records.data ?? []} artifacts={artifacts} submissions={submissions} />}
 
       {artifacts.length > 0 && <ArtifactsCard artifacts={artifacts} />}
 
@@ -301,7 +317,10 @@ function ArtifactsCard({ artifacts }: { artifacts: Artifact[] }) {
               <span className="min-w-0">
                 <span className="font-mono text-sm">{a.name}.zip</span>
                 <span className="ms-2 text-muted-foreground text-xs">
-                  {bytes(a.sizeBytes)} · {a.expired ? "expired" : `expires ${relativeTime(a.expiresAt)}`}
+                  {bytes(a.sizeBytes)} ·{" "}
+                  <span className={!a.expired && a.expiresAt && new Date(a.expiresAt).getTime() - Date.now() < 5 * 86_400_000 ? "text-warning" : ""}>
+                    {a.expired ? "expired" : `expires ${relativeTime(a.expiresAt)}`}
+                  </span>
                 </span>
               </span>
               {a.expired ? (

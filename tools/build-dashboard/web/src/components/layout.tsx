@@ -4,6 +4,7 @@ import { HammerIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useRuns, useSession } from "@/hooks/queries";
+import { useWaitingAlerts } from "@/hooks/use-waiting-alerts";
 
 const NAV = [
   { to: "/", label: "Builds", icon: HammerIcon },
@@ -14,6 +15,7 @@ export function Layout() {
   const session = useSession();
   const runs = useRuns(session.data?.githubTokenSet === true);
   const waiting = runs.data?.filter((r) => r.status === "waiting").length ?? 0;
+  useWaitingAlerts(runs.data);
 
   return (
     <div className="grid min-h-screen grid-cols-1 bg-background text-foreground md:grid-cols-[13.5rem_minmax(0,1fr)]">

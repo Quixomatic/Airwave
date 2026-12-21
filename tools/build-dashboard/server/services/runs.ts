@@ -1,7 +1,8 @@
-import { DEPLOY_REF, ENVIRONMENT, JOB_TARGETS, WORKFLOWS, isTargetKey, type TargetKey, type WorkflowKind } from "../../shared/targets";
-import type { Approval, Artifact, DispatchResult, Job, PendingDeployment, RunDetail, RunSummary } from "../../shared/types";
+import { DEPLOY_REF, ENVIRONMENT, JOB_TARGETS, SUBMITTABLE, WORKFLOWS, isTargetKey, type TargetKey, type WorkflowKind } from "../../shared/targets";
+import type { Approval, Artifact, ChangeSet, DispatchResult, Job, PendingDeployment, RunDetail, RunSummary } from "../../shared/types";
 import { GitHubError, REPO_PATH, type GitHub } from "../github";
 import { parseRunName } from "../run-name";
+import type { RecordsService } from "./records";
 
 // ── GitHub response shapes (only the fields we read) ──────────────────────────
 interface GhRun {
@@ -138,8 +139,16 @@ const toArtifact = (a: GhArtifact): Artifact => ({
   expiresAt: a.expires_at,
 });
 
+interface GhCompare {
+  total_commits: number;
+  commits: { sha: string; commit: { message: string; author: { name: string } | null }; author: { login: string } | null }[];
+}
+
 export class RunsService {
-  constructor(private gh: GitHub) {}
+  constructor(
+    private gh: GitHub,
+    private records?: RecordsService,
+  ) {}
 
   /** Both workflows' recent runs, newest first. */
   async list(perWorkflow = 30): Promise<RunSummary[]> {
@@ -197,6 +206,54 @@ export class RunsService {
     );
     if (!res?.workflow_run_id) throw new GitHubError(502, "GitHub did not return the new run's id");
     return { runId: res.workflow_run_id, url: res.html_url };
+  }
+
+  /**
+   * Ships a binary an earlier store-builds run produced, via submit-store-build.yml (which waits for store-release
+   * approval too). Checks first that the run is a finished store-builds run whose artifacts still hold that target.
+   */
+  async submitBuild(sourceRunId: number, target: TargetKey): Promise<DispatchResult> {
+    if (!SUBMITTABLE.includes(target)) throw new GitHubError(422, `${target} can't be submitted automatically`);
+    const source = await this.storeRun(sourceRunId);
+    if (storeWorkflowOf(source.path) !== "build") throw new GitHubError(422, "Only store-builds runs hold binaries to submit");
+    if (source.status !== "completed") throw new GitHubError(409, "The run hasn't finished yet");
+    const records = this.records ? await this.records.forRun(sourceRunId) : [];
+    if (this.records && !records.some((r) => r.target === target && r.artifactName.startsWith("store-"))) {
+      throw new GitHubError(409, `Run ${sourceRunId} has no ${target} binary that hasn't expired`);
+    }
+    const res = await this.gh.send<{ workflow_run_id: number; html_url: string }>(
+      "POST",
+      `${REPO_PATH}/actions/workflows/${WORKFLOWS.submit}/dispatches`,
+      { ref: DEPLOY_REF, inputs: { run_id: String(sourceRunId), target }, return_run_details: true },
+    );
+    if (!res?.workflow_run_id) throw new GitHubError(502, "GitHub did not return the new run's id");
+    return { runId: res.workflow_run_id, url: res.html_url };
+  }
+
+  /** What changed since the previous finished store-builds run that built any of the same targets. */
+  async changes(runId: number): Promise<ChangeSet> {
+    const run = toRunSummary(await this.storeRun(runId));
+    if (run.workflow !== "build") return { baseRunId: null, baseSha: null, commits: [], total: 0 };
+    const previous = (await this.list(50)).find(
+      (r) =>
+        r.workflow === "build" &&
+        r.id !== run.id &&
+        r.createdAt < run.createdAt &&
+        r.conclusion === "success" &&
+        r.sha !== run.sha &&
+        (run.targets.length === 0 || r.targets.some((t) => run.targets.includes(t))),
+    );
+    if (!previous) return { baseRunId: null, baseSha: null, commits: [], total: 0 };
+    const cmp = await this.gh.get<GhCompare>(`${REPO_PATH}/compare/${previous.sha}...${run.sha}`);
+    return {
+      baseRunId: previous.id,
+      baseSha: previous.sha,
+      total: cmp.total_commits,
+      commits: cmp.commits
+        .slice(-50)
+        .reverse()
+        .map((c) => ({ sha: c.sha, message: c.commit.message.split("\n")[0] ?? "", author: c.author?.login ?? c.commit.author?.name ?? null })),
+    };
   }
 
   /** Approves or rejects every store-release deployment this run is waiting on that the token's user may review. */

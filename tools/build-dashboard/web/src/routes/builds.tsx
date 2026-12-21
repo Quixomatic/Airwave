@@ -4,7 +4,8 @@ import { Skeleton } from "@airwave/ui/components/skeleton";
 import { cn } from "@airwave/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { displayState, isActive, type DisplayState } from "@shared/status";
-import type { RunSummary } from "@shared/types";
+import { TARGETS } from "@shared/targets";
+import type { BuildRecord, RunSummary } from "@shared/types";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -12,7 +13,8 @@ import { NewBuildDialog } from "@/components/new-build-dialog";
 import { PageHeader } from "@/components/layout";
 import { StatusBadge } from "@/components/status-badge";
 import { TargetIcons, targetLabels } from "@/components/target-icons";
-import { useRuns, useSession } from "@/hooks/queries";
+import { versionLabel } from "@/components/build-records";
+import { useListRecords, useRuns, useSession } from "@/hooks/queries";
 import { duration, relativeTime, shortSha } from "@/lib/format";
 
 const FILTERS = [
@@ -44,6 +46,9 @@ export function BuildsPage() {
   const waiting = runs.data?.filter((r) => r.status === "waiting") ?? [];
   const match = FILTERS.find((f) => f.id === filter)?.match ?? (() => true);
   const shown = runs.data?.filter(match) ?? [];
+  // Version (build number) per target, read from finished runs' artifacts (cached on the server after the first read).
+  const settledIds = shown.filter((r) => r.status === "completed" && r.conclusion !== "cancelled").map((r) => r.id).slice(0, 30);
+  const records = useListRecords(settledIds);
 
   return (
     <>
@@ -146,7 +151,7 @@ export function BuildsPage() {
             )}
             <ul className="divide-y">
               {shown.map((run) => (
-                <RunRow key={run.id} run={run} />
+                <RunRow key={run.id} run={run} records={records.data?.[run.id] ?? []} />
               ))}
             </ul>
           </FramePanel>
@@ -156,8 +161,9 @@ export function BuildsPage() {
   );
 }
 
-function RunRow({ run }: { run: RunSummary }) {
+function RunRow({ run, records }: { run: RunSummary; records: BuildRecord[] }) {
   const state: DisplayState = displayState(run);
+  const built = records.filter((r) => r.artifactName.startsWith(run.workflow === "submit" ? "submit-" : "store-"));
   return (
     <li>
       <Link
@@ -172,6 +178,16 @@ function RunRow({ run }: { run: RunSummary }) {
             {runKind(run)} · run {run.id}
             {run.attempt > 1 ? ` · attempt ${run.attempt}` : ""}
           </span>
+          {built.length > 0 && (
+            <span className="mt-1 flex flex-wrap gap-1.5">
+              {built.map((r) => (
+                <span key={`${r.artifactId}-${r.target}`} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px]" title={TARGETS[r.target].label}>
+                  {TARGETS[r.target].label} {versionLabel(r)}
+                  {run.workflow === "submit" ? ` → ${r.submit}` : ""}
+                </span>
+              ))}
+            </span>
+          )}
         </span>
         <span className="hidden min-w-0 md:block">
           <span className="block truncate text-sm">

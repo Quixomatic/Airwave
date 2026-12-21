@@ -1,4 +1,4 @@
-import type { ApiError, DispatchResult, RunDetail, RunSummary, Session, SettingsStatus } from "@shared/types";
+import type { ApiError, BuildRecord, ChangeSet, DispatchResult, RunDetail, RunSummary, Session, SettingsStatus } from "@shared/types";
 import type { TargetKey } from "@shared/targets";
 
 export class ApiFailure extends Error {
@@ -56,6 +56,10 @@ export const api = {
   dispatch: (targets: TargetKey[], submit: boolean) => request<DispatchResult>("POST", "/runs", { targets, submit }),
   review: (id: number, state: "approved" | "rejected", comment: string) => request<{ ok: true }>("POST", `/runs/${id}/review`, { state, comment }),
   cancel: (id: number) => request<{ ok: true }>("POST", `/runs/${id}/cancel`),
+  records: (id: number) => request<BuildRecord[]>("GET", `/runs/${id}/records`),
+  recordsFor: (ids: number[]) => request<Record<string, BuildRecord[]>>("GET", `/records?runs=${ids.join(",")}`),
+  submitBuild: (id: number, target: TargetKey) => request<DispatchResult>("POST", `/runs/${id}/submit`, { target }),
+  changes: (id: number) => request<ChangeSet>("GET", `/runs/${id}/changes`),
   rerunFailed: (id: number) => request<{ ok: true }>("POST", `/runs/${id}/rerun-failed`),
   jobLog: async (jobId: number): Promise<string | null> => {
     const res = await fetch(`/api/jobs/${jobId}/logs`, { credentials: "same-origin" });
