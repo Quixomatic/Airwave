@@ -10,7 +10,7 @@
   "redirect_url": "https://github.com/Quixomatic/Airwave",
   "default_permissions": {
     "checks": "write",
-    "contents": "read",
+    "contents": "write",
     "issues": "write",
     "metadata": "read",
     "pull_requests": "write"

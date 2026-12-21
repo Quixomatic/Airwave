@@ -9,15 +9,20 @@ name: Airwave Review
 # Run workflow (workflow_dispatch) reviews any PR on demand; with dry_run it posts
 # nothing and writes the rendered review to the run summary instead.
 #
+# Three jobs keep Claude away from anything that can write:
+# - prepare: trust checks, then posts the check run and the in-progress comment.
+# - review:  Claude with read-only tools and the read-only job token; no App token,
+#            no secrets but the Claude token. Hands over only its JSON result.
+# - post:    a fresh runner that never ran Claude or PR code mints the App token
+#            (including contents: write, which resolving review threads requires)
+#            and posts the review with the trusted script.
+#
 # Security:
-# - Uses pull_request (never pull_request_target): fork PRs get no secrets, and the job
-#   skips them anyway. Only same-repository PRs, whose branches need write access, run.
+# - Uses pull_request (never pull_request_target): fork PRs get no secrets, and the
+#   jobs skip them anyway. Only same-repository PRs, whose branches need write access, run.
 # - Comment triggers need an OWNER/MEMBER/COLLABORATOR author; the action re-checks
-#   write access. The instructions, schema and posting script come from the workflow's
-#   own commit (the default branch for comments), not from the PR checkout.
-# - Claude gets only the read-only job token, read-only tools and no write tools. The
-#   App token that can post is minted after the trust checks and handed only to the
-#   posting steps.
+#   write access. Instructions, schema and the posting script come from the workflow's
+#   own commit (the default branch for comments), never from the PR checkout.
 
 on:
   pull_request:
@@ -39,13 +44,22 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  issues: read
 
 concurrency:
   group: airwave-review-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
   cancel-in-progress: false
 
+env:
+  MODEL: claude-opus-5-5
+  PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  TRUSTED_DIR: /tmp/airwave-review/trusted
+  CTX_DIR: /tmp/airwave-review/ctx
+
 jobs:
-  review:
+  prepare:
     if: >-
       (github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -59,14 +73,13 @@ jobs:
         && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
       || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      MODEL: claude-opus-5-5
-      PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
-      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      TRUSTED_DIR: /tmp/airwave-review/trusted
-      CTX_DIR: /tmp/airwave-review/ctx
+    timeout-minutes: 10
+    outputs:
+      skip: ${{ steps.pr.outputs.skip }}
+      head_sha: ${{ steps.pr.outputs.head_sha }}
+      trigger: ${{ steps.pr.outputs.trigger }}
+      note: ${{ steps.pr.outputs.note }}
+      bot: ${{ steps.app.outputs.app-slug }}[bot]
     steps:
       - name: Resolve pull request
         id: pr
@@ -89,7 +102,7 @@ jobs:
             echo "note=" >> "$GITHUB_OUTPUT"
           elif [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
             echo "trigger=@claude review comment by $GITHUB_ACTOR" >> "$GITHUB_OUTPUT"
-            note=$(printf '%s' "$COMMENT_BODY" | sed 's/@claude review//' | head -c 2000)
+            note=$(printf '%s' "$COMMENT_BODY" | sed 's/@claude review//I' | head -c 2000)
             delim="AWR_$(openssl rand -hex 16)"
             { echo "note<<$delim"; echo "$note"; echo "$delim"; } >> "$GITHUB_OUTPUT"
           else
@@ -105,7 +118,6 @@ jobs:
           client-id: ${{ vars.AIRWAVE_REVIEW_CLIENT_ID }}
           private-key: ${{ secrets.AIRWAVE_REVIEW_PRIVATE_KEY }}
           permission-checks: write
-          permission-contents: read
           permission-issues: write
           permission-pull-requests: write
 
@@ -114,17 +126,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          path: .airwave-review-trusted
           sparse-checkout: .github/review
           sparse-checkout-cone-mode: false
           persist-credentials: false
-
-      - name: Stage reviewer files
-        if: steps.pr.outputs.skip != 'true'
-        run: |
-          mkdir -p "$TRUSTED_DIR" "$CTX_DIR"
-          cp -R .airwave-review-trusted/.github/review/. "$TRUSTED_DIR/"
-          rm -rf .airwave-review-trusted
 
       - name: Post in-progress status
         if: steps.pr.outputs.skip != 'true'
@@ -134,30 +138,48 @@ jobs:
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           TRIGGER_COMMENT_ID: ${{ github.event.comment.id }}
           ASSETS_URL: ${{ github.server_url }}/${{ github.repository }}/raw/${{ github.event.pull_request.head.sha || github.sha }}/.github/review/assets
-        run: node "$TRUSTED_DIR/review.mjs" start
+        run: node .github/review/review.mjs start
 
-      - name: Check out pull request head
-        if: steps.pr.outputs.skip != 'true'
+  review:
+    needs: prepare
+    if: needs.prepare.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BOT_LOGIN: ${{ needs.prepare.outputs.bot }}
+    steps:
+      - name: Check out reviewer files (trusted)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ steps.pr.outputs.head_sha }}
+          ref: ${{ github.sha }}
+          path: .airwave-review-trusted
+          sparse-checkout: .github/review
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Stage reviewer files
+        run: |
+          mkdir -p "$TRUSTED_DIR" "$CTX_DIR"
+          cp -R .airwave-review-trusted/.github/review/. "$TRUSTED_DIR/"
+          rm -rf .airwave-review-trusted
+
+      - name: Check out pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.head_sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Gather review context
-        if: steps.pr.outputs.skip != 'true'
         id: ctx
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          BOT_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
-          TRIGGER: ${{ steps.pr.outputs.trigger }}
-          MAINTAINER_NOTE: ${{ steps.pr.outputs.note }}
-        run: |
-          git fetch --no-tags origin "${{ github.event.repository.default_branch }}" "+refs/pull/$PR_NUMBER/head:refs/remotes/pr/head" >/dev/null 2>&1 || true
-          node "$TRUSTED_DIR/review.mjs" gather
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+          TRIGGER: ${{ needs.prepare.outputs.trigger }}
+          MAINTAINER_NOTE: ${{ needs.prepare.outputs.note }}
+        run: node "$TRUSTED_DIR/review.mjs" gather
 
       - name: Review with Claude
-        if: steps.pr.outputs.skip != 'true'
         id: claude
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
@@ -180,40 +202,73 @@ jobs:
             --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Bash(git push:*),Bash(git commit:*)"
             --json-schema '${{ steps.ctx.outputs.schema }}'
 
-      # Claude's session can write files (for example through git's --output), so the
-      # scripts that run with the App token are restored from the trusted commit again.
-      - name: Re-check out reviewer files (trusted)
-        if: always() && steps.pr.outputs.skip != 'true' && steps.app.outputs.token != ''
+      # Only data crosses to the post job: the JSON result and the gathered context.
+      - name: Package result
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          mkdir -p /tmp/airwave-review/out
+          node -e '
+            const fs = require("fs");
+            const msgs = JSON.parse(fs.readFileSync(process.env.EXECUTION_FILE, "utf8"));
+            const res = [...msgs].reverse().find((m) => m.type === "result" && m.structured_output);
+            if (!res) { console.error("no structured output"); process.exit(1); }
+            fs.writeFileSync("/tmp/airwave-review/out/result.json", JSON.stringify(res.structured_output));
+          '
+          for f in state.json commentable.json; do cp "$CTX_DIR/$f" /tmp/airwave-review/out/; done
+
+      - name: Upload result
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: airwave-review-result
+          path: /tmp/airwave-review/out
+          retention-days: 3
+
+  post:
+    needs: [prepare, review]
+    if: always() && needs.prepare.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BOT_LOGIN: ${{ needs.prepare.outputs.bot }}
+      HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
+      TRIGGER: ${{ needs.prepare.outputs.trigger }}
+    steps:
+      - name: Mint Airwave Review token
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.AIRWAVE_REVIEW_CLIENT_ID }}
+          private-key: ${{ secrets.AIRWAVE_REVIEW_PRIVATE_KEY }}
+          permission-checks: write
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Check out reviewer files (trusted)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-          path: .airwave-review-trusted
           sparse-checkout: .github/review
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
-      - name: Re-stage reviewer files
-        if: always() && steps.pr.outputs.skip != 'true' && steps.app.outputs.token != ''
-        run: |
-          rm -rf "$TRUSTED_DIR"
-          mkdir -p "$TRUSTED_DIR"
-          cp -R .airwave-review-trusted/.github/review/. "$TRUSTED_DIR/"
-          rm -rf .airwave-review-trusted
+      - name: Download result
+        if: needs.review.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: airwave-review-result
+          path: ${{ env.CTX_DIR }}
 
       - name: Post review
-        if: steps.pr.outputs.skip != 'true' && steps.claude.outcome == 'success'
+        if: needs.review.result == 'success'
         env:
-          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          BOT_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
-          TRIGGER: ${{ steps.pr.outputs.trigger }}
-          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
-        run: node "$TRUSTED_DIR/review.mjs" finish
+          RESULT_FILE: ${{ env.CTX_DIR }}/result.json
+        run: node .github/review/review.mjs finish
 
       - name: Report failure
-        if: failure() && steps.pr.outputs.skip != 'true' && steps.app.outputs.token != ''
+        if: needs.review.result != 'success' || failure()
         env:
-          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          BOT_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
-        run: node "$TRUSTED_DIR/review.mjs" fail
+        run: node .github/review/review.mjs fail

@@ -26,7 +26,7 @@ const MARK = {
 };
 const TRUSTED_ASSOC = ["OWNER", "MEMBER", "COLLABORATOR"];
 const isBot = (login) => !!login && (login === BOT || login + "[bot]" === BOT);
-const SECRET_RE = /\b(sk-ant-[A-Za-z0-9_-]{8,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----)/g;
+const SECRET_RE = /\b(?:sk-ant-[A-Za-z0-9_-]{8,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
 const SHA_RE = /<!-- airwave-review:last-reviewed-sha:([0-9a-f]{40}) -->/;
 const MAX_BODY = 60000;
 
@@ -230,9 +230,10 @@ function stripMarkup(s) {
 
 async function gather() {
   mkdirSync(CTX, { recursive: true });
-  const state = loadState();
   const { data: pr } = await gh("GET", "/repos/" + REPO + "/pulls/" + PR);
-  const head = pr.head.sha;
+  const head = env.HEAD_SHA || pr.head.sha;
+  const wt = await findWalkthrough();
+  const state = { previous_sha: wt?.body.match(SHA_RE)?.[1] || null };
   const base = pr.base.sha;
   const mergeBase = git("merge-base", base, head).trim();
   const diff = git("diff", "--no-color", "--no-ext-diff", "--no-textconv", mergeBase, head);
@@ -461,6 +462,7 @@ function renderReviewBody(r, st, inline, outside, prior, meta) {
 
 // ---------------------------------------------------------------- finish
 function readResult() {
+  if (env.RESULT_FILE && existsSync(env.RESULT_FILE)) return JSON.parse(readFileSync(env.RESULT_FILE, "utf8"));
   const file = env.EXECUTION_FILE;
   if (file && existsSync(file)) {
     const msgs = JSON.parse(readFileSync(file, "utf8"));
@@ -534,7 +536,7 @@ async function finish() {
         await gh("PATCH", "/repos/" + REPO + "/pulls/comments/" + first.data.id, { body: clip(first.data.body + tag) });
       }
       if (p.note) {
-        await gh("POST", "/repos/" + REPO + "/pulls/" + PR + "/comments/" + first.data.id + "/replies", { body: (p.status === "addressed" ? "✅ " : "💬 ") + p.note + "\n\n<sub>" + NAME + "</sub>" }, { allow: [422] });
+        await gh("POST", "/repos/" + REPO + "/pulls/" + PR + "/comments/" + first.data.id + "/replies", { body: clip((p.status === "addressed" ? "✅ " : "💬 ") + p.note + "\n\n<sub>" + NAME + "</sub>") }, { allow: [422] });
       }
     }
     await graphql("mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}", { id: p.thread_id }).catch((e) => console.log("resolve failed: " + e.message));
@@ -551,10 +553,11 @@ async function finish() {
     completed_at: new Date().toISOString(),
     output: {
       title: "Review completed: " + (total ? total + " comment" + (total > 1 ? "s" : "") : "no actionable comments"),
-      summary:
+      summary: clip(
         "**Merge risk:** " + r.merge_risk.level + " · **Security risk:** " + r.security.level + "\n\n" +
         (bySev.length ? bySev.map(([s, n]) => SEV[s].icon + " " + n + " " + SEV[s].label).join(" · ") + "\n\n" : "") +
         "[Open the review](" + posted.data.html_url + ")",
+      ),
     },
   });
   console.log("Posted review " + posted.data.html_url + " with " + inline.length + " inline, " + outside.length + " outside-diff, " + prior.filter((p) => p.status !== "open").length + " resolved threads");
@@ -599,4 +602,4 @@ function dryRunSummary() {
 const cmd = process.argv[2];
 const fn = { start, gather, finish, fail }[cmd];
 if (!fn) { console.error("usage: review.mjs start|gather|finish|fail"); process.exit(2); }
-fn().then(() => (cmd === "finish" || cmd === "fail") && dryRunSummary()).catch((e) => { console.error(e.stack || String(e)); process.exit(1); });
+fn().then(() => dryRunSummary()).catch((e) => { console.error(e.stack || String(e)); process.exit(1); });

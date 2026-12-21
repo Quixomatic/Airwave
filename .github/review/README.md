@@ -20,7 +20,11 @@ A re-review focuses new findings on the commits since the last reviewed one, and
 | `app-manifest.json`, `create-app.html` | GitHub App manifest and a one-click page to create the App. |
 | `assets/` | Avatar and the in-progress animation. |
 
+The workflow has three jobs. **prepare** checks the trigger and posts the check run and the in-progress comment. **review** runs Claude with read-only tools and the read-only job token, and hands over only its JSON result. **post** runs on a fresh runner that never ran Claude or pull request code, mints the App token and posts the review. The App has contents write only because GitHub requires it to resolve review threads; that token exists only in the post job.
+
 On a comment trigger, the workflow, prompt and script come from the default branch, so a pull request cannot change how it is reviewed. On a ready-for-review trigger they come from the pull request, as with any `pull_request` workflow, which is why only same-repository pull requests run.
+
+To try it without posting anything, use **Actions → Airwave Review → Run workflow** with a pull request number and *dry run* ticked: the rendered walkthrough, review and inline comments appear in the run summary. (GitHub shows that button once the workflow is on the default branch.) The script also runs locally with `DRY_RUN=1`.
 
 ## One-time setup
 
