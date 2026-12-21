@@ -37,6 +37,8 @@ export const REPO = { owner: "quixomatic", name: "airwave" } as const;
 export const REPO_SLUG = `${REPO.owner}/${REPO.name}`;
 export const WORKFLOWS = { build: "store-builds.yml", submit: "submit-store-build.yml" } as const;
 export type WorkflowKind = keyof typeof WORKFLOWS;
+/** Runs listed per workflow (one page of GitHub's runs list). */
+export const RUNS_PER_WORKFLOW = 30;
 /** The environment both workflows wait on. Its deployment branch policy allows main only. */
 export const ENVIRONMENT = "store-release";
 export const DEPLOY_REF = "main";
