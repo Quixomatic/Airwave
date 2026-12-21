@@ -9,6 +9,12 @@ name: Airwave Review
 # Run workflow (workflow_dispatch) reviews any PR on demand; with dry_run it posts
 # nothing and writes the rendered review to the run summary instead.
 #
+# Model and effort: repo variables AIRWAVE_REVIEW_MODEL, AIRWAVE_REVIEW_EFFORT_INITIAL
+# (first review of a PR) and AIRWAVE_REVIEW_EFFORT_FOLLOWUP (comment triggers and PRs
+# reviewed before), falling back to the values in the prepare job. Run workflow inputs and
+# "@claude review effort=<level> model=<id>" override them; review.mjs only accepts
+# values from its allow-lists.
+#
 # Three jobs keep Claude away from anything that can write:
 # - prepare: trust checks, then posts the check run and the in-progress comment.
 # - review:  Claude with read-only tools and the read-only job token; no App token,
@@ -41,18 +47,41 @@ on:
         required: false
         type: boolean
         default: true
+      model:
+        description: Model id (empty uses the AIRWAVE_REVIEW_MODEL default)
+        required: false
+        type: string
+        default: ""
+      effort:
+        description: Effort level (default picks initial or follow-up)
+        required: false
+        type: choice
+        options: [default, low, medium, high, xhigh, max]
+        default: default
 
 permissions:
   contents: read
   pull-requests: read
   issues: read
 
+# Only runs that can start a review share the per-PR group. Every other event (an
+# ordinary comment, a bot comment, a draft opening) gets its own group, so it cannot
+# replace a review that is queued behind a running one.
 concurrency:
-  group: airwave-review-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
+  group: >-
+    airwave-review-${{
+      (github.event_name == 'workflow_dispatch'
+        || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+        || (github.event_name == 'issue_comment'
+          && github.event.issue.pull_request
+          && github.event.comment.user.type != 'Bot'
+          && contains(github.event.comment.body, '@claude review')))
+      && format('pr-{0}', github.event.pull_request.number || github.event.issue.number || inputs.pr_number)
+      || format('skip-{0}', github.run_id)
+    }}
   cancel-in-progress: false
 
 env:
-  MODEL: claude-opus-5-5
   PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
   DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -79,7 +108,10 @@ jobs:
       skip: ${{ steps.pr.outputs.skip }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
       trigger: ${{ steps.pr.outputs.trigger }}
-      note: ${{ steps.pr.outputs.note }}
+      note: ${{ steps.start.outputs.note }}
+      model: ${{ steps.start.outputs.model }}
+      effort: ${{ steps.start.outputs.effort }}
+      config: ${{ steps.start.outputs.config }}
       bot: ${{ steps.app.outputs.app-slug }}[bot]
       check_run_id: ${{ steps.start.outputs.check_run_id }}
     steps:
@@ -87,7 +119,6 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ github.token }}
-          COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
           pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
@@ -112,15 +143,10 @@ jobs:
           echo "head_sha=$(jq -r .head.sha <<<"$pr")" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             echo "trigger=manual run by $GITHUB_ACTOR${DRY_RUN:+ (dry run)}" >> "$GITHUB_OUTPUT"
-            echo "note=" >> "$GITHUB_OUTPUT"
           elif [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
             echo "trigger=@claude review comment by $GITHUB_ACTOR" >> "$GITHUB_OUTPUT"
-            note=$(printf '%s' "$COMMENT_BODY" | sed 's/@claude review//I' | head -c 2000)
-            delim="AWR_$(openssl rand -hex 16)"
-            { echo "note<<$delim"; echo "$note"; echo "$delim"; } >> "$GITHUB_OUTPUT"
           else
             echo "trigger=pull request ${{ github.event.action }}" >> "$GITHUB_OUTPUT"
-            echo "note=" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Mint Airwave Review token
@@ -151,6 +177,12 @@ jobs:
           BOT_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           TRIGGER_COMMENT_ID: ${{ github.event.comment.id }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          INPUT_MODEL: ${{ inputs.model }}
+          INPUT_EFFORT: ${{ inputs.effort }}
+          DEFAULT_MODEL: ${{ vars.AIRWAVE_REVIEW_MODEL || 'claude-opus-5-5' }}
+          DEFAULT_EFFORT_INITIAL: ${{ vars.AIRWAVE_REVIEW_EFFORT_INITIAL || 'xhigh' }}
+          DEFAULT_EFFORT_FOLLOWUP: ${{ vars.AIRWAVE_REVIEW_EFFORT_FOLLOWUP || 'high' }}
           ASSETS_URL: ${{ github.server_url }}/${{ github.repository }}/raw/${{ github.event.pull_request.head.sha || github.sha }}/.github/review/assets
         run: node .github/review/review.mjs start
 
@@ -161,6 +193,7 @@ jobs:
     timeout-minutes: 45
     env:
       BOT_LOGIN: ${{ needs.prepare.outputs.bot }}
+      MODEL: ${{ needs.prepare.outputs.model }}
     steps:
       - name: Check out reviewer files (trusted)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -199,8 +232,11 @@ jobs:
           MAINTAINER_NOTE: ${{ needs.prepare.outputs.note }}
         run: node "$TRUSTED_DIR/review.mjs" gather
 
+      # The environment variable outranks every settings file and --effort.
       - name: Review with Claude
         id: claude
+        env:
+          CLAUDE_CODE_EFFORT_LEVEL: ${{ needs.prepare.outputs.effort }}
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -218,8 +254,8 @@ jobs:
             --max-turns 120
             --permission-mode default
             --add-dir ${{ env.TRUSTED_DIR }} ${{ env.CTX_DIR }}
-            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git grep:*),Bash(git merge-base:*)"
-            --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Bash(git push:*),Bash(git commit:*)"
+            --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git merge-base:*)"
+            --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Bash(git push:*),Bash(git commit:*),Bash(git * --out*),Bash(git * -O*),Bash(git * --open*),Bash(git * --no-ind*),Bash(git * --con*),Bash(git * --ext-diff*),Bash(git * --textconv*)"
             --json-schema '${{ steps.ctx.outputs.schema }}'
 
       # Only data crosses to the post job: the JSON result and the gathered context.
@@ -254,6 +290,9 @@ jobs:
       HEAD_SHA: ${{ needs.prepare.outputs.head_sha }}
       TRIGGER: ${{ needs.prepare.outputs.trigger }}
       CHECK_RUN_ID: ${{ needs.prepare.outputs.check_run_id }}
+      MODEL: ${{ needs.prepare.outputs.model }}
+      EFFORT: ${{ needs.prepare.outputs.effort }}
+      RUN_CONFIG: ${{ needs.prepare.outputs.config }}
     steps:
       - name: Mint Airwave Review token
         id: app
