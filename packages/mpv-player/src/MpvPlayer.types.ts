@@ -137,7 +137,8 @@ export interface MpvPlayerViewProps extends ViewProps {
   /**
    * **Android only, opt-in (default off).** Apply the video surface's size changes one at a time, newest only. A
    * rotation and a layout change resize the surface back to back, and without this an older size can reach mpv last
-   * (cropped or squashed video until the next resize). Not read on iOS or tvOS; pass it on Android only.
+   * (cropped or squashed video until the next resize). Set it once, when the view mounts: switching it on a mounted
+   * view doesn't take over a size already on its way to mpv. Not read on iOS or tvOS; pass it on Android only.
    */
   latestSurfaceSize?: boolean;
 
