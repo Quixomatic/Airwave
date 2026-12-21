@@ -17,7 +17,7 @@ export function ChangesCard({ runId }: { runId: number }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CollapsibleTrigger className={buttonVariants({ variant: "ghost", size: "sm", className: "-ms-2 aria-expanded:bg-transparent" })}>
           <ChevronDownIcon aria-hidden className="size-4 transition-transform in-aria-expanded:rotate-180" />
-          {total} commit{total === 1 ? "" : "s"} since the previous build
+          {total === 0 ? "Same commit as the previous build" : `${total} commit${total === 1 ? "" : "s"} since the previous build`}
         </CollapsibleTrigger>
         <span className="text-muted-foreground text-xs">
           compared with{" "}

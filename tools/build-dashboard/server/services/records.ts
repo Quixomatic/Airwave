@@ -65,11 +65,19 @@ export class RecordsService {
     private cache: Cache,
   ) {}
 
-  async forRun(runId: number): Promise<BuildRecord[]> {
+  /** The run's store/submit artifacts as GitHub lists them now (expired ones included, deleted ones gone). */
+  async artifacts(runId: number): Promise<GhArtifact[]> {
     const { artifacts } = await this.gh.get<{ artifacts: GhArtifact[] }>(`${REPO_PATH}/actions/runs/${runId}/artifacts?per_page=50`);
-    const relevant = artifacts.filter((a) => a.name.startsWith("store-") || a.name.startsWith("submit-"));
-    const lists = await Promise.all(relevant.map((a) => this.forArtifact(runId, a)));
-    return lists.flat();
+    return artifacts.filter((a) => a.name.startsWith("store-") || a.name.startsWith("submit-"));
+  }
+
+  /** Live artifacts' records, plus cached records of artifacts GitHub has since deleted (history outlives binaries). */
+  async forRun(runId: number): Promise<BuildRecord[]> {
+    const live = await this.artifacts(runId);
+    const lists = await Promise.all(live.map((a) => this.forArtifact(runId, a)));
+    const liveIds = new Set(live.map((a) => a.id));
+    const gone = this.cache.recordsForRun(runId).filter((r) => !liveIds.has(r.artifactId));
+    return [...lists.flat(), ...gone];
   }
 
   private forArtifact(runId: number, artifact: GhArtifact): Promise<BuildRecord[]> {
@@ -90,12 +98,16 @@ export class RecordsService {
     const entries = (await listEntries(read, artifact.size_in_bytes)).filter((e) => e.name.endsWith(".json") && e.size < 64 * 1024);
     const records: BuildRecord[] = [];
     for (const entry of entries) {
+      // A failed read throws (and nothing is cached); only content that isn't a build record is skipped.
+      const text = new TextDecoder().decode(await readEntry(read, entry));
+      let json: unknown;
       try {
-        const record = parseRecord(JSON.parse(new TextDecoder().decode(await readEntry(read, entry))), artifact);
-        if (record) records.push(record);
+        json = JSON.parse(text);
       } catch {
-        /* not a build record */
+        continue;
       }
+      const record = parseRecord(json, artifact);
+      if (record) records.push(record);
     }
     this.cache.saveRecords(artifact.id, runId, records);
     return records;

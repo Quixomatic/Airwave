@@ -4,7 +4,7 @@ import type { TargetKey } from "@shared/targets";
 
 import { api } from "@/lib/api";
 
-/** Active runs poll every 5 s (GitHub answers 304s for free); idle lists every 30 s. Only while the tab is visible. */
+/** Active runs poll every 5 s (GitHub answers 304s for free); idle lists every 30 s. */
 const ACTIVE_MS = 5_000;
 const IDLE_MS = 30_000;
 
@@ -25,6 +25,8 @@ export function useRuns(enabled = true) {
     queryFn: api.runs,
     enabled,
     refetchInterval: (q) => (q.state.data?.some(isActive) ? ACTIVE_MS : IDLE_MS),
+    // Keeps the waiting count and approval notifications current while the tab is in the background (304s are free).
+    refetchIntervalInBackground: true,
   });
 }
 

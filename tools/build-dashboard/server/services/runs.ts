@@ -217,9 +217,13 @@ export class RunsService {
     const source = await this.storeRun(sourceRunId);
     if (storeWorkflowOf(source.path) !== "build") throw new GitHubError(422, "Only store-builds runs hold binaries to submit");
     if (source.status !== "completed") throw new GitHubError(409, "The run hasn't finished yet");
-    const records = this.records ? await this.records.forRun(sourceRunId) : [];
-    if (this.records && !records.some((r) => r.target === target && r.artifactName.startsWith("store-"))) {
-      throw new GitHubError(409, `Run ${sourceRunId} has no ${target} binary that hasn't expired`);
+    if (this.records) {
+      // Records may come from the cache, so check the binary against GitHub's current artifact list.
+      const [records, artifacts] = await Promise.all([this.records.forRun(sourceRunId), this.records.artifacts(sourceRunId)]);
+      const available = new Set(artifacts.filter((a) => !a.expired).map((a) => a.id));
+      if (!records.some((r) => r.target === target && r.artifactName.startsWith("store-") && available.has(r.artifactId))) {
+        throw new GitHubError(409, `Run ${sourceRunId} has no ${target} binary that hasn't expired`);
+      }
     }
     const res = await this.gh.send<{ workflow_run_id: number; html_url: string }>(
       "POST",
@@ -240,10 +244,10 @@ export class RunsService {
         r.id !== run.id &&
         r.createdAt < run.createdAt &&
         r.conclusion === "success" &&
-        r.sha !== run.sha &&
         (run.targets.length === 0 || r.targets.some((t) => run.targets.includes(t))),
     );
     if (!previous) return { baseRunId: null, baseSha: null, commits: [], total: 0 };
+    if (previous.sha === run.sha) return { baseRunId: previous.id, baseSha: previous.sha, commits: [], total: 0 };
     const cmp = await this.gh.get<GhCompare>(`${REPO_PATH}/compare/${previous.sha}...${run.sha}`);
     return {
       baseRunId: previous.id,

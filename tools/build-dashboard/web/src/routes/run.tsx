@@ -62,7 +62,7 @@ function RunView({ detail }: { detail: RunDetail }) {
   const cancel = useRunAction(run.id, "cancel");
   const rerun = useRunAction(run.id, "rerunFailed");
   const buildJobs = jobs.filter((j) => j.name !== "plan");
-  const records = useRunRecords(run.id, run.status === "completed" && artifacts.length > 0);
+  const records = useRunRecords(run.id, run.status === "completed");
   const allRuns = useRuns();
   const submissions = (allRuns.data ?? []).filter((r) => r.workflow === "submit" && r.sourceRunId === run.id);
   const submitResults = (records.data ?? []).filter((r) => r.artifactName.startsWith("submit-"));
