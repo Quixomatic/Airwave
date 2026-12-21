@@ -2,6 +2,19 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.13] - 2026-12-21
+
+Build dashboard Phase 2: build history with versions and build numbers, submitting an earlier build, and approval alerts.
+
+### Added
+- **Build records.** The run page shows one row per target: version and build number, profile, size, build time, validation and submit results, and when the binary expires. The Builds list shows chips like "Apple TV 0.17.12 (45)". Records are read from each artifact's small `<target>.json` using range requests (the binaries are never downloaded) and cached locally, so history survives artifact expiry.
+- **Submit this build.** Starts Submit store build for one target of an earlier run, behind the same approval gate. Refused for Fire TV, unfinished runs, and expired or missing binaries; a build submitted later shows "Submitted in run N".
+- **Submissions** started from a run are listed on its page, along with **changes since the previous build** of the same targets.
+- **Approval alerts:** the waiting count in the tab title, and opt-in desktop notifications.
+
+### Notes
+- Only acts on runs from the two store workflows, with size limits and bounded concurrency on record reads. No new dependencies.
+
 ## [0.17.12] - 2026-12-21
 
 A local build dashboard for the new GitHub store-builds pipeline: start, watch, approve and download store builds from one page on your own PC.
