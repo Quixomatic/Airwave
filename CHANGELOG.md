@@ -2,6 +2,15 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.16] - 2026-12-21
+
+tv-mobile: the full player's Info panel now shows the same playback details as the TV apps.
+
+### Added
+- **Program details:** year, rating, critic score, runtime, summary, and genres, cast, director and studio.
+- **Playback chips, worded as on tv-native:** Direct Play, Progressive Transcode or HLS Transcode; the container; the video and audio codecs, each marked copy or transcode; subtitles native or burned in; and the connection (LOCAL, REMOTE or RELAY).
+- **Quality badges:** 4K or HD, HDR or Dolby Vision, the audio layout (5.1, Stereo) and Atmos.
+
 ## [0.17.15] - 2026-12-21
 
 Build dashboard: the Play panel no longer runs into Google's hourly quota, and rejected runs show as Rejected.
