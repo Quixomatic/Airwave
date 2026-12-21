@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { needsSubmit, onlySubmitsFailed, runOutcome, type JobResult } from "../shared/outcome";
+import { needsSubmit, onlySubmitsFailed, runOutcome, submitHistoryFrom, type JobResult } from "../shared/outcome";
 import type { TargetKey } from "../shared/targets";
 import type { BuildRecord, RunSummary } from "../shared/types";
 
@@ -117,5 +117,27 @@ describe("runOutcome", () => {
     expect(onlySubmitsFailed(runOutcome(run({ targets: ["apple_tv", "ipad"] }), twoJob, [record("apple_tv", "failed")]))).toBe(false);
     expect(onlySubmitsFailed(runOutcome(run({ targets: ["apple_tv", "ipad"] }), twoJob, [record("apple_tv", "TestFlight (altool)")]))).toBe(false);
     expect(onlySubmitsFailed(runOutcome(run({ conclusion: "success" }), sixJobs, sixRecords.map((r) => ({ ...r, submit: "TestFlight (altool)" }))))).toBe(false);
+  });
+
+  test("a build-only Apple target whose validation failed stops its job; the next target is not built", () => {
+    const twoJob = [job("Apple TV, then iPad", ["apple_tv", "ipad"] as TargetKey[], "failure")];
+    const r = run({ targets: ["apple_tv", "ipad"], submit: false });
+    expect(kinds(runOutcome(r, twoJob, [record("apple_tv", "not requested")]))).toEqual({ apple_tv: "validation-failed", ipad: "not-built" });
+    const validated = { ...record("apple_tv", "not requested"), validation: "App Store Connect validation passed" };
+    expect(kinds(runOutcome(r, twoJob, [validated]))).toEqual({ apple_tv: "built", ipad: "build-failed" });
+    // A job that succeeded proves validation passed, even for records written before the field existed.
+    expect(kinds(runOutcome({ ...r, targets: ["apple_tv"], conclusion: "success" }, [job("Apple TV", ["apple_tv"], "success")], [record("apple_tv", "not requested")]))).toEqual({ apple_tv: "built" });
+  });
+
+  test("a failed submit older than the listed submit runs isn't offered for retry", () => {
+    const submits = Array.from({ length: 30 }, (_, i) => run({ id: 100 + i, workflow: "submit", conclusion: "success", targets: ["ios_phone"], sourceRunId: 1, createdAt: `2026-12-21T${String(i % 24).padStart(2, "0")}:00:00Z` }));
+    const from = submitHistoryFrom([run(), ...submits]);
+    expect(from).toBe("2026-12-21T00:00:00Z");
+    expect(submitHistoryFrom(submits.slice(1))).toBeNull();
+    const o = runOutcome(run(), sixJobs, sixRecords, submits, from);
+    const ipad = o.targets.find((x) => x.target === "ipad")!;
+    expect(ipad).toMatchObject({ kind: "submit-failed", laterUnknown: true });
+    expect(needsSubmit(ipad)).toBe(false);
+    expect(runOutcome(run({ createdAt: "2026-12-22T00:00:00Z" }), sixJobs, sixRecords, submits, from).targets.filter(needsSubmit)).toHaveLength(1);
   });
 });

@@ -5,7 +5,7 @@ import { Frame, FrameHeader, FramePanel, FrameTitle } from "@airwave/ui/componen
 import { Skeleton } from "@airwave/ui/components/skeleton";
 import { Textarea } from "@airwave/ui/components/textarea";
 import { Link, useParams } from "@tanstack/react-router";
-import { isTargetOk, needsSubmit, onlySubmitsFailed, runOutcome, submittedTo, type RunOutcome } from "@shared/outcome";
+import { isTargetOk, needsSubmit, onlySubmitsFailed, runOutcome, submitHistoryFrom, submittedTo, type RunOutcome } from "@shared/outcome";
 import { displayState, isActive } from "@shared/status";
 import { ENVIRONMENT, SUBMITTABLE, TARGETS } from "@shared/targets";
 import type { Artifact, Job, RunDetail } from "@shared/types";
@@ -70,7 +70,14 @@ function RunView({ detail }: { detail: RunDetail }) {
   const submissions = (allRuns.data ?? []).filter((r) => r.workflow === "submit" && r.sourceRunId === run.id);
   const submitResults = (records.data ?? []).filter((r) => r.artifactName.startsWith("submit-"));
   const plan = jobs.find((j) => j.name === "plan");
-  const outcome = run.workflow === "build" && records.isSuccess ? runOutcome(run, jobs, records.data, submissions) : null;
+  // Both the records and the submit runs are needed: without the runs, a submit that a later run shipped looks unresolved.
+  const outcome =
+    run.workflow === "build" && records.isSuccess && allRuns.isSuccess
+      ? runOutcome(run, jobs, records.data, submissions, submitHistoryFrom(allRuns.data))
+      : null;
+  // A build run whose outcome can't be read gets the warning too, rather than an unexplained rebuild.
+  const outcomeFailed = run.workflow === "build" && (records.isError || allRuns.isError);
+  const outcomeLoading = run.workflow === "build" && !outcome && !outcomeFailed;
   const badge = runBadge(state, run.status === "completed" ? outcome : null);
   const [rerunWarning, setRerunWarning] = useState(false);
 
@@ -128,8 +135,10 @@ function RunView({ detail }: { detail: RunDetail }) {
             {state === "failed" && (
               <Button
                 variant="outline"
-                disabled={rerun.isPending}
-                onClick={() => (outcome && onlySubmitsFailed(outcome) ? setRerunWarning(true) : act(rerun, "Re-running the failed jobs"))}
+                disabled={rerun.isPending || outcomeLoading}
+                onClick={() =>
+                  outcomeFailed || (outcome && onlySubmitsFailed(outcome)) ? setRerunWarning(true) : act(rerun, "Re-running the failed jobs")
+                }
               >
                 Re-run failed jobs
               </Button>
@@ -138,11 +147,12 @@ function RunView({ detail }: { detail: RunDetail }) {
         }
       />
 
-      {outcome && (
+      {(outcome || outcomeFailed) && (
         <RerunWarning
           open={rerunWarning}
           onOpenChange={setRerunWarning}
           outcome={outcome}
+          artifacts={artifacts}
           jobs={buildJobs}
           pending={rerun.isPending}
           onRerun={() => {
@@ -215,44 +225,64 @@ function RunView({ detail }: { detail: RunDetail }) {
 /**
  * Shown instead of re-running straight away when every failed target was built and only its upload failed: a re-run
  * rebuilds each failed job's targets from scratch (new build numbers, and submits again the ones that already shipped).
+ * A null outcome means the build records couldn't be read, so the dialog says what a re-run does without knowing more.
  */
 function RerunWarning({
   open,
   onOpenChange,
   outcome,
+  artifacts,
   jobs,
   pending,
   onRerun,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  outcome: RunOutcome;
+  outcome: RunOutcome | null;
+  artifacts: Artifact[];
   jobs: Job[];
   pending: boolean;
   onRerun: () => void;
 }) {
   const failedJobs = jobs.filter((j) => displayState(j) === "failed");
   const rebuilt = failedJobs.flatMap((j) => j.targets);
-  const shippedToo = outcome.targets.filter((o) => rebuilt.includes(o.target) && isTargetOk(o));
-  const failed = outcome.targets.filter((o) => !isTargetOk(o));
-  const label = (o: (typeof outcome.targets)[number]) => `${TARGETS[o.target].label}${o.record ? ` ${versionLabel(o.record)}` : ""}`;
+  const rebuilds = `Re-running the failed ${failedJobs.length === 1 ? "job" : "jobs"} (${failedJobs.map((j) => j.name).join(", ")}) rebuilds ${rebuilt.length ? targetLabels(rebuilt) : "its targets"} from scratch with new build numbers`;
+  const targets = outcome?.targets ?? [];
+  const shippedToo = targets.filter((o) => rebuilt.includes(o.target) && isTargetOk(o));
+  const failed = targets.filter((o) => !isTargetOk(o));
+  const label = (o: (typeof targets)[number]) => `${TARGETS[o.target].label}${o.record ? ` ${versionLabel(o.record)}` : ""}`;
+  const live = (o: (typeof targets)[number]) => artifacts.some((a) => a.id === o.record?.artifactId && !a.expired);
+  const open_ = failed.filter((o) => o.submittedIn === null);
+  const gone = open_.filter((o) => !live(o));
+  let advice: string;
+  if (open_.length === 0) {
+    advice = `${failed.length === 1 ? "It has" : "They have"} since been submitted (run ${[...new Set(failed.map((o) => o.submittedIn))].join(", ")}), so nothing is left to fix.`;
+  } else if (gone.length === open_.length) {
+    advice = `${gone.length === 1 ? "Its binary is" : "Their binaries are"} no longer on GitHub, so rebuilding is the only way to ship ${gone.length === 1 ? "it" : "them"}.`;
+  } else {
+    advice = `Use Submit to ship the existing ${open_.length === 1 ? "binary" : "binaries"} instead${gone.length ? ` (${gone.map(label).join(", ")} can only be rebuilt; ${gone.length === 1 ? "its binary is" : "their binaries are"} gone)` : ""}.`;
+  }
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>Rebuild instead of submitting?</AlertDialogTitle>
+          <AlertDialogTitle>{outcome ? "Rebuild instead of submitting?" : "Re-run without knowing what failed?"}</AlertDialogTitle>
           <AlertDialogDescription>
-            {failed.map(label).join(", ")} built fine; only the store upload failed. Re-running the failed{" "}
-            {failedJobs.length === 1 ? "job" : "jobs"} ({failedJobs.map((j) => j.name).join(", ")}) rebuilds{" "}
-            {rebuilt.length ? targetLabels(rebuilt) : "its targets"} from scratch with new build numbers
-            {shippedToo.length ? `, including ${shippedToo.map(label).join(", ")}, which already shipped` : ""}.{" "}
-            {failed.every((o) => o.submittedIn !== null)
-              ? `${failed.length === 1 ? "It has" : "They have"} since been submitted (run ${[...new Set(failed.map((o) => o.submittedIn))].join(", ")}), so nothing is left to fix.`
-              : `Use Submit to ship the existing ${failed.length === 1 ? "binary" : "binaries"} instead.`}
+            {outcome ? (
+              <>
+                {failed.map(label).join(", ")} built fine; only the store upload failed. {rebuilds}
+                {shippedToo.length ? `, including ${shippedToo.map(label).join(", ")}, which already shipped` : ""}. {advice}
+              </>
+            ) : (
+              <>
+                This run's build records couldn't be read, so the dashboard can't tell whether only a store upload failed. {rebuilds}. If a binary
+                built and only its upload failed, Submit ships it without rebuilding.
+              </>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button />}>Keep the builds</AlertDialogClose>
+          <AlertDialogClose render={<Button />}>{outcome ? "Keep the builds" : "Cancel"}</AlertDialogClose>
           <Button variant="outline" disabled={pending} onClick={onRerun}>
             Re-run anyway
           </Button>

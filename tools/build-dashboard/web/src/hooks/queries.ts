@@ -51,6 +51,8 @@ export function useListResults(ids: number[]) {
     queryFn: () => api.results(ids),
     enabled: ids.length > 0,
     staleTime: 5 * 60_000,
+    // Keeps artifact availability (and so the Submit action) current while the list stays open.
+    refetchInterval: 2 * 60_000,
     placeholderData: (prev) => prev,
   });
 }

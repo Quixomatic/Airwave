@@ -2,7 +2,7 @@ import { Button, buttonVariants } from "@airwave/ui/components/button";
 import { Frame, FramePanel } from "@airwave/ui/components/frame";
 import { Skeleton } from "@airwave/ui/components/skeleton";
 import { Link } from "@tanstack/react-router";
-import { needsSubmit, runOutcome, submittedTo } from "@shared/outcome";
+import { needsSubmit, runOutcome, submitHistoryFrom, submittedTo } from "@shared/outcome";
 import { displayState, isActive } from "@shared/status";
 import { SUBMITTABLE, TARGETS } from "@shared/targets";
 import type { RunResults, RunSummary } from "@shared/types";
@@ -53,6 +53,7 @@ export function BuildsPage() {
   const settledIds = shown.filter((r) => r.status === "completed" && r.conclusion !== "cancelled").map((r) => r.id).slice(0, 30);
   const results = useListResults(settledIds);
   const submitRuns = runs.data?.filter((r) => r.workflow === "submit") ?? [];
+  const historyFrom = submitHistoryFrom(runs.data ?? []);
 
   return (
     <>
@@ -156,7 +157,7 @@ export function BuildsPage() {
             {/* One grid for every row (each row is a subgrid), so the icon gutter is as wide as the widest row's icons. */}
             <ul className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 divide-y md:grid-cols-[auto_minmax(0,1.6fr)_minmax(0,1fr)_7rem_auto]">
               {shown.map((run) => (
-                <RunRow key={run.id} run={run} results={results.data?.[run.id] ?? null} submitRuns={submitRuns} onSubmit={setSubmitRequest} />
+                <RunRow key={run.id} run={run} results={results.data?.[run.id] ?? null} submitRuns={submitRuns} historyFrom={historyFrom} onSubmit={setSubmitRequest} />
               ))}
             </ul>
           </FramePanel>
@@ -171,17 +172,21 @@ function RunRow({
   run,
   results,
   submitRuns,
+  historyFrom,
   onSubmit,
 }: {
   run: RunSummary;
   results: RunResults | null;
   submitRuns: RunSummary[];
+  historyFrom: string | null;
   onSubmit: (request: SubmitRequest) => void;
 }) {
   const state = displayState(run);
-  const outcome = run.workflow === "build" && results ? runOutcome(run, results.jobs, results.records, submitRuns) : null;
-  const submitted = run.workflow === "submit" ? (results?.records ?? []).filter((r) => r.artifactName.startsWith("submit-")) : [];
-  const live = new Set(results?.liveArtifactIds ?? []);
+  // A re-run makes a settled run active again; its earlier results (kept as placeholder data) no longer apply.
+  const settled = run.status === "completed" && results ? results : null;
+  const outcome = run.workflow === "build" && settled ? runOutcome(run, settled.jobs, settled.records, submitRuns, historyFrom) : null;
+  const submitted = run.workflow === "submit" ? (settled?.records ?? []).filter((r) => r.artifactName.startsWith("submit-")) : [];
+  const live = new Set(settled?.liveArtifactIds ?? []);
   return (
     <li className="relative col-span-full grid grid-cols-subgrid items-center gap-y-1 px-4 py-3 hover:bg-muted/40 has-[a:focus-visible]:bg-muted/60">
       <TargetIcons targets={run.targets} />

@@ -1,4 +1,4 @@
-import { DEPLOY_REF, ENVIRONMENT, JOB_TARGETS, SUBMITTABLE, WORKFLOWS, isTargetKey, type TargetKey, type WorkflowKind } from "../../shared/targets";
+import { DEPLOY_REF, ENVIRONMENT, JOB_TARGETS, RUNS_PER_WORKFLOW, SUBMITTABLE, WORKFLOWS, isTargetKey, type TargetKey, type WorkflowKind } from "../../shared/targets";
 import type { Approval, Artifact, ChangeSet, DispatchResult, Job, PendingDeployment, RunDetail, RunResults, RunSummary } from "../../shared/types";
 import { GitHubError, REPO_PATH, type GitHub } from "../github";
 import { parseRunName } from "../run-name";
@@ -154,7 +154,7 @@ export class RunsService {
   ) {}
 
   /** Both workflows' recent runs, newest first. */
-  async list(perWorkflow = 30): Promise<RunSummary[]> {
+  async list(perWorkflow = RUNS_PER_WORKFLOW): Promise<RunSummary[]> {
     const lists = await Promise.all(
       (Object.keys(WORKFLOWS) as WorkflowKind[]).map((kind) =>
         this.gh

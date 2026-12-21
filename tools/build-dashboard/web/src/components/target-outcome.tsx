@@ -30,7 +30,11 @@ function baseLook(o: TargetOutcome): { label: string; tone: Tone; Icon: Componen
     case "built":
       return { label: "built", tone: "success", Icon: PackageIcon };
     case "submit-failed":
-      return { label: "submit failed", tone: "error", Icon: SendIcon, title: "built, but the submit failed; Submit ships this binary without rebuilding" };
+      return o.laterUnknown
+        ? { label: "submit failed", tone: "error", Icon: SendIcon, title: "built, but the submit failed; a later submit run may exist beyond the runs listed here, so check before submitting again" }
+        : { label: "submit failed", tone: "error", Icon: SendIcon, title: "built, but the submit failed; Submit ships this binary without rebuilding" };
+    case "validation-failed":
+      return { label: "validation failed", tone: "error", Icon: XIcon, title: "built, but App Store Connect validation failed" };
     case "build-failed":
       return { label: "build failed", tone: "error", Icon: XIcon };
     case "not-built":
