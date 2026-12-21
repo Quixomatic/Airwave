@@ -1,6 +1,8 @@
 packages:
   - apps/*
   - packages/*
+  # Private local tooling (never version-bumped or shipped); a member only so it can use @airwave/ui and check-fast.
+  - tools/build-dashboard
   # tv-mobile is its own pnpm workspace (apps/tv-mobile/pnpm-workspace.yaml + its own lockfile) so its stock
   # react-native never enters this graph, where tv-native resolves the react-native-tvos fork.
   - "!apps/tv-mobile"

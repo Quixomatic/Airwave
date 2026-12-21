@@ -1,0 +1,9 @@
+@import "@airwave/ui/globals.css";
+/* globals.css scans apps/** and packages/ui; this app lives under tools/, so add its own sources. */
+@source "./**/*.{ts,tsx}";
+
+html,
+body,
+#root {
+  min-height: 100%;
+}

@@ -1,0 +1,323 @@
+import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "@airwave/ui/components/alert-dialog";
+import { Button, buttonVariants } from "@airwave/ui/components/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@airwave/ui/components/collapsible";
+import { Frame, FrameHeader, FramePanel, FrameTitle } from "@airwave/ui/components/frame";
+import { Skeleton } from "@airwave/ui/components/skeleton";
+import { Textarea } from "@airwave/ui/components/textarea";
+import { Link, useParams } from "@tanstack/react-router";
+import { displayState, isActive } from "@shared/status";
+import { ENVIRONMENT, TARGETS } from "@shared/targets";
+import type { Artifact, Job, RunDetail } from "@shared/types";
+import { ArrowLeftIcon, ChevronDownIcon, DownloadIcon, ExternalLinkIcon } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+
+import { BrandIcon } from "@/components/brand-icon";
+import { PageHeader } from "@/components/layout";
+import { LogViewer } from "@/components/log-viewer";
+import { StatusBadge, StatusDot } from "@/components/status-badge";
+import { TargetIcons, targetLabels } from "@/components/target-icons";
+import { useJobLog, useReview, useRun, useRunAction } from "@/hooks/queries";
+import { artifactDownloadUrl } from "@/lib/api";
+import { bytes, duration, relativeTime, shortSha } from "@/lib/format";
+
+export function RunPage() {
+  const { runId } = useParams({ from: "/runs/$runId" });
+  const id = Number(runId);
+  const detail = useRun(id);
+
+  if (detail.isPending) {
+    return (
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-8 w-1/2" />
+        <Skeleton className="h-40 w-full rounded-2xl" />
+      </div>
+    );
+  }
+  if (detail.isError) {
+    return (
+      <div className="flex flex-col items-start gap-3">
+        <BackLink />
+        <p className="text-destructive">{detail.error.message}</p>
+      </div>
+    );
+  }
+  return <RunView detail={detail.data} />;
+}
+
+function BackLink() {
+  return (
+    <Link to="/" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+      <ArrowLeftIcon aria-hidden />
+      Builds
+    </Link>
+  );
+}
+
+function RunView({ detail }: { detail: RunDetail }) {
+  const { run, jobs, pending, approvals, artifacts } = detail;
+  const state = displayState(run);
+  const cancel = useRunAction(run.id, "cancel");
+  const rerun = useRunAction(run.id, "rerunFailed");
+  const buildJobs = jobs.filter((j) => j.name !== "plan");
+  const plan = jobs.find((j) => j.name === "plan");
+
+  const act = (m: typeof cancel, done: string) =>
+    m.mutate(undefined, { onSuccess: () => toast.success(done), onError: (e) => toast.error(e.message) });
+
+  return (
+    <>
+      <div className="mb-2">
+        <BackLink />
+      </div>
+      <PageHeader
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            <TargetIcons targets={run.targets} />
+            {run.workflow === "submit" ? "Submit " : ""}
+            {run.targets.length ? targetLabels(run.targets) : run.title}
+            <StatusBadge state={state} />
+          </span>
+        }
+        subtitle={
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>Run {run.id}</span>·<span className="font-mono text-xs">{shortSha(run.sha)}</span>
+            <span className="truncate">{run.commitMessage}</span>·<span>{run.branch}</span>·
+            <span>
+              {run.actor?.login ?? "unknown"} {relativeTime(run.createdAt)}
+            </span>
+            {run.submit !== null && (
+              <>
+                ·<span className={run.submit ? "font-medium text-warning" : ""}>{run.submit ? "submits to the stores" : "build only"}</span>
+              </>
+            )}
+            {run.sourceRunId && (
+              <>
+                ·
+                <Link to="/runs/$runId" params={{ runId: String(run.sourceRunId) }} className="underline">
+                  binary from run {run.sourceRunId}
+                </Link>
+              </>
+            )}
+          </span>
+        }
+        actions={
+          <>
+            <a href={run.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>
+              <BrandIcon icon="github" className="size-4" />
+              Open on GitHub
+              <ExternalLinkIcon aria-hidden className="size-3.5" />
+            </a>
+            {isActive(run) && (
+              <Button variant="destructive" disabled={cancel.isPending} onClick={() => act(cancel, "Cancel requested")}>
+                Cancel run
+              </Button>
+            )}
+            {state === "failed" && (
+              <Button variant="outline" disabled={rerun.isPending} onClick={() => act(rerun, "Re-running the failed jobs")}>
+                Re-run failed jobs
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {pending.length > 0 && <ApprovalCard detail={detail} />}
+
+      {plan && displayState(plan) === "failed" && (
+        <p className="mb-4 text-destructive text-sm">The plan job failed, so no build jobs started. Open it on GitHub for details.</p>
+      )}
+
+      {buildJobs.length === 0 && pending.length === 0 && (
+        <p className="text-muted-foreground text-sm">{isActive(run) ? "Waiting for jobs to start…" : "This run has no jobs."}</p>
+      )}
+
+      <div className="flex flex-col gap-4">
+        {buildJobs.map((job) => (
+          <JobCard key={job.id} job={job} waiting={run.status === "waiting"} />
+        ))}
+      </div>
+
+      {artifacts.length > 0 && <ArtifactsCard artifacts={artifacts} />}
+
+      {approvals.length > 0 && (
+        <div className="mt-4 text-muted-foreground text-sm">
+          {approvals.map((a, i) => (
+            <div key={i}>
+              {a.user} {a.state} {a.environments.join(", ")}
+              {a.comment ? `: “${a.comment}”` : ""}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function ApprovalCard({ detail }: { detail: RunDetail }) {
+  const { run, pending } = detail;
+  const [comment, setComment] = useState("");
+  const [confirm, setConfirm] = useState(false);
+  const review = useReview(run.id);
+  const canApprove = pending.some((p) => p.canApprove);
+  const reviewers = [...new Set(pending.flatMap((p) => p.reviewers))];
+  const ships = [...new Set(run.targets.map((t) => TARGETS[t].ships))];
+
+  const send = (state: "approved" | "rejected") =>
+    review.mutate(
+      { state, comment },
+      {
+        onSuccess: () => {
+          toast.success(state === "approved" ? "Approved. The jobs are starting." : "Rejected. The run will stop.");
+          setConfirm(false);
+        },
+        onError: (e) => toast.error(e.message),
+      },
+    );
+
+  return (
+    <div className="mb-5 flex flex-col gap-3 rounded-xl border border-warning/45 bg-warning/8 p-4">
+      <div>
+        <div className="font-semibold">Waiting for review: {ENVIRONMENT}</div>
+        <div className="text-muted-foreground text-sm">
+          Waiting since {relativeTime(run.createdAt)} · reviewers: {reviewers.join(", ") || "none"}
+        </div>
+      </div>
+      <div className="text-sm">
+        Approving starts {run.targets.length ? targetLabels(run.targets) : "this run's jobs"}.{" "}
+        {run.submit ? (
+          <span className="font-semibold text-warning">Submit is on: binaries go to {ships.join(", ")}.</span>
+        ) : run.submit === false ? (
+          "Build only: nothing is submitted."
+        ) : null}
+      </div>
+      {!canApprove && <div className="text-destructive text-sm">Your token's user can't approve this deployment.</div>}
+      <Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Comment (optional)" aria-label="Review comment" className="min-h-0" rows={1} />
+      <div className="flex gap-2">
+        <Button disabled={!canApprove || review.isPending} onClick={() => (run.submit === false ? send("approved") : setConfirm(true))}>
+          Approve and deploy
+        </Button>
+        <Button variant="destructive" disabled={!canApprove || review.isPending} onClick={() => send("rejected")}>
+          Reject
+        </Button>
+      </div>
+      <AlertDialog open={confirm} onOpenChange={setConfirm}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{run.submit ? "Approve and submit?" : "Approve a run that may submit?"}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {run.submit
+                ? `This run ${run.workflow === "submit" ? "ships" : "builds"} ${run.targets.length ? targetLabels(run.targets) : "its targets"} and submits to ${ships.length ? ships.join(", ") : "the stores"}.`
+                : "The dashboard can't tell from this run's name whether it submits, so treat it as one that does."}{" "}
+              Store submissions can't be undone from here.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="outline" />}>Cancel</AlertDialogClose>
+            <Button disabled={review.isPending} onClick={() => send("approved")}>
+              Approve and submit
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function JobCard({ job, waiting }: { job: Job; waiting: boolean }) {
+  const state = waiting && job.status !== "completed" ? "waiting" : displayState(job);
+  const finished = job.status === "completed";
+  const [open, setOpen] = useState(false);
+  const log = useJobLog(job.id, finished, open);
+  const icons = job.targets.length ? job.targets : [];
+
+  return (
+    <Frame>
+      <FrameHeader className="flex-row flex-wrap items-center justify-between gap-2 py-2">
+        <FrameTitle className="flex items-center gap-2 text-base">
+          {icons.length > 0 && <TargetIcons targets={icons} />}
+          {job.name}
+          <span className="font-normal text-muted-foreground text-xs">
+            {job.targets.map((t) => TARGETS[t].profile).join(" → ")}
+          </span>
+        </FrameTitle>
+        <span className="flex items-center gap-3 text-muted-foreground text-sm">
+          {job.runner && <span>{job.labels[0] ?? job.runner}</span>}
+          <span>{duration(job.startedAt, job.completedAt)}</span>
+          <StatusBadge state={state} />
+        </span>
+      </FrameHeader>
+      {job.steps.length > 0 && (
+        <FramePanel className="p-0">
+          <ol className="py-2">
+            {job.steps.filter((s) => !s.name.startsWith("Post ")).map((s) => (
+              <li key={s.number} className="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 px-5 py-1 text-sm">
+                <StatusDot state={displayState(s)} />
+                <span className="truncate">{s.name}</span>
+                <span className="font-mono text-muted-foreground text-xs">
+                  {s.status === "queued" || s.status === "pending" ? "" : duration(s.startedAt, s.completedAt)}
+                </span>
+              </li>
+            ))}
+          </ol>
+          <Collapsible open={open} onOpenChange={setOpen} className="border-t">
+            <div className="flex items-center justify-between px-3 py-1.5">
+              <CollapsibleTrigger
+                disabled={!finished}
+                className={buttonVariants({ variant: "ghost", size: "sm", className: "aria-expanded:bg-transparent" })}
+              >
+                <ChevronDownIcon aria-hidden className="size-4 transition-transform in-aria-expanded:rotate-180" />
+                {finished ? "Log" : "Log (available when the job finishes)"}
+              </CollapsibleTrigger>
+              {!finished && (
+                <a href={job.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "link", size: "sm" })}>
+                  Live log on GitHub
+                  <ExternalLinkIcon aria-hidden className="size-3.5" />
+                </a>
+              )}
+            </div>
+            <CollapsiblePanel>
+              {log.isPending && <div className="px-5 py-4 text-muted-foreground text-sm">Loading the log…</div>}
+              {log.isError && <div className="px-5 py-4 text-destructive text-sm">{log.error.message}</div>}
+              {log.isSuccess && (log.data === null ? <div className="px-5 py-4 text-muted-foreground text-sm">GitHub has no log for this job.</div> : <LogViewer raw={log.data} jobId={job.id} />)}
+            </CollapsiblePanel>
+          </Collapsible>
+        </FramePanel>
+      )}
+    </Frame>
+  );
+}
+
+function ArtifactsCard({ artifacts }: { artifacts: Artifact[] }) {
+  return (
+    <Frame className="mt-4">
+      <FrameHeader className="py-2">
+        <FrameTitle>Artifacts</FrameTitle>
+      </FrameHeader>
+      <FramePanel className="p-0">
+        <ul className="divide-y">
+          {artifacts.map((a) => (
+            <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+              <span className="min-w-0">
+                <span className="font-mono text-sm">{a.name}.zip</span>
+                <span className="ms-2 text-muted-foreground text-xs">
+                  {bytes(a.sizeBytes)} · {a.expired ? "expired" : `expires ${relativeTime(a.expiresAt)}`}
+                </span>
+              </span>
+              {a.expired ? (
+                <Button variant="outline" size="sm" disabled>
+                  Expired
+                </Button>
+              ) : (
+                <a href={artifactDownloadUrl(a.id)} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                  <DownloadIcon aria-hidden />
+                  Download
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+      </FramePanel>
+    </Frame>
+  );
+}
