@@ -13,6 +13,7 @@
     "dev:panes:all": "mprocs --config mprocs.all.yaml",
     "dev:setup": "bun scripts/dev-setup.ts",
     "version:bump": "bun scripts/bump-version.ts",
+    "build-dashboard": "pnpm -F @airwave/build-dashboard start",
     "build": "turbo run build --filter=!tv-tauri",
     "check-fast": "turbo run check-fast",
     "check-types": "turbo run check-types",

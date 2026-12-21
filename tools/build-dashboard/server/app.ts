@@ -1,0 +1,151 @@
+import { randomBytes } from "node:crypto";
+
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+
+import { REPO_SLUG, TARGET_KEYS } from "../shared/targets";
+import type { Session } from "../shared/types";
+import { GitHub, GitHubError } from "./github";
+import { localGuard, securityHeaders } from "./security";
+import type { SecretStore } from "./secrets";
+import { RunsService } from "./services/runs";
+import { SettingsService } from "./services/settings";
+
+export interface AppOptions {
+  secrets: SecretStore;
+  /** Ports whose Host/Origin are accepted: the server's own, plus the Vite dev server's in --dev. */
+  ports: number[];
+  fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+  csrf?: string;
+}
+
+const id = z.coerce.number().int().positive();
+const dispatchBody = z.object({
+  targets: z.array(z.enum(TARGET_KEYS as [string, ...string[]])).min(1).max(TARGET_KEYS.length),
+  submit: z.boolean(),
+});
+const reviewBody = z.object({ state: z.enum(["approved", "rejected"]), comment: z.string().max(1000).default("") });
+const tokenBody = z.object({ token: z.string().trim().min(20).max(400).regex(/^[A-Za-z0-9_]+$/, "That doesn't look like a GitHub token") });
+
+function fail(c: Context, e: unknown) {
+  if (e instanceof z.ZodError) return c.json({ error: e.issues.map((i) => i.message).join("; ") }, 400);
+  if (e instanceof GitHubError) {
+    const status = e.status === 401 || e.status === 403 || e.status === 404 || e.status === 409 || e.status === 422 ? e.status : 502;
+    return c.json({ error: e.message }, status);
+  }
+  console.error("[build-dashboard]", e instanceof Error ? e.message : "unknown error");
+  return c.json({ error: "Unexpected server error" }, 500);
+}
+
+/** The /api routes. Each one validates, then calls one service method (thin routes). */
+export function createApp(opts: AppOptions) {
+  const csrf = opts.csrf ?? randomBytes(32).toString("base64url");
+  const gh = new GitHub(opts.secrets, opts.fetch);
+  const runs = new RunsService(gh);
+  const settings = new SettingsService(opts.secrets, gh);
+
+  const api = new Hono();
+
+  api.get("/session", async (c) => {
+    const body: Session = { csrf, repo: REPO_SLUG, githubTokenSet: (await opts.secrets.get("github-token")) !== null };
+    return c.json(body);
+  });
+
+  api.get("/settings", async (c) => c.json(await settings.status()));
+  api.put("/settings/github-token", async (c) => {
+    try {
+      const { token } = tokenBody.parse(await c.req.json());
+      await settings.setGitHubToken(token);
+      return c.json(await settings.status());
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.delete("/settings/github-token", async (c) => {
+    await settings.clearGitHubToken();
+    return c.json(await settings.status());
+  });
+
+  api.get("/runs", async (c) => {
+    try {
+      return c.json(await runs.list());
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.post("/runs", async (c) => {
+    try {
+      const body = dispatchBody.parse(await c.req.json());
+      return c.json(await runs.dispatchBuild({ targets: body.targets as (typeof TARGET_KEYS)[number][], submit: body.submit }));
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.get("/runs/:id", async (c) => {
+    try {
+      return c.json(await runs.get(id.parse(c.req.param("id"))));
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.post("/runs/:id/review", async (c) => {
+    try {
+      const body = reviewBody.parse(await c.req.json());
+      await runs.review(id.parse(c.req.param("id")), body.state, body.comment);
+      return c.json({ ok: true });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.post("/runs/:id/cancel", async (c) => {
+    try {
+      await runs.cancel(id.parse(c.req.param("id")));
+      return c.json({ ok: true });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.post("/runs/:id/rerun-failed", async (c) => {
+    try {
+      await runs.rerunFailed(id.parse(c.req.param("id")));
+      return c.json({ ok: true });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.get("/jobs/:id/logs", async (c) => {
+    try {
+      const jobId = id.parse(c.req.param("id"));
+      const text = await runs.jobLog(jobId);
+      if (text === null) return c.json({ error: "The log is available once the job finishes" }, 404);
+      const headers: Record<string, string> = { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" };
+      if (c.req.query("download") === "1") headers["Content-Disposition"] = `attachment; filename="job-${jobId}.log"`;
+      return c.body(text, 200, headers);
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  api.get("/artifacts/:id/download", async (c) => {
+    try {
+      const found = await runs.artifact(id.parse(c.req.param("id")));
+      if (!found) return c.json({ error: "This artifact has expired or no longer exists" }, 404);
+      const headers = new Headers({
+        "Content-Type": "application/zip",
+        "Content-Disposition": `attachment; filename="${found.name.replace(/[^\w.-]/g, "_")}.zip"`,
+        "Cache-Control": "no-store",
+      });
+      const length = found.response.headers.get("content-length");
+      if (length) headers.set("Content-Length", length);
+      return new Response(found.response.body, { status: 200, headers });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+
+  const app = new Hono();
+  app.use("*", securityHeaders);
+  app.use("*", localGuard({ ports: opts.ports, csrf }));
+  app.route("/api", api);
+  app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
+  return { app, csrf };
+}

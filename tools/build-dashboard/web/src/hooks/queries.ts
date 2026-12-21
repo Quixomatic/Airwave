@@ -1,0 +1,82 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { isActive } from "@shared/status";
+import type { TargetKey } from "@shared/targets";
+
+import { api } from "@/lib/api";
+
+/** Active runs poll every 5 s (GitHub answers 304s for free); idle lists every 30 s. Only while the tab is visible. */
+const ACTIVE_MS = 5_000;
+const IDLE_MS = 30_000;
+
+export const keys = {
+  session: ["session"] as const,
+  runs: ["runs"] as const,
+  run: (id: number) => ["run", id] as const,
+  log: (jobId: number) => ["log", jobId] as const,
+  settings: ["settings"] as const,
+};
+
+export const useSession = () => useQuery({ queryKey: keys.session, queryFn: api.session, staleTime: Infinity });
+
+export function useRuns(enabled = true) {
+  return useQuery({
+    queryKey: keys.runs,
+    queryFn: api.runs,
+    enabled,
+    refetchInterval: (q) => (q.state.data?.some(isActive) ? ACTIVE_MS : IDLE_MS),
+  });
+}
+
+export function useRun(id: number) {
+  return useQuery({
+    queryKey: keys.run(id),
+    queryFn: () => api.run(id),
+    refetchInterval: (q) => (!q.state.data || isActive(q.state.data.run) ? ACTIVE_MS : IDLE_MS * 2),
+  });
+}
+
+export function useJobLog(jobId: number, finished: boolean, enabled: boolean) {
+  return useQuery({ queryKey: [...keys.log(jobId), finished], queryFn: () => api.jobLog(jobId), enabled: enabled && finished, staleTime: Infinity });
+}
+
+export const useSettings = () => useQuery({ queryKey: keys.settings, queryFn: api.settings });
+
+function useInvalidate() {
+  const qc = useQueryClient();
+  return (id?: number) => {
+    void qc.invalidateQueries({ queryKey: keys.runs });
+    if (id !== undefined) void qc.invalidateQueries({ queryKey: keys.run(id) });
+  };
+}
+
+export function useDispatch() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (v: { targets: TargetKey[]; submit: boolean }) => api.dispatch(v.targets, v.submit),
+    onSuccess: () => invalidate(),
+  });
+}
+
+export function useReview(id: number) {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (v: { state: "approved" | "rejected"; comment: string }) => api.review(id, v.state, v.comment),
+    onSettled: () => invalidate(id),
+  });
+}
+
+export function useRunAction(id: number, action: "cancel" | "rerunFailed") {
+  const invalidate = useInvalidate();
+  return useMutation({ mutationFn: () => api[action](id), onSettled: () => invalidate(id) });
+}
+
+export function useGitHubToken() {
+  const qc = useQueryClient();
+  const refresh = () => {
+    void qc.invalidateQueries();
+  };
+  return {
+    save: useMutation({ mutationFn: api.setGitHubToken, onSuccess: refresh }),
+    clear: useMutation({ mutationFn: api.clearGitHubToken, onSuccess: refresh }),
+  };
+}

@@ -1,0 +1,213 @@
+import { DEPLOY_REF, ENVIRONMENT, JOB_TARGETS, WORKFLOWS, isTargetKey, type TargetKey, type WorkflowKind } from "../../shared/targets";
+import type { Approval, Artifact, DispatchResult, Job, PendingDeployment, RunDetail, RunSummary } from "../../shared/types";
+import { GitHubError, REPO_PATH, type GitHub } from "../github";
+import { parseRunName } from "../run-name";
+
+// ── GitHub response shapes (only the fields we read) ──────────────────────────
+interface GhRun {
+  id: number;
+  name: string;
+  display_title: string;
+  path: string;
+  status: string;
+  conclusion: string | null;
+  head_branch: string;
+  head_sha: string;
+  head_commit: { message: string } | null;
+  actor: { login: string; avatar_url: string } | null;
+  triggering_actor?: { login: string; avatar_url: string } | null;
+  created_at: string;
+  updated_at: string;
+  run_started_at: string | null;
+  html_url: string;
+  run_attempt: number;
+}
+interface GhJob {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  html_url: string;
+  runner_name: string | null;
+  labels: string[];
+  steps?: { number: number; name: string; status: string; conclusion: string | null; started_at: string | null; completed_at: string | null }[];
+}
+interface GhPending {
+  environment: { id: number; name: string };
+  wait_timer: number;
+  wait_timer_started_at: string | null;
+  current_user_can_approve: boolean;
+  reviewers: { type: string; reviewer: { login?: string; name?: string } }[];
+}
+interface GhApproval {
+  state: string;
+  comment: string;
+  user: { login: string };
+  environments: { name: string }[];
+}
+interface GhArtifact {
+  id: number;
+  name: string;
+  size_in_bytes: number;
+  expired: boolean;
+  created_at: string | null;
+  expires_at: string | null;
+}
+
+const workflowOf = (run: GhRun): WorkflowKind => (run.path.endsWith(WORKFLOWS.submit) ? "submit" : "build");
+
+export function toRunSummary(run: GhRun): RunSummary {
+  const parsed = parseRunName(run.display_title);
+  const actor = run.triggering_actor ?? run.actor;
+  return {
+    id: run.id,
+    workflow: workflowOf(run),
+    title: run.display_title,
+    status: run.status,
+    conclusion: run.conclusion,
+    branch: run.head_branch,
+    sha: run.head_sha,
+    commitMessage: run.head_commit?.message.split("\n")[0] ?? "",
+    actor: actor ? { login: actor.login, avatarUrl: actor.avatar_url } : null,
+    createdAt: run.created_at,
+    updatedAt: run.updated_at,
+    startedAt: run.run_started_at,
+    url: run.html_url,
+    attempt: run.run_attempt,
+    ...parsed,
+  };
+}
+
+function jobTargets(job: GhJob): TargetKey[] {
+  const direct = JOB_TARGETS[job.name];
+  if (direct) return direct;
+  const target = /^Submit (\w+) from run/.exec(job.name)?.[1];
+  return target && isTargetKey(target) ? [target] : [];
+}
+
+export function toJob(job: GhJob): Job {
+  return {
+    id: job.id,
+    name: job.name,
+    status: job.status,
+    conclusion: job.conclusion,
+    startedAt: job.started_at,
+    completedAt: job.completed_at,
+    url: job.html_url,
+    runner: job.runner_name,
+    labels: job.labels,
+    steps: (job.steps ?? []).map((s) => ({
+      number: s.number,
+      name: s.name,
+      status: s.status,
+      conclusion: s.conclusion,
+      startedAt: s.started_at,
+      completedAt: s.completed_at,
+    })),
+    targets: jobTargets(job),
+  };
+}
+
+const toPending = (p: GhPending): PendingDeployment => ({
+  environmentId: p.environment.id,
+  environment: p.environment.name,
+  waitTimer: p.wait_timer,
+  waitTimerStartedAt: p.wait_timer_started_at,
+  canApprove: p.current_user_can_approve,
+  reviewers: p.reviewers.map((r) => r.reviewer.login ?? r.reviewer.name ?? r.type),
+});
+
+const toArtifact = (a: GhArtifact): Artifact => ({
+  id: a.id,
+  name: a.name,
+  sizeBytes: a.size_in_bytes,
+  expired: a.expired,
+  createdAt: a.created_at,
+  expiresAt: a.expires_at,
+});
+
+export class RunsService {
+  constructor(private gh: GitHub) {}
+
+  /** Both workflows' recent runs, newest first. */
+  async list(perWorkflow = 30): Promise<RunSummary[]> {
+    const lists = await Promise.all(
+      (Object.keys(WORKFLOWS) as WorkflowKind[]).map((kind) =>
+        this.gh
+          .get<{ workflow_runs: GhRun[] }>(`${REPO_PATH}/actions/workflows/${WORKFLOWS[kind]}/runs?per_page=${perWorkflow}`)
+          .then((r) => r.workflow_runs)
+          .catch((e: unknown) => {
+            // A workflow that isn't on the default branch yet has no runs endpoint.
+            if (e instanceof GitHubError && e.status === 404) return [] as GhRun[];
+            throw e;
+          }),
+      ),
+    );
+    return lists
+      .flat()
+      .map(toRunSummary)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async get(runId: number): Promise<RunDetail> {
+    const ghRun = await this.gh.get<GhRun>(`${REPO_PATH}/actions/runs/${runId}`);
+    const run = toRunSummary(ghRun);
+    const [jobs, pending, approvals, artifacts] = await Promise.all([
+      this.gh.get<{ jobs: GhJob[] }>(`${REPO_PATH}/actions/runs/${runId}/jobs?filter=latest&per_page=50`).then((r) => r.jobs.map(toJob)),
+      ghRun.status === "waiting"
+        ? this.gh.get<GhPending[]>(`${REPO_PATH}/actions/runs/${runId}/pending_deployments`).then((r) => r.map(toPending))
+        : Promise.resolve([]),
+      this.gh.get<GhApproval[]>(`${REPO_PATH}/actions/runs/${runId}/approvals`).then((r) =>
+        r.map((a): Approval => ({ state: a.state, comment: a.comment, user: a.user.login, environments: a.environments.map((e) => e.name) })),
+      ),
+      this.gh
+        .get<{ artifacts: GhArtifact[] }>(`${REPO_PATH}/actions/runs/${runId}/artifacts?per_page=50`)
+        .then((r) => r.artifacts.map(toArtifact)),
+    ]);
+    return { run, jobs, pending, approvals, artifacts };
+  }
+
+  /** Starts store-builds.yml on main. return_run_details gives back the new run's id directly. */
+  async dispatchBuild(input: { targets: TargetKey[]; submit: boolean }): Promise<DispatchResult> {
+    const inputs: Record<string, string> = { submit: String(input.submit) };
+    for (const t of input.targets) inputs[t] = "true";
+    const res = await this.gh.send<{ workflow_run_id: number; html_url: string }>(
+      "POST",
+      `${REPO_PATH}/actions/workflows/${WORKFLOWS.build}/dispatches`,
+      { ref: DEPLOY_REF, inputs, return_run_details: true },
+    );
+    if (!res?.workflow_run_id) throw new GitHubError(502, "GitHub did not return the new run's id");
+    return { runId: res.workflow_run_id, url: res.html_url };
+  }
+
+  /** Approves or rejects every store-release deployment this run is waiting on that the token's user may review. */
+  async review(runId: number, state: "approved" | "rejected", comment: string): Promise<void> {
+    const pending = await this.gh.get<GhPending[]>(`${REPO_PATH}/actions/runs/${runId}/pending_deployments`);
+    const ids = pending.filter((p) => p.current_user_can_approve && p.environment.name === ENVIRONMENT).map((p) => p.environment.id);
+    if (ids.length === 0) throw new GitHubError(409, `Nothing to review: this run isn't waiting on ${ENVIRONMENT} for you`);
+    await this.gh.send("POST", `${REPO_PATH}/actions/runs/${runId}/pending_deployments`, { environment_ids: ids, state, comment });
+  }
+
+  cancel(runId: number): Promise<void> {
+    return this.gh.send("POST", `${REPO_PATH}/actions/runs/${runId}/cancel`);
+  }
+
+  rerunFailed(runId: number): Promise<void> {
+    return this.gh.send("POST", `${REPO_PATH}/actions/runs/${runId}/rerun-failed-jobs`);
+  }
+
+  /** A finished job's log as plain text. GitHub serves no log for a running job (404), so that returns null. */
+  async jobLog(jobId: number): Promise<string | null> {
+    const res = await this.gh.redirected(`${REPO_PATH}/actions/jobs/${jobId}/logs`);
+    return res ? res.text() : null;
+  }
+
+  async artifact(artifactId: number): Promise<{ name: string; response: Response } | null> {
+    const meta = await this.gh.get<GhArtifact>(`${REPO_PATH}/actions/artifacts/${artifactId}`);
+    if (meta.expired) return null;
+    const response = await this.gh.redirected(`${REPO_PATH}/actions/artifacts/${artifactId}/zip`);
+    return response ? { name: meta.name, response } : null;
+  }
+}

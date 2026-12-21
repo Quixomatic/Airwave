@@ -1,0 +1,41 @@
+{
+  "name": "@airwave/build-dashboard",
+  "private": true,
+  "type": "module",
+  "description": "Local-only dashboard for the store-builds GitHub workflows: start builds, approve the store-release gate, watch jobs and logs, download binaries. Never shipped or version-bumped (lives outside apps/*).",
+  "scripts": {
+    "start": "vite build && bun server/index.ts --open",
+    "serve": "bun server/index.ts",
+    "dev:ui": "vite",
+    "dev:server": "bun --watch server/index.ts --dev",
+    "build": "vite build",
+    "test": "bun test",
+    "check-fast": "vite build && bun check && bun test && bun scripts/check-bundle.ts",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@airwave/ui": "workspace:*",
+    "@tanstack/react-query": "^5.101.2",
+    "@tanstack/react-router": "^1.170.17",
+    "@tanstack/react-virtual": "^3.14.5",
+    "hono": "catalog:",
+    "lucide-react": "catalog:",
+    "next-themes": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "react-icons": "^5.7.0",
+    "sonner": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@airwave/config": "workspace:*",
+    "@tailwindcss/vite": "^4.3.2",
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "^6.0.3",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "^8.1.3"
+  }
+}

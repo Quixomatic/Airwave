@@ -1,0 +1,41 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "lib": [
+      "ESNext",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "verbatimModuleSyntax": true,
+    "noUncheckedIndexedAccess": true,
+    "types": [
+      "bun",
+      "vite/client"
+    ],
+    "paths": {
+      "@/*": [
+        "./web/src/*"
+      ],
+      "@shared/*": [
+        "./shared/*"
+      ],
+      "@airwave/ui/*": [
+        "../../packages/ui/src/*"
+      ]
+    }
+  },
+  "include": [
+    "server",
+    "shared",
+    "web/src",
+    "scripts",
+    "vite.config.ts"
+  ]
+}
