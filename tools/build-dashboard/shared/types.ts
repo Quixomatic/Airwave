@@ -1,3 +1,4 @@
+import type { ApplePlatform, StoreAppId } from "./stores";
 import type { TargetKey, WorkflowKind } from "./targets";
 
 /** The API's JSON shapes, shared by the Bun server and the React UI. */
@@ -119,6 +120,71 @@ export interface ChangeSet {
   total: number;
 }
 
+/** One App Store Connect build (TestFlight). */
+export interface TestFlightBuild {
+  appId: StoreAppId;
+  platform: ApplePlatform;
+  version: string;
+  buildNumber: string;
+  uploadedAt: string | null;
+  /** PROCESSING | FAILED | INVALID | VALID */
+  processingState: string;
+  internalState: string | null;
+  externalState: string | null;
+  expired: boolean;
+  /** The store-builds run that produced it, when a cached build record matches. */
+  runId: number | null;
+}
+
+export interface PlayRelease {
+  appId: StoreAppId;
+  packageName: string;
+  track: string;
+  name: string;
+  versionCodes: number[];
+  /** DRAFT, IN_REVIEW, APPROVED_NOT_PUBLISHED, NOT_APPROVED, PUBLISHED, … */
+  state: string;
+  runIds: number[];
+}
+
+export interface EasSubmission {
+  appId: StoreAppId;
+  id: string;
+  platform: string;
+  status: string;
+  createdAt: string;
+  completedAt: string | null;
+  error: string | null;
+  androidTrack: string | null;
+  androidReleaseStatus: string | null;
+}
+
+export interface EasVersion {
+  appId: StoreAppId;
+  platform: "IOS" | "ANDROID";
+  applicationIdentifier: string;
+  storeVersion: string | null;
+  buildVersion: string | null;
+}
+
+/** Each source reports separately, so one missing credential or outage doesn't hide the others. */
+export interface SourceResult<T> {
+  ok: boolean;
+  /** Why there's no data: "not-configured" or an error message. */
+  error: string | null;
+  items: T[];
+}
+
+export interface StoreStatus {
+  testflight: SourceResult<TestFlightBuild>;
+  play: SourceResult<PlayRelease>;
+  eas: SourceResult<EasSubmission>;
+  easVersions: SourceResult<EasVersion>;
+  /** app.json "version" per app on main. */
+  appVersions: Record<string, string | null>;
+  fetchedAt: string;
+}
+
 export interface Session {
   csrf: string;
   repo: string;
@@ -145,6 +211,8 @@ export interface RateLimit {
 export interface SettingsStatus {
   credentials: CredentialStatus[];
   rateLimit: RateLimit | null;
+  /** The Play key file found in this checkout, offered for one-click import. */
+  playKeyFile: string | null;
 }
 
 export interface DispatchResult {

@@ -18,6 +18,14 @@ Then open **Settings** and paste a GitHub fine-grained token:
 - Repository permissions: **Actions** read and write, **Deployments** read and write, **Contents** read-only.
 - Create it as the `store-release` reviewer, so approvals made in the dashboard count as yours.
 
+### Store status (optional, read-only)
+
+The Submissions and Versions pages read the stores directly. Each source is optional, and a missing one only blanks its own panel:
+
+- **Google Play.** Settings → Google Play → *Import from this checkout* reads `apps/tv-native/google-play-service-account.json` (the key the EAS submit profiles use) and stores only `client_email`, the private key and the token URI. The dashboard calls only `tracks.releases.list` and never creates an edit.
+- **App Store Connect.** A Team API key with the **Developer** role: paste its Key ID, Issuer ID and the `.p8` (or its path). Used for `GET /v1/builds` (TestFlight processing and beta state).
+- **Expo.** A robot token with the **Viewer** role on the quixomatic account. It's used for EAS's remote build counters and `eas submit` history through Expo's GraphQL API. That API is undocumented, so every query lives in `server/stores/eas.ts`.
+
 ## Security model
 
 - Binds to `127.0.0.1` only. There is no login; instead every request must carry the dashboard's own `Host`

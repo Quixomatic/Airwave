@@ -1,6 +1,6 @@
 import { Link, Outlet } from "@tanstack/react-router";
 import { cn } from "@airwave/ui/lib/utils";
-import { HammerIcon, SettingsIcon } from "lucide-react";
+import { HammerIcon, ListOrderedIcon, SendIcon, SettingsIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useRuns, useSession } from "@/hooks/queries";
@@ -8,6 +8,8 @@ import { useWaitingAlerts } from "@/hooks/use-waiting-alerts";
 
 const NAV = [
   { to: "/", label: "Builds", icon: HammerIcon },
+  { to: "/submissions", label: "Submissions", icon: SendIcon },
+  { to: "/versions", label: "Versions", icon: ListOrderedIcon },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
 ] as const;
 

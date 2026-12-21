@@ -7,7 +7,15 @@ const SERVICE = "airwave-build-dashboard";
 
 export const SECRETS = {
   "github-token": { env: "BUILD_DASHBOARD_GITHUB_TOKEN" },
+  "expo-token": { env: "BUILD_DASHBOARD_EXPO_TOKEN" },
+  /** JSON {keyId, issuerId, privateKey} (privateKey = the .p8 PEM). */
+  "asc-key": { env: "BUILD_DASHBOARD_ASC_KEY" },
+  /** JSON {clientEmail, privateKey, tokenUri}: only the fields token exchange needs, to fit Credential Manager. */
+  "play-service-account": { env: "BUILD_DASHBOARD_PLAY_SERVICE_ACCOUNT" },
 } as const;
+
+/** Windows Credential Manager rejects generic credentials over 2,560 bytes. */
+export const MAX_SECRET_BYTES = 2500;
 
 export type SecretName = keyof typeof SECRETS;
 
@@ -34,6 +42,7 @@ export const osSecretStore: SecretStore = {
     }
   },
   async set(name, value) {
+    if (new TextEncoder().encode(value).length > MAX_SECRET_BYTES) throw new Error(`The ${name} value is too large for the credential store`);
     await Bun.secrets.set({ service: SERVICE, name, value });
   },
   async delete(name) {
