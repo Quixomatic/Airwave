@@ -2,6 +2,17 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.17] - 2026-12-21
+
+Build dashboard: multi-target runs show per-target outcomes, a failed submit can be retried from the list, and the list lines up.
+
+### Changed
+- **Per-target outcomes.** Each target's result comes from its build record and job, not just the run's conclusion: submitted, built but submit failed, validation failed, build failed, or not built (a later target in a job that failed earlier). A failed submit that a later run shipped shows "submitted in run N". Where the dashboard can't see far enough back to know, it says "unknown" instead of guessing.
+- **Partial runs.** A run where some targets succeeded shows "Partial 5/6" in its own colour instead of "Failed".
+- **Submit from the list.** A "submit failed" chip whose binary is still on GitHub gets a Submit button, with the same confirmation and approval gate as the run page. The run page lists failed submits in a card at the top.
+- **Re-run warning.** When only submits failed, "Re-run failed jobs" warns that it rebuilds the whole job with new build numbers (naming targets that already shipped) and points to Submit instead.
+- **Aligned list.** The platform-icon column has one shared width across all rows, so titles line up.
+
 ## [0.17.16] - 2026-12-21
 
 tv-mobile: the full player's Info panel now shows the same playback details as the TV apps.
