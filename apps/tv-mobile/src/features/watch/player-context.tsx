@@ -17,7 +17,7 @@ import { qualityForCurrentNetwork } from "@/lib/cellular-quality";
 import { useMpvSubtitleStyle } from "@/lib/subtitle-style";
 
 import { accentForChannel } from "./accent";
-import { postureFromGravity } from "./posture";
+import { postureFromGravity, releasesButtonLock } from "./posture";
 import { BumperCard } from "./bumper-card";
 import { ChannelDrawer } from "./channel-drawer";
 import { FullChrome } from "./full-chrome";
@@ -117,14 +117,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setStatusBarHidden(layout === "full", "fade");
   }, [layout]);
 
-  // Release a button's lock once the phone is physically turned the same way, so turning it back works again.
+  // Release a button's lock once the phone is physically turned the same way, so turning it back works again. Not
+  // while the system rotation lock is on: released, the screen would snap back to the locked orientation (and full
+  // screen straight back to the guide); with the lock on only the buttons rotate, so their lock stays.
   useEffect(() => {
     if (layout === "off") return;
     DeviceMotion.setUpdateInterval(400);
     const sub = DeviceMotion.addListener(({ accelerationIncludingGravity }) => {
       const want = forced.current;
       if (!want) return;
-      if (postureFromGravity(accelerationIncludingGravity) === want) {
+      if (releasesButtonLock(want, postureFromGravity(accelerationIncludingGravity), airwaveMedia.isAutoRotateEnabled())) {
         forced.current = null;
         void ScreenOrientation.unlockAsync().catch(() => {});
       }
