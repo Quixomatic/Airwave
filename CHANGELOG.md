@@ -2,6 +2,17 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.11] - 2026-12-20
+
+tv-mobile: the phone app now opens on Airwave's launch screen and animated logo intro, like the TV apps.
+
+### Added
+- **Launch splash.** The native splash shows the Airwave mark on the dark navy background (Android 12+ splash icon, iOS launch screen) while the app loads its saved settings.
+- **Animated logo intro.** tv-native's boot splash, sized for a portrait phone: the mark glides from the launch screen into the lockup, the "Airwave" letters cascade in, then it holds and fades, with tv-native's timings (about 2 seconds). The hand-off from the native splash starts on an identical frame, with no Android exit fade over the moving mark.
+
+### Notes
+- The native splash only appears in a new store build. tv-native is unchanged.
+
 ## [0.17.10] - 2026-12-20
 
 tv-mobile: the loading spinner no longer stays on screen after a scrub or a subtitle or audio change once playback has resumed.
