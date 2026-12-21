@@ -2,6 +2,17 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.18] - 2026-12-21
+
+tv-mobile fixes from an Android scenario-test pass: a crash when the controls hide, the rotation lock, picture in picture on Android, coming back in the wrong orientation, and signing in again after signing out.
+
+### Fixed
+- **Crash when the controls auto-hide (Android).** The scrubber's container was being flattened and rebuilt on every auto-hide, which could crash React Native ("Unable to find parentView for tag"), for example when switching lens right after leaving full screen or when opening Info.
+- **Coming back in the wrong layout.** Leaving the app in landscape full screen and returning with the phone upright kept the full player in a portrait window, with clipped controls. On return, the app now confirms the screen's real orientation and goes back to the guide when it's portrait, unless a full-screen button's lock is active or picture in picture is on.
+- **Rotation lock (Android).** With the system rotation lock on, Full screen no longer snaps back to portrait.
+- **Picture in picture (Android).** The player now fills the PiP window instead of showing the corner of a full-size layout.
+- **Log in with a code after Sign out.** A stale sign-in cookie was kept on iPhone and Android, and the server refused the new device login. Sign out now clears it on every platform.
+
 ## [0.17.17] - 2026-12-21
 
 Build dashboard: multi-target runs show per-target outcomes, a failed submit can be retried from the list, and the list lines up.
