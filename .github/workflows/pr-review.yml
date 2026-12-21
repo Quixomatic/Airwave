@@ -90,7 +90,8 @@ jobs:
           elif [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
             echo "trigger=@claude review comment by $GITHUB_ACTOR" >> "$GITHUB_OUTPUT"
             note=$(printf '%s' "$COMMENT_BODY" | sed 's/@claude review//' | head -c 2000)
-            { echo "note<<__AWR__"; echo "$note"; echo "__AWR__"; } >> "$GITHUB_OUTPUT"
+            delim="AWR_$(openssl rand -hex 16)"
+            { echo "note<<$delim"; echo "$note"; echo "$delim"; } >> "$GITHUB_OUTPUT"
           else
             echo "trigger=pull request ${{ github.event.action }}" >> "$GITHUB_OUTPUT"
             echo "note=" >> "$GITHUB_OUTPUT"
@@ -179,9 +180,30 @@ jobs:
             --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Bash(git push:*),Bash(git commit:*)"
             --json-schema '${{ steps.ctx.outputs.schema }}'
 
+      # Claude's session can write files (for example through git's --output), so the
+      # scripts that run with the App token are restored from the trusted commit again.
+      - name: Re-check out reviewer files (trusted)
+        if: always() && steps.pr.outputs.skip != 'true' && steps.app.outputs.token != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .airwave-review-trusted
+          sparse-checkout: .github/review
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Re-stage reviewer files
+        if: always() && steps.pr.outputs.skip != 'true' && steps.app.outputs.token != ''
+        run: |
+          rm -rf "$TRUSTED_DIR"
+          mkdir -p "$TRUSTED_DIR"
+          cp -R .airwave-review-trusted/.github/review/. "$TRUSTED_DIR/"
+          rm -rf .airwave-review-trusted
+
       - name: Post review
         if: steps.pr.outputs.skip != 'true' && steps.claude.outcome == 'success'
         env:
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           GH_TOKEN: ${{ steps.app.outputs.token }}
           BOT_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
           TRIGGER: ${{ steps.pr.outputs.trigger }}
@@ -191,6 +213,7 @@ jobs:
       - name: Report failure
         if: failure() && steps.pr.outputs.skip != 'true' && steps.app.outputs.token != ''
         env:
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           GH_TOKEN: ${{ steps.app.outputs.token }}
           BOT_LOGIN: ${{ steps.app.outputs.app-slug }}[bot]
         run: node "$TRUSTED_DIR/review.mjs" fail

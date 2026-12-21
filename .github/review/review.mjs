@@ -5,6 +5,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
 
 const env = process.env;
 const API = env.GITHUB_API_URL || "https://api.github.com";
@@ -23,6 +24,9 @@ const MARK = {
   finding: "<!-- airwave-review:finding",
   sha: (s) => "<!-- airwave-review:last-reviewed-sha:" + s + " -->",
 };
+const TRUSTED_ASSOC = ["OWNER", "MEMBER", "COLLABORATOR"];
+const isBot = (login) => !!login && (login === BOT || login + "[bot]" === BOT);
+const SECRET_RE = /\b(sk-ant-[A-Za-z0-9_-]{8,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----)/g;
 const SHA_RE = /<!-- airwave-review:last-reviewed-sha:([0-9a-f]{40}) -->/;
 const MAX_BODY = 60000;
 
@@ -82,8 +86,14 @@ const short = (s) => (s || "").slice(0, 7);
 const statePath = () => join(CTX, "state.json");
 const loadState = () => (existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), "utf8")) : {});
 const saveState = (s) => writeFileSync(statePath(), JSON.stringify({ ...loadState(), ...s }, null, 2));
-const output = (k, v) => env.GITHUB_OUTPUT && appendFileSync(env.GITHUB_OUTPUT, k + "<<__AWR__\n" + v + "\n__AWR__\n");
-const clip = (s, n = MAX_BODY) => (s.length > n ? s.slice(0, n) + "\n\n_…truncated_" : s);
+const output = (k, v) => {
+  const d = "AWR_" + randomUUID().replace(/-/g, "");
+  if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, k + "<<" + d + "\n" + v + "\n" + d + "\n");
+};
+const clip = (s, n = MAX_BODY) => {
+  const safe = s.replace(SECRET_RE, "[redacted]");
+  return safe.length > n ? safe.slice(0, n) + "\n\n_…truncated_" : safe;
+};
 
 async function findWalkthrough() {
   const comments = await paginate("/repos/" + REPO + "/issues/" + PR + "/comments");
@@ -179,7 +189,7 @@ async function priorThreads() {
   let cursor = null;
   for (let i = 0; i < 20; i++) {
     const d = await graphql(
-      "query($o:String!,$n:String!,$pr:Int!,$c:String){repository(owner:$o,name:$n){pullRequest(number:$pr){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor}nodes{id isResolved isOutdated path line startLine comments(first:50){nodes{databaseId author{login} body createdAt}}}}}}}",
+      "query($o:String!,$n:String!,$pr:Int!,$c:String){repository(owner:$o,name:$n){pullRequest(number:$pr){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor}nodes{id isResolved isOutdated path line startLine comments(first:50){nodes{databaseId author{login} authorAssociation body createdAt}}}}}}}",
       { o: owner, n: name, pr: PR, c: cursor },
     );
     const page = d.repository.pullRequest.reviewThreads;
@@ -191,8 +201,7 @@ async function priorThreads() {
     .filter((t) => !t.isResolved)
     .filter((t) => {
       const first = t.comments.nodes[0];
-      const login = first?.author?.login || "";
-      return (login === BOT || login + "[bot]" === BOT) && first.body.includes(MARK.finding);
+      return isBot(first?.author?.login) && first.body.includes(MARK.finding);
     })
     .map((t) => ({
       thread_id: t.id,
@@ -201,11 +210,14 @@ async function priorThreads() {
       line: t.line,
       start_line: t.startLine,
       outdated: t.isOutdated,
-      comments: t.comments.nodes.map((c) => ({
-        author: c.author?.login,
-        body: stripMarkup(c.body),
-        at: c.createdAt,
-      })),
+      comments: t.comments.nodes
+        .filter((c) => isBot(c.author?.login) || TRUSTED_ASSOC.includes(c.authorAssociation))
+        .map((c) => ({
+          author: c.author?.login,
+          association: isBot(c.author?.login) ? "REVIEWER" : c.authorAssociation,
+          body: stripMarkup(c.body),
+          at: c.createdAt,
+        })),
     }));
 }
 
@@ -459,11 +471,24 @@ function readResult() {
   throw new Error("Claude returned no structured review output");
 }
 
-async function finish() {
+// The Claude step runs before finish/fail, so anything on disk is re-derived or validated here.
+async function liveState() {
   const st = loadState();
+  st.head_sha = env.HEAD_SHA;
+  const wt = await findWalkthrough();
+  st.walkthrough_id = wt?.id || null;
+  const { data } = await gh("GET", "/repos/" + REPO + "/commits/" + env.HEAD_SHA + "/check-runs?check_name=" + encodeURIComponent(CHECK_NAME) + "&filter=latest");
+  const run = (data.check_runs || []).find((c) => c.app?.slug + "[bot]" === BOT && c.status !== "completed");
+  st.check_run_id = run?.id || (env.DRY_RUN ? st.check_run_id : null);
+  if (env.DRY_RUN && !st.walkthrough_id) st.walkthrough_id = loadState().walkthrough_id;
+  return st;
+}
+
+async function finish() {
+  const st = await liveState();
   const r = readResult();
   const commentable = JSON.parse(readFileSync(join(CTX, "commentable.json"), "utf8"));
-  const threads = JSON.parse(readFileSync(join(CTX, "prior-threads.json"), "utf8"));
+  const threads = await priorThreads();
   const meta = { files: Object.keys(commentable).length };
 
   const inline = [];
@@ -515,11 +540,12 @@ async function finish() {
     await graphql("mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}", { id: p.thread_id }).catch((e) => console.log("resolve failed: " + e.message));
   }
 
-  await gh("PATCH", "/repos/" + REPO + "/issues/comments/" + st.walkthrough_id, { body: renderWalkthrough(r, st, meta) });
+  if (st.walkthrough_id) await gh("PATCH", "/repos/" + REPO + "/issues/comments/" + st.walkthrough_id, { body: renderWalkthrough(r, st, meta) });
+  else await gh("POST", "/repos/" + REPO + "/issues/" + PR + "/comments", { body: renderWalkthrough(r, st, meta) });
 
   const total = inline.length + outside.length + (r.architecture_findings || []).length;
   const bySev = ["critical", "major", "minor", "trivial"].map((s) => [s, [...inline, ...outside].filter((f) => f.severity === s).length]).filter(([, n]) => n);
-  await gh("PATCH", "/repos/" + REPO + "/check-runs/" + st.check_run_id, {
+  if (st.check_run_id) await gh("PATCH", "/repos/" + REPO + "/check-runs/" + st.check_run_id, {
     status: "completed",
     conclusion: "success",
     completed_at: new Date().toISOString(),
@@ -540,7 +566,7 @@ function firstCommentId(thread) {
 
 // ---------------------------------------------------------------- fail
 async function fail() {
-  const st = loadState();
+  const st = await liveState();
   if (st.check_run_id) {
     await gh("PATCH", "/repos/" + REPO + "/check-runs/" + st.check_run_id, {
       status: "completed",
