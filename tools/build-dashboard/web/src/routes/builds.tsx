@@ -1,21 +1,22 @@
 import { Button, buttonVariants } from "@airwave/ui/components/button";
 import { Frame, FramePanel } from "@airwave/ui/components/frame";
 import { Skeleton } from "@airwave/ui/components/skeleton";
-import { cn } from "@airwave/ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { displayState, isActive, type DisplayState } from "@shared/status";
-import { TARGETS } from "@shared/targets";
-import type { BuildRecord, RunSummary } from "@shared/types";
+import { needsSubmit, runOutcome, submittedTo } from "@shared/outcome";
+import { displayState, isActive } from "@shared/status";
+import { SUBMITTABLE, TARGETS } from "@shared/targets";
+import type { RunResults, RunSummary } from "@shared/types";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";
 
 import { NewBuildDialog } from "@/components/new-build-dialog";
 import { PageHeader } from "@/components/layout";
-import { StatusBadge } from "@/components/status-badge";
+import { StatusBadge, runBadge } from "@/components/status-badge";
+import { SubmitBuildDialog, type SubmitRequest } from "@/components/submit-build-dialog";
 import { TargetIcons, targetLabels } from "@/components/target-icons";
-import { submittedTo, versionLabel } from "@/components/build-records";
-import { useListRecords, useRuns, useSession } from "@/hooks/queries";
-import { duration, relativeTime, shortSha } from "@/lib/format";
+import { TargetChip } from "@/components/target-outcome";
+import { useListResults, useRuns, useSession } from "@/hooks/queries";
+import { duration, relativeTime, shortSha, versionLabel } from "@/lib/format";
 
 const FILTERS = [
   { id: "all", label: "All", match: () => true },
@@ -42,13 +43,16 @@ export function BuildsPage() {
   const runs = useRuns(tokenSet);
   const [filter, setFilter] = useState<FilterId>("all");
   const [newOpen, setNewOpen] = useState(false);
+  const [submitRequest, setSubmitRequest] = useState<SubmitRequest | null>(null);
 
   const waiting = runs.data?.filter((r) => r.status === "waiting") ?? [];
   const match = FILTERS.find((f) => f.id === filter)?.match ?? (() => true);
   const shown = runs.data?.filter(match) ?? [];
-  // Version (build number) per target, read from finished runs' artifacts (cached on the server after the first read).
+  // Each finished run's build records (version, submit result; cached on the server after the first read) and job
+  // results, for every target's outcome.
   const settledIds = shown.filter((r) => r.status === "completed" && r.conclusion !== "cancelled").map((r) => r.id).slice(0, 30);
-  const records = useListRecords(settledIds);
+  const results = useListResults(settledIds);
+  const submitRuns = runs.data?.filter((r) => r.workflow === "submit") ?? [];
 
   return (
     <>
@@ -149,60 +153,87 @@ export function BuildsPage() {
                 )}
               </div>
             )}
-            <ul className="divide-y">
+            {/* One grid for every row (each row is a subgrid), so the icon gutter is as wide as the widest row's icons. */}
+            <ul className="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 divide-y md:grid-cols-[auto_minmax(0,1.6fr)_minmax(0,1fr)_7rem_auto]">
               {shown.map((run) => (
-                <RunRow key={run.id} run={run} records={records.data?.[run.id] ?? []} />
+                <RunRow key={run.id} run={run} results={results.data?.[run.id] ?? null} submitRuns={submitRuns} onSubmit={setSubmitRequest} />
               ))}
             </ul>
           </FramePanel>
         </Frame>
       )}
+      <SubmitBuildDialog request={submitRequest} onClose={() => setSubmitRequest(null)} />
     </>
   );
 }
 
-function RunRow({ run, records }: { run: RunSummary; records: BuildRecord[] }) {
-  const state: DisplayState = displayState(run);
-  const built = records.filter((r) => r.artifactName.startsWith(run.workflow === "submit" ? "submit-" : "store-"));
+function RunRow({
+  run,
+  results,
+  submitRuns,
+  onSubmit,
+}: {
+  run: RunSummary;
+  results: RunResults | null;
+  submitRuns: RunSummary[];
+  onSubmit: (request: SubmitRequest) => void;
+}) {
+  const state = displayState(run);
+  const outcome = run.workflow === "build" && results ? runOutcome(run, results.jobs, results.records, submitRuns) : null;
+  const submitted = run.workflow === "submit" ? (results?.records ?? []).filter((r) => r.artifactName.startsWith("submit-")) : [];
+  const live = new Set(results?.liveArtifactIds ?? []);
   return (
-    <li>
-      <Link
-        to="/runs/$runId"
-        params={{ runId: String(run.id) }}
-        className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 outline-none hover:bg-muted/40 focus-visible:bg-muted/60 md:grid-cols-[auto_minmax(0,1.3fr)_minmax(0,1fr)_7rem_auto]"
-      >
-        <TargetIcons targets={run.targets} />
-        <span className="min-w-0">
-          <span className="block truncate font-medium">{runHeadline(run)}</span>
-          <span className="block truncate text-muted-foreground text-xs">
-            {runKind(run)} · run {run.id}
-            {run.attempt > 1 ? ` · attempt ${run.attempt}` : ""}
-          </span>
-          {built.length > 0 && (
-            <span className="mt-1 flex flex-wrap gap-1.5">
-              {built.map((r) => (
-                <span key={`${r.artifactId}-${r.target}`} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px]" title={TARGETS[r.target].label}>
-                  {TARGETS[r.target].label} {versionLabel(r)}
-                  {run.workflow === "submit" ? ` → ${(displayState(run) === "succeeded" && submittedTo(r.submit)) || "not submitted"}` : ""}
-                </span>
-              ))}
-            </span>
-          )}
+    <li className="relative col-span-full grid grid-cols-subgrid items-center gap-y-1 px-4 py-3 hover:bg-muted/40 has-[a:focus-visible]:bg-muted/60">
+      <TargetIcons targets={run.targets} />
+      <span className="min-w-0">
+        <Link
+          to="/runs/$runId"
+          params={{ runId: String(run.id) }}
+          className="block truncate font-medium outline-none after:absolute after:inset-0 after:content-['']"
+        >
+          {runHeadline(run)}
+        </Link>
+        <span className="block truncate text-muted-foreground text-xs">
+          {runKind(run)} · run {run.id}
+          {run.attempt > 1 ? ` · attempt ${run.attempt}` : ""}
         </span>
-        <span className="hidden min-w-0 md:block">
-          <span className="block truncate text-sm">
-            <span className="font-mono text-muted-foreground text-xs">{shortSha(run.sha)}</span> {run.commitMessage}
+        {outcome && outcome.targets.length > 0 && !run.rejected && (
+          <span className="mt-1 flex flex-wrap gap-1.5">
+            {outcome.targets.map((o) => {
+              const canSubmit = needsSubmit(o) && o.record !== null && live.has(o.record.artifactId) && SUBMITTABLE.includes(o.target);
+              return (
+                <TargetChip
+                  key={o.target}
+                  outcome={o}
+                  onSubmit={canSubmit ? () => onSubmit({ runId: run.id, target: o.target, record: o.record }) : undefined}
+                />
+              );
+            })}
           </span>
-          <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
-            {run.actor && <img src={run.actor.avatarUrl} alt="" className="size-4 rounded-full" />}
-            {run.actor?.login ?? "unknown"} · {run.branch} · {relativeTime(run.createdAt)}
+        )}
+        {submitted.length > 0 && (
+          <span className="mt-1 flex flex-wrap gap-1.5">
+            {submitted.map((r) => (
+              <span key={`${r.artifactId}-${r.target}`} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px]" title={TARGETS[r.target].label}>
+                {TARGETS[r.target].label} {versionLabel(r)} → {(state === "succeeded" && submittedTo(r.submit)) || "not submitted"}
+              </span>
+            ))}
           </span>
+        )}
+      </span>
+      <span className="hidden min-w-0 md:block">
+        <span className="block truncate text-sm">
+          <span className="font-mono text-muted-foreground text-xs">{shortSha(run.sha)}</span> {run.commitMessage}
         </span>
-        <span className="hidden text-muted-foreground text-sm md:block">
-          {state === "waiting" || state === "queued" ? "—" : duration(run.startedAt, isActive(run) ? null : run.updatedAt)}
+        <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
+          {run.actor && <img src={run.actor.avatarUrl} alt="" className="size-4 rounded-full" />}
+          {run.actor?.login ?? "unknown"} · {run.branch} · {relativeTime(run.createdAt)}
         </span>
-        <StatusBadge state={state} className={cn("justify-self-end")} />
-      </Link>
+      </span>
+      <span className="hidden text-muted-foreground text-sm md:block">
+        {state === "waiting" || state === "queued" ? "—" : duration(run.startedAt, isActive(run) ? null : run.updatedAt)}
+      </span>
+      <StatusBadge {...runBadge(state, outcome)} className="justify-self-end" />
     </li>
   );
 }

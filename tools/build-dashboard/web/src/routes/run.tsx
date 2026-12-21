@@ -5,8 +5,9 @@ import { Frame, FrameHeader, FramePanel, FrameTitle } from "@airwave/ui/componen
 import { Skeleton } from "@airwave/ui/components/skeleton";
 import { Textarea } from "@airwave/ui/components/textarea";
 import { Link, useParams } from "@tanstack/react-router";
+import { needsSubmit, runOutcome, submittedTo, type RunOutcome } from "@shared/outcome";
 import { displayState, isActive } from "@shared/status";
-import { ENVIRONMENT, TARGETS } from "@shared/targets";
+import { ENVIRONMENT, SUBMITTABLE, TARGETS } from "@shared/targets";
 import type { Artifact, Job, RunDetail } from "@shared/types";
 import { ArrowLeftIcon, ChevronDownIcon, DownloadIcon, ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
@@ -15,13 +16,15 @@ import { toast } from "sonner";
 import { BrandIcon } from "@/components/brand-icon";
 import { PageHeader } from "@/components/layout";
 import { LogViewer } from "@/components/log-viewer";
-import { StatusBadge, StatusDot } from "@/components/status-badge";
+import { StatusBadge, StatusDot, runBadge } from "@/components/status-badge";
+import { SubmitBuildDialog, type SubmitRequest } from "@/components/submit-build-dialog";
+import { storeName } from "@/components/target-outcome";
 import { TargetIcons, targetLabels } from "@/components/target-icons";
-import { BuildRecordsCard, submittedTo, versionLabel } from "@/components/build-records";
+import { BuildRecordsCard } from "@/components/build-records";
 import { ChangesCard } from "@/components/changes-card";
 import { useJobLog, useReview, useRun, useRunAction, useRunRecords, useRuns } from "@/hooks/queries";
 import { artifactDownloadUrl } from "@/lib/api";
-import { bytes, duration, relativeTime, shortSha } from "@/lib/format";
+import { bytes, duration, relativeTime, shortSha, versionLabel } from "@/lib/format";
 
 export function RunPage() {
   const { runId } = useParams({ from: "/runs/$runId" });
@@ -67,6 +70,8 @@ function RunView({ detail }: { detail: RunDetail }) {
   const submissions = (allRuns.data ?? []).filter((r) => r.workflow === "submit" && r.sourceRunId === run.id);
   const submitResults = (records.data ?? []).filter((r) => r.artifactName.startsWith("submit-"));
   const plan = jobs.find((j) => j.name === "plan");
+  const outcome = run.workflow === "build" && records.isSuccess ? runOutcome(run, jobs, records.data, submissions) : null;
+  const badge = runBadge(state, run.status === "completed" ? outcome : null);
 
   const act = (m: typeof cancel, done: string) =>
     m.mutate(undefined, { onSuccess: () => toast.success(done), onError: (e) => toast.error(e.message) });
@@ -82,7 +87,7 @@ function RunView({ detail }: { detail: RunDetail }) {
             <TargetIcons targets={run.targets} />
             {run.workflow === "submit" ? "Submit " : ""}
             {run.targets.length ? targetLabels(run.targets) : run.title}
-            <StatusBadge state={state} />
+            <StatusBadge {...badge} />
           </span>
         }
         subtitle={
@@ -130,6 +135,8 @@ function RunView({ detail }: { detail: RunDetail }) {
 
       {pending.length > 0 && <ApprovalCard detail={detail} />}
 
+      {outcome && <FailedSubmitsCard run={run.id} outcome={outcome} artifacts={artifacts} />}
+
       {run.workflow === "build" && <ChangesCard runId={run.id} />}
 
       {run.status === "completed" &&
@@ -168,7 +175,7 @@ function RunView({ detail }: { detail: RunDetail }) {
         ))}
       </div>
 
-      {run.workflow === "build" && <BuildRecordsCard run={run} records={records.data ?? []} artifacts={artifacts} submissions={submissions} />}
+      {outcome && <BuildRecordsCard run={run} outcome={outcome} artifacts={artifacts} submissions={submissions} />}
 
       {artifacts.length > 0 && <ArtifactsCard artifacts={artifacts} />}
 
@@ -183,6 +190,46 @@ function RunView({ detail }: { detail: RunDetail }) {
         </div>
       )}
     </>
+  );
+}
+
+/** Built binaries whose store upload failed and that no later run shipped, each with Submit (same confirmation and gate). */
+function FailedSubmitsCard({ run, outcome, artifacts }: { run: number; outcome: RunOutcome; artifacts: Artifact[] }) {
+  const [request, setRequest] = useState<SubmitRequest | null>(null);
+  const failed = outcome.targets.filter(needsSubmit);
+  if (failed.length === 0) return null;
+  return (
+    <div className="mb-5 flex flex-col gap-3 rounded-xl border border-destructive/40 bg-destructive/6 p-4">
+      <div>
+        <div className="font-semibold">
+          {failed.length === 1 ? "1 build" : `${failed.length} builds`} built but didn't reach the store
+        </div>
+        <div className="text-muted-foreground text-sm">
+          Submit ships the binary this run already built with submit-store-build.yml, after your {ENVIRONMENT} approval. Nothing is rebuilt.
+        </div>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {failed.map((o) => {
+          const art = artifacts.find((a) => a.id === o.record?.artifactId);
+          const available = art !== undefined && !art.expired && SUBMITTABLE.includes(o.target);
+          return (
+            <li key={o.target} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="flex items-center gap-2">
+                <TargetIcons targets={[o.target]} />
+                <span className="font-medium">{TARGETS[o.target].label}</span>
+                {o.record && <span className="font-mono">{versionLabel(o.record)}</span>}
+                <span className="text-destructive-foreground">submit failed</span>
+                {!available && <span className="text-muted-foreground">· binary {art?.expired ? "expired" : "no longer on GitHub"}</span>}
+              </span>
+              <Button size="sm" disabled={!available} onClick={() => setRequest({ runId: run, target: o.target, record: o.record })}>
+                Submit to {storeName(o.target)}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      <SubmitBuildDialog request={request} onClose={() => setRequest(null)} />
+    </div>
   );
 }
 

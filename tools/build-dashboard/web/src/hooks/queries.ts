@@ -44,10 +44,11 @@ export function useRunRecords(id: number, settled: boolean) {
   return useQuery({ queryKey: [...keys.run(id), "records", settled], queryFn: () => api.records(id), enabled: settled, staleTime: 5 * 60_000 });
 }
 
-export function useListRecords(ids: number[]) {
+/** Per-run records and job results for the Builds list. A settled run's only change is a re-run, which un-settles it. */
+export function useListResults(ids: number[]) {
   return useQuery({
-    queryKey: ["records", ids],
-    queryFn: () => api.recordsFor(ids),
+    queryKey: ["results", ids],
+    queryFn: () => api.results(ids),
     enabled: ids.length > 0,
     staleTime: 5 * 60_000,
     placeholderData: (prev) => prev,
@@ -58,9 +59,9 @@ export function useChanges(id: number, enabled: boolean) {
   return useQuery({ queryKey: [...keys.run(id), "changes"], queryFn: () => api.changes(id), enabled, staleTime: 10 * 60_000 });
 }
 
-export function useSubmitBuild(id: number) {
+export function useSubmitBuild() {
   const invalidate = useInvalidate();
-  return useMutation({ mutationFn: (target: TargetKey) => api.submitBuild(id, target), onSuccess: () => invalidate(id) });
+  return useMutation({ mutationFn: (v: { runId: number; target: TargetKey }) => api.submitBuild(v.runId, v.target), onSuccess: (_res, v) => invalidate(v.runId) });
 }
 
 export function useJobLog(jobId: number, finished: boolean, enabled: boolean) {

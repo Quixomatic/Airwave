@@ -1,5 +1,5 @@
 import { DEPLOY_REF, ENVIRONMENT, JOB_TARGETS, SUBMITTABLE, WORKFLOWS, isTargetKey, type TargetKey, type WorkflowKind } from "../../shared/targets";
-import type { Approval, Artifact, ChangeSet, DispatchResult, Job, PendingDeployment, RunDetail, RunSummary } from "../../shared/types";
+import type { Approval, Artifact, ChangeSet, DispatchResult, Job, PendingDeployment, RunDetail, RunResults, RunSummary } from "../../shared/types";
 import { GitHubError, REPO_PATH, type GitHub } from "../github";
 import { parseRunName } from "../run-name";
 import type { RecordsService } from "./records";
@@ -246,6 +246,12 @@ export class RunsService {
     ]);
     run.rejected = run.status === "completed" && run.conclusion === "failure" && approvals.some((a) => a.state === "rejected");
     return { run, jobs, pending, approvals, artifacts };
+  }
+
+  /** The run's jobs, reduced to what a target's outcome needs. */
+  async jobResults(runId: number): Promise<RunResults["jobs"]> {
+    const { jobs } = await this.gh.get<{ jobs: GhJob[] }>(`${REPO_PATH}/actions/runs/${runId}/jobs?filter=latest&per_page=50`);
+    return jobs.map(toJob).map(({ name, status, conclusion, targets }) => ({ name, status, conclusion, targets }));
   }
 
   /** Starts store-builds.yml on main. return_run_details gives back the new run's id directly. */
