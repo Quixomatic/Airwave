@@ -74,6 +74,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (forced.current === "portrait") return;
     setLayout((l) => (l === "mini" ? "full" : l));
   }, []);
+  // The mirror case: full screen found itself in a portrait window. Turned upright while the app was in the background,
+  // the phone comes back in portrait with no orientation event, which left the full player's chrome laid out for
+  // portrait. Portrait means the guide, as a live rotation does. Not while a button is turning the screen to
+  // landscape, when the window is portrait for a moment on purpose (or stays so under the system rotation lock).
+  const portraitFull = useCallback(() => {
+    if (forced.current === "landscape") return;
+    setLayout((l) => (l === "full" ? "mini" : l));
+  }, []);
   // Child effects run before this provider's, so by the time the effect below sees null, the player's channel-change
   // cleanup has already sent its requests with the session that was current.
   const releaseWaiters = useRef<(() => void)[]>([]);
@@ -171,12 +179,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onLandscapeDocked={landscapeDocked} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={tune} onStep={channelStep} />
+      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onLandscapeDocked={landscapeDocked} onPortraitFull={portraitFull} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={tune} onStep={channelStep} />
     </Ctx.Provider>
   );
 }
 
-function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onLandscapeDocked: () => void; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1) => void }) {
+function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, onPortraitFull, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onLandscapeDocked: () => void; onPortraitFull: () => void; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1) => void }) {
   const { width: vw, height: vh } = useWindowDimensions();
   const channel = lineup.find((c) => c.id === channelId);
   const accent = accentForChannel(channel);
@@ -344,6 +352,9 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
   useEffect(() => {
     if (layout === "mini" && miniSlot && vw > vh && !pipActive) onLandscapeDocked();
   }, [layout, miniSlot, vw, vh, pipActive, onLandscapeDocked]);
+  useEffect(() => {
+    if (layout === "full" && vh > vw && !pipActive) onPortraitFull();
+  }, [layout, vw, vh, pipActive, onPortraitFull]);
   const off = layout === "off";
   const target = off ? { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 } : full || androidPip ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
   // The docked player's swipe-up offset: a transform only (the frame stays put), dimmed as it rises. Back to rest
