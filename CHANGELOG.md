@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.20] - 2026-12-21
+
+Self-hosting docs and compose fixes: a Docker install built from the docs no longer restart-loops, and the Quick Start now really starts from zero.
+
+### Fixed
+- **Docker restart loop from the docs' .env block.** The Docker page's example `.env` left out `POSTGRES_USER` and `POSTGRES_DB`, which `docker-compose.yml` used without defaults, so the server connected with a blank user (Prisma P1010) and the healthcheck read `-d` as a role. The docs block now includes both and says to start from a copy of `.env.example`, and compose falls back to `channelguide` for both (internal names unchanged; installs that set them explicitly are unaffected).
+- **No shared example auth secret.** `.env.example` ships `BETTER_AUTH_SECRET` blank, so a copied file fails at startup with a clear error instead of running on a publicly known secret. The installers still generate their own.
+
+### Changed
+- **Quick Start rewritten** as a true zero-to-watching path: install the server (desktop app, one-line installer, Docker or TrueNAS), sign in, connect Plex, sync, make channels (Auto-generate first), packages, viewers, then watch.
+- The home page and Docker docs samples are now generated from the repo's `docker-compose.yml` and `.env.example` (they had fallen behind, missing `PGDATA` and `POSTGRES_DATA_VOLUME`). The Configuration page documents the Postgres defaults and the data-volume settings. Links to the README now point to `/docs/self-hosting`.
+
 ## [0.17.19] - 2026-12-21
 
 tv-mobile on Android: the video keeps the right size after rotation and in picture in picture, and closing the player while a channel loads no longer crashes. Both fixes are opt-in in the shared mpv player and only tv-mobile turns them on.
