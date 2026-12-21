@@ -191,8 +191,10 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
 
         </>
       )}
-      {/* Always mounted (only hidden with the chrome), so a scrub in flight keeps its preview and its single commit. */}
-      <View pointerEvents={open ? "auto" : "none"} style={{ position: "absolute", bottom: 14, ...pad, opacity: open ? 1 : 0 }}>
+      {/* Always mounted (only hidden with the chrome), so a scrub in flight keeps its preview and its single commit. Never
+          flattened: shown, it's layout-only and Fabric folds it away; hidden (opacity, pointerEvents) it needs a real
+          view, and that flip on every auto-hide corrupted Android's mount state ("Unable to find parentView" crash). */}
+      <View collapsable={false} pointerEvents={open ? "auto" : "none"} style={{ position: "absolute", bottom: 14, ...pad, opacity: open ? 1 : 0 }}>
         <Scrubber ref={scrubRef} player={player} accent={accent} onActivity={show} />
       </View>
       {info && g && <InfoPanel guide={g} delivery={status.delivery} accent={accent} onClose={() => setInfo(false)} />}

@@ -8,6 +8,7 @@ export type RemoteCommand = "play" | "pause" | "toggle" | "next" | "previous";
 type Subscription = { remove: () => void };
 type Native = {
   isPictureInPictureSupported(): boolean;
+  isAutoRotateEnabled?(): boolean;
   setPictureInPictureParams(enabled: boolean, width: number, height: number): Promise<void>;
   enterPictureInPicture(width: number, height: number): Promise<boolean>;
   setNowPlaying(info: NowPlaying | null): Promise<void>;
@@ -25,6 +26,8 @@ const native = requireOptionalNativeModule<Native>("AirwaveMedia");
 export const airwaveMedia = {
   /** Android: whether this device offers picture in picture. iOS: whether the system supports it at all. */
   isPictureInPictureSupported: () => native?.isPictureInPictureSupported() ?? false,
+  /** Android: whether the system rotates the screen with the phone (false while the rotation lock is on). iOS and builds without it: true. */
+  isAutoRotateEnabled: () => (Platform.OS === "android" ? (native?.isAutoRotateEnabled?.() ?? true) : true),
   /** Android: allow (or stop) entering picture in picture automatically on leaving the app, at this aspect ratio. */
   setPictureInPictureParams: (enabled: boolean, width = 16, height = 9) =>
     Platform.OS === "android" ? (native?.setPictureInPictureParams(enabled, width, height) ?? Promise.resolve()) : Promise.resolve(),
