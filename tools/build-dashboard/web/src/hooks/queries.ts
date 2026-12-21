@@ -16,7 +16,8 @@ export const keys = {
   settings: ["settings"] as const,
 };
 
-export const useSession = () => useQuery({ queryKey: keys.session, queryFn: api.session, staleTime: Infinity });
+/** Whether a token is set can change from another tab, so the session refreshes on focus and every 30 s. */
+export const useSession = () => useQuery({ queryKey: keys.session, queryFn: api.session, staleTime: 30_000, refetchOnWindowFocus: "always" });
 
 export function useRuns(enabled = true) {
   return useQuery({

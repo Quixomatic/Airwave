@@ -27,7 +27,19 @@ const dispatchBody = z.object({
 const reviewBody = z.object({ state: z.enum(["approved", "rejected"]), comment: z.string().max(1000).default("") });
 const tokenBody = z.object({ token: z.string().trim().min(20).max(400).regex(/^[A-Za-z0-9_]+$/, "That doesn't look like a GitHub token") });
 
+class BadRequest extends Error {}
+
+/** The request body as JSON, or a 400 when it isn't. */
+async function jsonBody(c: Context): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    throw new BadRequest("The request body isn't valid JSON");
+  }
+}
+
 function fail(c: Context, e: unknown) {
+  if (e instanceof BadRequest) return c.json({ error: e.message }, 400);
   if (e instanceof z.ZodError) return c.json({ error: e.issues.map((i) => i.message).join("; ") }, 400);
   if (e instanceof GitHubError) {
     const status = e.status === 401 || e.status === 403 || e.status === 404 || e.status === 409 || e.status === 422 ? e.status : 502;
@@ -54,7 +66,7 @@ export function createApp(opts: AppOptions) {
   api.get("/settings", async (c) => c.json(await settings.status()));
   api.put("/settings/github-token", async (c) => {
     try {
-      const { token } = tokenBody.parse(await c.req.json());
+      const { token } = tokenBody.parse(await jsonBody(c));
       await settings.setGitHubToken(token);
       return c.json(await settings.status());
     } catch (e) {
@@ -75,7 +87,7 @@ export function createApp(opts: AppOptions) {
   });
   api.post("/runs", async (c) => {
     try {
-      const body = dispatchBody.parse(await c.req.json());
+      const body = dispatchBody.parse(await jsonBody(c));
       return c.json(await runs.dispatchBuild({ targets: body.targets as (typeof TARGET_KEYS)[number][], submit: body.submit }));
     } catch (e) {
       return fail(c, e);
@@ -90,7 +102,7 @@ export function createApp(opts: AppOptions) {
   });
   api.post("/runs/:id/review", async (c) => {
     try {
-      const body = reviewBody.parse(await c.req.json());
+      const body = reviewBody.parse(await jsonBody(c));
       await runs.review(id.parse(c.req.param("id")), body.state, body.comment);
       return c.json({ ok: true });
     } catch (e) {

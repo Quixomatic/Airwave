@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import { GitHub } from "./github";
 import { memorySecretStore } from "./secrets";
-import { RunsService } from "./services/runs";
+import { isTargetKey } from "../shared/targets";
+import { RunsService, storeWorkflowOf } from "./services/runs";
 
 const TOKEN = "github_pat_test_token_value_1234567890";
 
@@ -16,6 +17,26 @@ function stubFetch(handler: (url: string, init: RequestInit | undefined) => Resp
 }
 
 const header = (init: RequestInit | undefined, name: string) => (init?.headers as Record<string, string> | undefined)?.[name];
+
+describe("store workflow boundary", () => {
+  test("recognises both store workflows, with or without an @ref suffix", () => {
+    expect(storeWorkflowOf(".github/workflows/store-builds.yml")).toBe("build");
+    expect(storeWorkflowOf(".github/workflows/submit-store-build.yml@main")).toBe("submit");
+    expect(storeWorkflowOf(".github/workflows/docker-publish.yml")).toBeNull();
+  });
+
+  test("refuses to cancel a run from another workflow", async () => {
+    const { fn, calls } = stubFetch(() => new Response(JSON.stringify({ id: 3, path: ".github/workflows/docker-publish.yml" })));
+    const runs = new RunsService(new GitHub(memorySecretStore({ "github-token": TOKEN }), fn));
+    await expect(runs.cancel(3)).rejects.toThrow("Not a store-builds");
+    expect(calls.some((c) => c.init?.method === "POST")).toBe(false);
+  });
+
+  test("target keys are own keys only", () => {
+    expect(isTargetKey("ipad")).toBe(true);
+    expect(isTargetKey("toString")).toBe(false);
+  });
+});
 
 describe("run summaries", () => {
   test("a submit-store-build run always submits, even without a parseable title", async () => {
@@ -76,9 +97,16 @@ describe("GitHub client", () => {
       { environment: { id: 7, name: "store-release" }, wait_timer: 0, wait_timer_started_at: null, current_user_can_approve: true, reviewers: [] },
       { environment: { id: 8, name: "other" }, wait_timer: 0, wait_timer_started_at: null, current_user_can_approve: true, reviewers: [] },
     ];
-    const { fn, calls } = stubFetch((_, init) => (init?.method === "POST" ? new Response("[]") : new Response(JSON.stringify(pending))));
+    const { fn, calls } = stubFetch((url, init) =>
+      init?.method === "POST"
+        ? new Response("[]")
+        : url.endsWith("/pending_deployments")
+          ? new Response(JSON.stringify(pending))
+          : new Response(JSON.stringify({ id: 5, path: ".github/workflows/store-builds.yml" })),
+    );
     const runs = new RunsService(new GitHub(memorySecretStore({ "github-token": TOKEN }), fn));
     await runs.review(5, "approved", "ok");
-    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({ environment_ids: [7], state: "approved", comment: "ok" });
+    const post = calls.find((c) => c.init?.method === "POST");
+    expect(JSON.parse(String(post?.init?.body))).toEqual({ environment_ids: [7], state: "approved", comment: "ok" });
   });
 });

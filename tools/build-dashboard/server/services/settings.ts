@@ -33,6 +33,9 @@ export class SettingsService {
   }
 
   async setGitHubToken(token: string): Promise<void> {
+    if ((await this.secrets.get("github-token"))?.source === "env") {
+      throw new GitHubError(409, "BUILD_DASHBOARD_GITHUB_TOKEN is set, and it overrides a saved token. Change or remove it in .env.local, then restart.");
+    }
     await this.secrets.set("github-token", token);
     this.gh.clearCache();
   }

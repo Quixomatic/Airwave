@@ -23,5 +23,5 @@ export function StatusBadge({ state, label, className }: { state: DisplayState; 
 }
 
 export function StatusDot({ state }: { state: DisplayState }) {
-  return <span aria-label={LOOK[state].label} className={cn("inline-block size-2.5 shrink-0 rounded-full", LOOK[state].dot)} />;
+  return <span role="img" aria-label={LOOK[state].label} className={cn("inline-block size-2.5 shrink-0 rounded-full", LOOK[state].dot)} />;
 }

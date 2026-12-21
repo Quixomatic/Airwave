@@ -54,9 +54,17 @@ interface GhArtifact {
   expired: boolean;
   created_at: string | null;
   expires_at: string | null;
+  workflow_run?: { id: number } | null;
 }
 
-const workflowOf = (run: GhRun): WorkflowKind => (run.path.endsWith(WORKFLOWS.submit) ? "submit" : "build");
+/** Which store workflow a run belongs to, or null for any other workflow. GitHub may suffix the path with @ref. */
+export function storeWorkflowOf(path: string): WorkflowKind | null {
+  const file = path.replace(/@.*$/, "").split("/").pop();
+  if (file === WORKFLOWS.build) return "build";
+  if (file === WORKFLOWS.submit) return "submit";
+  return null;
+}
+const workflowOf = (run: GhRun): WorkflowKind => storeWorkflowOf(run.path) ?? "build";
 
 export function toRunSummary(run: GhRun): RunSummary {
   const parsed = parseRunName(run.display_title);
@@ -153,8 +161,15 @@ export class RunsService {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
+  /** Loads a run and refuses anything outside the two store workflows, so run actions can't reach other CI. */
+  private async storeRun(runId: number): Promise<GhRun> {
+    const run = await this.gh.get<GhRun>(`${REPO_PATH}/actions/runs/${runId}`);
+    if (!storeWorkflowOf(run.path)) throw new GitHubError(404, "Not a store-builds or submit-store-build run");
+    return run;
+  }
+
   async get(runId: number): Promise<RunDetail> {
-    const ghRun = await this.gh.get<GhRun>(`${REPO_PATH}/actions/runs/${runId}`);
+    const ghRun = await this.storeRun(runId);
     const run = toRunSummary(ghRun);
     const [jobs, pending, approvals, artifacts] = await Promise.all([
       this.gh.get<{ jobs: GhJob[] }>(`${REPO_PATH}/actions/runs/${runId}/jobs?filter=latest&per_page=50`).then((r) => r.jobs.map(toJob)),
@@ -186,18 +201,21 @@ export class RunsService {
 
   /** Approves or rejects every store-release deployment this run is waiting on that the token's user may review. */
   async review(runId: number, state: "approved" | "rejected", comment: string): Promise<void> {
+    await this.storeRun(runId);
     const pending = await this.gh.get<GhPending[]>(`${REPO_PATH}/actions/runs/${runId}/pending_deployments`);
     const ids = pending.filter((p) => p.current_user_can_approve && p.environment.name === ENVIRONMENT).map((p) => p.environment.id);
     if (ids.length === 0) throw new GitHubError(409, `Nothing to review: this run isn't waiting on ${ENVIRONMENT} for you`);
     await this.gh.send("POST", `${REPO_PATH}/actions/runs/${runId}/pending_deployments`, { environment_ids: ids, state, comment });
   }
 
-  cancel(runId: number): Promise<void> {
-    return this.gh.send("POST", `${REPO_PATH}/actions/runs/${runId}/cancel`);
+  async cancel(runId: number): Promise<void> {
+    await this.storeRun(runId);
+    await this.gh.send("POST", `${REPO_PATH}/actions/runs/${runId}/cancel`);
   }
 
-  rerunFailed(runId: number): Promise<void> {
-    return this.gh.send("POST", `${REPO_PATH}/actions/runs/${runId}/rerun-failed-jobs`);
+  async rerunFailed(runId: number): Promise<void> {
+    await this.storeRun(runId);
+    await this.gh.send("POST", `${REPO_PATH}/actions/runs/${runId}/rerun-failed-jobs`);
   }
 
   /** A finished job's log as plain text. GitHub serves no log for a running job (404), so that returns null. */
@@ -209,6 +227,7 @@ export class RunsService {
   async artifact(artifactId: number): Promise<{ name: string; response: Response } | null> {
     const meta = await this.gh.get<GhArtifact>(`${REPO_PATH}/actions/artifacts/${artifactId}`);
     if (meta.expired) return null;
+    if (meta.workflow_run) await this.storeRun(meta.workflow_run.id);
     const response = await this.gh.redirected(`${REPO_PATH}/actions/artifacts/${artifactId}/zip`);
     return response ? { name: meta.name, response } : null;
   }

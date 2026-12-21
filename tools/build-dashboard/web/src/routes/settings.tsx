@@ -97,7 +97,16 @@ function GitHubTokenRow({ status }: { status: CredentialStatus }) {
           Save
         </Button>
         {status.source === "keychain" && (
-          <Button variant="outline" disabled={clear.isPending} onClick={() => clear.mutate()}>
+          <Button
+            variant="outline"
+            disabled={clear.isPending}
+            onClick={() =>
+              clear.mutate(undefined, {
+                onSuccess: () => toast.success("Token removed from Credential Manager"),
+                onError: (e) => toast.error(`Couldn't remove the token: ${e.message}`),
+              })
+            }
+          >
             Remove
           </Button>
         )}

@@ -59,6 +59,18 @@ export function BuildsPage() {
       />
       <NewBuildDialog open={newOpen} onOpenChange={setNewOpen} />
 
+      {session.isError && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/8 px-4 py-3">
+          <div className="text-sm">
+            <div className="font-medium">Can't reach the dashboard server</div>
+            <div className="text-muted-foreground">{session.error.message}</div>
+          </div>
+          <Button variant="outline" disabled={session.isFetching} onClick={() => void session.refetch()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       {session.data && !tokenSet && (
         <Frame className="mb-5">
           <FramePanel className="flex flex-wrap items-center justify-between gap-3">

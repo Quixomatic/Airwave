@@ -30,5 +30,9 @@ console.log(`[build-dashboard] ${DEV ? "API (dev) on" : "Running at"} ${url}${DE
 if (process.argv.includes("--open")) {
   const cmd =
     process.platform === "win32" ? ["cmd", "/c", "start", "", url] : process.platform === "darwin" ? ["open", url] : ["xdg-open", url];
-  Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" });
+  try {
+    Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" });
+  } catch {
+    console.warn(`[build-dashboard] Couldn't open a browser. Open ${url} yourself.`);
+  }
 }

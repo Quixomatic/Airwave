@@ -17,7 +17,7 @@ export type TargetIcon = Target["icon"];
 
 export const TARGET_KEYS = Object.keys(TARGETS) as TargetKey[];
 
-export const isTargetKey = (value: string): value is TargetKey => value in TARGETS;
+export const isTargetKey = (value: string): value is TargetKey => Object.hasOwn(TARGETS, value);
 
 /** Targets the submit-store-build workflow accepts (Fire TV has no automated store). */
 export const SUBMITTABLE: TargetKey[] = ["android_phone", "ios_phone", "android_tv", "ipad", "apple_tv"];

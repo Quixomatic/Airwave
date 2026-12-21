@@ -58,7 +58,7 @@ export function LogViewer({ raw, jobId }: { raw: string; jobId: number }) {
     <div className="flex flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
         <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search the log" aria-label="Search the log" className="h-7 max-w-64" />
-        <span className="text-muted-foreground text-xs">
+        <span role="status" className="text-muted-foreground text-xs">
           {shown.length.toLocaleString()} {query ? "matching " : ""}lines
         </span>
         <div className="ms-auto flex gap-2">

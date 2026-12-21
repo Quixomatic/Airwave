@@ -47,6 +47,27 @@ describe("local guard", () => {
     expect(res.status).toBe(401);
   });
 
+  test("malformed JSON is a 400, not a 500", async () => {
+    const res = await req("/api/runs", { method: "POST", body: "{nope", headers: { origin: "http://127.0.0.1:5199", "x-csrf-token": CSRF, "content-type": "application/json" } });
+    expect(res.status).toBe(400);
+  });
+
+  test("won't save a token that an env var would shadow", async () => {
+    process.env.BUILD_DASHBOARD_GITHUB_TOKEN = "github_pat_from_env_aaaaaaaaaaaaaaaaaaaa";
+    try {
+      const { osSecretStore } = await import("./secrets");
+      const { app: a } = createApp({ secrets: osSecretStore, ports: [5199], csrf: CSRF, fetch: async () => new Response("{}") });
+      const res = await a.request("http://127.0.0.1:5199/api/settings/github-token", {
+        method: "PUT",
+        body: JSON.stringify({ token: "github_pat_new_value_bbbbbbbbbbbbbbbbbbbbbbbb" }),
+        headers: { host: "127.0.0.1:5199", origin: "http://127.0.0.1:5199", "x-csrf-token": CSRF, "content-type": "application/json" },
+      });
+      expect(res.status).toBe(409);
+    } finally {
+      delete process.env.BUILD_DASHBOARD_GITHUB_TOKEN;
+    }
+  });
+
   test("never echoes a stored token", async () => {
     const secrets = memorySecretStore({ "github-token": "github_pat_SECRETSECRETSECRETSECRET" });
     const fetchStub = async () => new Response(JSON.stringify({ message: "Bad credentials" }), { status: 401 });
