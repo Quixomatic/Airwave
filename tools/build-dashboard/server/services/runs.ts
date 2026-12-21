@@ -77,6 +77,8 @@ export function toRunSummary(run: GhRun): RunSummary {
     url: run.html_url,
     attempt: run.run_attempt,
     ...parsed,
+    // A submit-store-build run always ships, even when its title predates the run-name.
+    submit: workflowOf(run) === "submit" ? true : parsed.submit,
   };
 }
 

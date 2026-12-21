@@ -17,6 +17,21 @@ function stubFetch(handler: (url: string, init: RequestInit | undefined) => Resp
 
 const header = (init: RequestInit | undefined, name: string) => (init?.headers as Record<string, string> | undefined)?.[name];
 
+describe("run summaries", () => {
+  test("a submit-store-build run always submits, even without a parseable title", async () => {
+    const run = {
+      id: 1, name: "Submit store build", display_title: "ci(temp): proof", path: ".github/workflows/submit-store-build.yml",
+      status: "waiting", conclusion: null, head_branch: "main", head_sha: "abc", head_commit: null, actor: null,
+      created_at: "2026-12-21T00:00:00Z", updated_at: "2026-12-21T00:00:00Z", run_started_at: null, html_url: "x", run_attempt: 1,
+    };
+    const { fn } = stubFetch(() => new Response(JSON.stringify({ workflow_runs: [run] })));
+    const runs = new RunsService(new GitHub(memorySecretStore({ "github-token": TOKEN }), fn));
+    const [first] = await runs.list(1);
+    expect(first?.workflow).toBe("submit");
+    expect(first?.submit).toBe(true);
+  });
+});
+
 describe("GitHub client", () => {
   test("sends If-None-Match and serves the cached body on 304", async () => {
     let n = 0;

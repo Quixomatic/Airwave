@@ -26,14 +26,22 @@ async function parse<T>(res: Response): Promise<T> {
 }
 
 /** The one fetch chokepoint: same-origin only, CSRF header on every write. */
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
   const headers: Record<string, string> = {};
   if (method !== "GET") {
     csrf ??= getSession().then((s) => s.csrf);
-    headers["X-CSRF-Token"] = await csrf;
+    headers["X-CSRF-Token"] = await csrf.catch((e: unknown) => {
+      csrf = null;
+      throw e;
+    });
   }
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const res = await fetch(`/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin" });
+  // The server mints a new token on every start; after a restart, fetch the new one and retry once.
+  if (res.status === 403 && method !== "GET" && !retried) {
+    csrf = null;
+    return request<T>(method, path, body, true);
+  }
   return parse<T>(res);
 }
 

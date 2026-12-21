@@ -194,7 +194,7 @@ function ApprovalCard({ detail }: { detail: RunDetail }) {
       {!canApprove && <div className="text-destructive text-sm">Your token's user can't approve this deployment.</div>}
       <Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Comment (optional)" aria-label="Review comment" className="min-h-0" rows={1} />
       <div className="flex gap-2">
-        <Button disabled={!canApprove || review.isPending} onClick={() => (run.submit ? setConfirm(true) : send("approved"))}>
+        <Button disabled={!canApprove || review.isPending} onClick={() => (run.submit === false ? send("approved") : setConfirm(true))}>
           Approve and deploy
         </Button>
         <Button variant="destructive" disabled={!canApprove || review.isPending} onClick={() => send("rejected")}>
@@ -204,9 +204,12 @@ function ApprovalCard({ detail }: { detail: RunDetail }) {
       <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Approve and submit?</AlertDialogTitle>
+            <AlertDialogTitle>{run.submit ? "Approve and submit?" : "Approve a run that may submit?"}</AlertDialogTitle>
             <AlertDialogDescription>
-              This run builds {targetLabels(run.targets)} and then submits to {ships.join(", ")}. Store submissions can't be undone from here.
+              {run.submit
+                ? `This run ${run.workflow === "submit" ? "ships" : "builds"} ${run.targets.length ? targetLabels(run.targets) : "its targets"} and submits to ${ships.length ? ships.join(", ") : "the stores"}.`
+                : "The dashboard can't tell from this run's name whether it submits, so treat it as one that does."}{" "}
+              Store submissions can't be undone from here.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
