@@ -25,6 +25,14 @@ function runFor(cache: Cache, app: StoreAppId, platform: "ios" | "android", buil
   return match?.runId ?? null;
 }
 
+function parseCredential<T>(value: string, what: string): T {
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    throw new Error("The saved " + what + " isn't valid JSON. Save it again in Settings (or fix its environment variable).");
+  }
+}
+
 async function source<T>(configured: boolean, load: () => Promise<T[]>): Promise<SourceResult<T>> {
   if (!configured) return { ok: false, error: NOT_CONFIGURED, items: [] };
   try {
@@ -63,12 +71,12 @@ export class StoresService {
 
   async asc(): Promise<AppStoreConnect | null> {
     const s = await this.secrets.get("asc-key");
-    return s ? new AppStoreConnect(JSON.parse(s.value) as AscKey, this.fetchImpl) : null;
+    return s ? new AppStoreConnect(parseCredential<AscKey>(s.value, "App Store Connect key"), this.fetchImpl) : null;
   }
 
   async play(): Promise<GooglePlay | null> {
     const s = await this.secrets.get("play-service-account");
-    return s ? new GooglePlay(JSON.parse(s.value) as PlayKey, this.fetchImpl) : null;
+    return s ? new GooglePlay(parseCredential<PlayKey>(s.value, "Play service account"), this.fetchImpl) : null;
   }
 
   async eas(): Promise<Eas | null> {
@@ -77,9 +85,12 @@ export class StoresService {
   }
 
   private async load(): Promise<StoreStatus> {
-    const [asc, play, eas] = await Promise.all([this.asc(), this.play(), this.eas()]);
+    // Only presence is checked here; parsing a credential happens inside each source, so a malformed one
+    // (e.g. from an env var, which skips Settings validation) fails just its own panel.
+    const [hasAsc = false, hasPlay = false, hasEas = false] = await Promise.all((["asc-key", "play-service-account", "expo-token"] as const).map(async (n) => (await this.secrets.get(n)) !== null));
     const [testflight, releases, submissions, versions, appVersions] = await Promise.all([
-      source<TestFlightBuild>(asc !== null, async () => {
+      source<TestFlightBuild>(hasAsc, async () => {
+        const asc = await this.asc();
         const lists = await Promise.all(
           STORE_APPS.flatMap((app) =>
             app.applePlatforms.map(async (platform) =>
@@ -94,7 +105,8 @@ export class StoresService {
         );
         return lists.flat();
       }),
-      source<PlayRelease>(play !== null, async () => {
+      source<PlayRelease>(hasPlay, async () => {
+        const play = await this.play();
         const lists = await Promise.all(
           STORE_APPS.flatMap((app) =>
             PLAY_TRACKS.map(async (track) =>
@@ -109,11 +121,13 @@ export class StoresService {
         );
         return lists.flat();
       }),
-      source<EasSubmission>(eas !== null, async () => {
+      source<EasSubmission>(hasEas, async () => {
+        const eas = await this.eas();
         const lists = await Promise.all(STORE_APPS.map(async (app) => (await eas!.submissions(app.easProjectId)).map((s) => ({ appId: app.id, ...s }))));
         return lists.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       }),
-      source<EasVersion>(eas !== null, async () => {
+      source<EasVersion>(hasEas, async () => {
+        const eas = await this.eas();
         const rows = await Promise.all(
           STORE_APPS.flatMap((app) =>
             (["IOS", "ANDROID"] as const).map(async (platform) => {

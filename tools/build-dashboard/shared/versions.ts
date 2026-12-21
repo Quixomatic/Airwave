@@ -13,6 +13,10 @@ export interface VersionRow {
   /** The newest build number the store has, and where. */
   store: number | null;
   storeWhere: string | null;
+  /** The newest store build across every listing that shares this counter (Apple TV + iPad). */
+  counterStore: number | null;
+  /** Targets that take numbers from this counter but never reach this store (Fire TV). */
+  offStoreTargets: string | null;
   note: string | null;
 }
 
@@ -24,6 +28,8 @@ export function versionRows(s: StoreStatus): VersionRow[] {
   const rows: VersionRow[] = [];
   for (const app of STORE_APPS) {
     const easFor = (platform: "IOS" | "ANDROID") => num(s.easVersions.items.find((v) => v.appId === app.id && v.platform === platform)?.buildVersion);
+    const appleNumbers = (builds: StoreStatus["testflight"]["items"]) => builds.map((b) => num(b.buildNumber)).filter((n): n is number => n !== null);
+    const counterStore = max(appleNumbers(s.testflight.items.filter((b) => b.appId === app.id)));
     for (const platform of app.applePlatforms) {
       const builds = s.testflight.items.filter((b) => b.appId === app.id && b.platform === platform);
       rows.push({
@@ -34,8 +40,10 @@ export function versionRows(s: StoreStatus): VersionRow[] {
         identifier: app.bundleId,
         appVersion: s.appVersions[app.id] ?? null,
         eas: easFor("IOS"),
-        store: max(builds.map((b) => num(b.buildNumber)).filter((n): n is number => n !== null)),
+        store: max(appleNumbers(builds)),
         storeWhere: s.testflight.ok ? "TestFlight" : null,
+        counterStore,
+        offStoreTargets: null,
         note: app.applePlatforms.length > 1 ? "Apple TV and iPad share this build counter." : null,
       });
     }
@@ -56,11 +64,17 @@ export function versionRows(s: StoreStatus): VersionRow[] {
       eas: easFor("ANDROID"),
       store: best,
       storeWhere: where ? `Play ${where.track}` : null,
+      counterStore: best,
+      offStoreTargets: app.id === "tv-native" ? "Fire TV" : null,
       note: app.id === "tv-native" ? "Fire TV builds share this versionCode counter but ship outside Play." : null,
     });
   }
   return rows;
 }
 
-/** EAS has handed out numbers the store hasn't received (built but not uploaded, or failed builds). */
-export const hasGap = (r: VersionRow) => r.eas !== null && r.store !== null && r.eas > r.store;
+/**
+ * EAS has handed out numbers that no listing sharing the counter has received (built but not uploaded, or failed
+ * builds). Apple TV and iPad are judged together, since both take numbers from the same counter.
+ */
+export const hasGap = (r: VersionRow) => r.eas !== null && r.counterStore !== null && r.eas > r.counterStore;
+export const gapSize = (r: VersionRow) => (hasGap(r) ? (r.eas ?? 0) - (r.counterStore ?? 0) : 0);

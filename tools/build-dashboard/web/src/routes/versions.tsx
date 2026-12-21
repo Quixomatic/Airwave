@@ -1,5 +1,5 @@
 import { Frame, FramePanel } from "@airwave/ui/components/frame";
-import { hasGap, versionRows } from "@shared/versions";
+import { gapSize, hasGap, versionRows } from "@shared/versions";
 
 import { BrandIcon } from "@/components/brand-icon";
 import { PageHeader } from "@/components/layout";
@@ -54,7 +54,8 @@ export function VersionsPage() {
                     {r.storeWhere && <span className="ms-2 text-muted-foreground text-xs">{r.storeWhere}</span>}
                     {hasGap(r) && (
                       <span className="block text-warning text-xs">
-                        EAS is at {r.eas}; {r.eas! - r.store!} number{r.eas! - r.store! === 1 ? "" : "s"} never reached the store
+                        EAS is at {r.eas}; {gapSize(r)} number{gapSize(r) === 1 ? "" : "s"} never reached {r.storeWhere?.startsWith("Play") ? "Play" : "TestFlight"}
+                        {r.offStoreTargets ? ` (${r.offStoreTargets} builds use this counter too)` : ""}
                       </span>
                     )}
                   </td>

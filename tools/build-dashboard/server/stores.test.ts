@@ -197,6 +197,39 @@ describe("store listings match the apps", () => {
   });
 });
 
+describe("version rows: shared counters", () => {
+  test("Apple TV isn't flagged when the counter's newest number went to iPad", () => {
+    const tf = (platform: "TV_OS" | "IOS", n: string) => ({
+      appId: "tv-native" as const, platform, version: "0.17.13", buildNumber: n, uploadedAt: null, processingState: "VALID", internalState: null, externalState: null, expired: false, runId: null,
+    });
+    const status: StoreStatus = {
+      testflight: { ok: true, error: null, items: [tf("TV_OS", "45"), tf("IOS", "46")] },
+      play: { ok: true, error: null, items: [] },
+      eas: { ok: true, error: null, items: [] },
+      easVersions: { ok: true, error: null, items: [{ appId: "tv-native", platform: "IOS", applicationIdentifier: "com.airwave.tv", storeVersion: "0.17.13", buildVersion: "46" }] },
+      appVersions: {},
+      fetchedAt: "",
+    };
+    const rows = versionRows(status);
+    expect(rows.find((r) => r.key === "tv-native-TV_OS")).toMatchObject({ store: 45, counterStore: 46 });
+    expect(rows.filter((r) => r.appId === "tv-native" && r.icon !== "android").some(hasGap)).toBe(false);
+  });
+});
+
+describe("store status: malformed credentials", () => {
+  test("a malformed env credential fails only its own source", async () => {
+    const appJson = Buffer.from(JSON.stringify({ expo: { version: "1.0.0" } })).toString("base64");
+    const fetchImpl = async (u: string) => (u.includes("/contents/apps/") ? Response.json({ content: appJson }) : Response.json({}, { status: 404 }));
+    const gh = new GitHub(memorySecretStore({ "github-token": "github_pat_x_aaaaaaaaaaaaaaaaaaaaaaaaaaaa" }), fetchImpl);
+    const stores = new StoresService(memorySecretStore({ "asc-key": "{not json" }), gh, new Cache(":memory:"), fetchImpl);
+    const s = await stores.status();
+    expect(s.testflight.ok).toBe(false);
+    expect(s.testflight.error).toContain("isn't valid JSON");
+    expect(s.play.error).toBe("not-configured");
+    expect(s.appVersions["tv-native"]).toBe("1.0.0");
+  });
+});
+
 describe("version rows", () => {
   test("flags EAS numbers the store never received", () => {
     const status: StoreStatus = {
