@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.14] - 2026-12-21
+
+Build dashboard Phase 3: read-only store status for TestFlight, Google Play and EAS, plus a Versions page that spots build numbers that never reached a store.
+
+### Added
+- **Submissions page** with one panel per store. Each loads independently, so a missing credential or a slow store only affects its own panel, and every request times out after 20 seconds.
+  - **TestFlight:** recent builds with processing and beta state, linked to the run that built them.
+  - **Google Play:** releases on the internal, closed, open and production tracks. The dashboard never creates a Play edit.
+  - **EAS:** submit history.
+- **Versions page:** for each listing, the `app.json` version on main, EAS's build counter, and the newest build each store holds. It flags build numbers that were handed out but never reached the store, and accounts for the counters Apple TV/iPad and Android TV/Fire TV share.
+- **Settings:** rows for the Expo token, the App Store Connect key and the Play key. Each is checked against its service before it's saved and stored in Windows Credential Manager. The Play key can be imported from the existing service-account file, and its token request always goes to Google's own endpoint.
+
 ## [0.17.13] - 2026-12-21
 
 Build dashboard Phase 2: build history with versions and build numbers, submitting an earlier build, and approval alerts.
