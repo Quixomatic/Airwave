@@ -1,9 +1,10 @@
 import type { Job, RunSummary } from "./types";
 
 /** One display state for a run or job, from GitHub's status + conclusion pair. */
-export type DisplayState = "queued" | "waiting" | "running" | "succeeded" | "failed" | "cancelled" | "skipped";
+export type DisplayState = "queued" | "waiting" | "running" | "succeeded" | "failed" | "rejected" | "cancelled" | "skipped";
 
-export function displayState(item: Pick<RunSummary | Job, "status" | "conclusion">): DisplayState {
+export function displayState(item: Pick<RunSummary | Job, "status" | "conclusion"> & { rejected?: boolean }): DisplayState {
+  if (item.rejected && item.status === "completed") return "rejected";
   switch (item.status) {
     case "waiting":
       return "waiting";

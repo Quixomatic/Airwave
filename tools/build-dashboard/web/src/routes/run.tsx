@@ -164,7 +164,7 @@ function RunView({ detail }: { detail: RunDetail }) {
 
       <div className="flex flex-col gap-4">
         {buildJobs.map((job) => (
-          <JobCard key={job.id} job={job} waiting={run.status === "waiting"} />
+          <JobCard key={job.id} job={job} waiting={run.status === "waiting"} rejected={run.rejected} />
         ))}
       </div>
 
@@ -256,8 +256,9 @@ function ApprovalCard({ detail }: { detail: RunDetail }) {
   );
 }
 
-function JobCard({ job, waiting }: { job: Job; waiting: boolean }) {
-  const state = waiting && job.status !== "completed" ? "waiting" : displayState(job);
+function JobCard({ job, waiting, rejected }: { job: Job; waiting: boolean; rejected: boolean }) {
+  // A job the reviewer turned away never ran a step; show that, not a failure.
+  const state = waiting && job.status !== "completed" ? "waiting" : displayState({ ...job, rejected: rejected && job.steps.length === 0 && job.conclusion === "failure" });
   const finished = job.status === "completed";
   const [open, setOpen] = useState(false);
   const log = useJobLog(job.id, finished, open);
@@ -275,7 +276,7 @@ function JobCard({ job, waiting }: { job: Job; waiting: boolean }) {
         </FrameTitle>
         <span className="flex items-center gap-3 text-muted-foreground text-sm">
           {job.runner && <span>{job.labels[0] ?? job.runner}</span>}
-          <span>{duration(job.startedAt, job.completedAt)}</span>
+          {state !== "waiting" && state !== "rejected" && <span>{duration(job.startedAt, job.completedAt)}</span>}
           <StatusBadge state={state} />
         </span>
       </FrameHeader>

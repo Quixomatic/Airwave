@@ -62,8 +62,12 @@ export class SettingsService {
           return done(true, `Key ${(JSON.parse(secret.value) as { keyId: string }).keyId} can read ${name}`);
         }
         case "play-service-account": {
-          await this.stores.playFrom(secret.value).releases(STORE_APPS[1].playPackage, "internal");
-          return done(true, `${(JSON.parse(secret.value) as { clientEmail: string }).clientEmail} can read ${STORE_APPS[1].playPackage}`);
+          // Shares the Store page's cached read (Play's quota is tiny), so opening Settings costs no extra calls.
+          const snap = await this.stores.playSnapshot(secret.value);
+          const email = (JSON.parse(secret.value) as { clientEmail: string }).clientEmail;
+          if (snap.items && !snap.error) return done(true, `${email} can read the Play tracks`);
+          if (snap.items) return done(true, `${email} can read the Play tracks (last check: ${snap.error})`);
+          return done(false, snap.error ?? "Couldn't read Google Play");
         }
       }
     } catch (e) {

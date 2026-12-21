@@ -29,6 +29,8 @@ export interface RunSummary {
   submit: boolean | null;
   /** submit-store-build: the store-builds run whose binary it ships. */
   sourceRunId: number | null;
+  /** The store-release reviewer rejected the run (it ends as a failure, but nothing ran). */
+  rejected: boolean;
 }
 
 export interface JobStep {
@@ -173,6 +175,10 @@ export interface SourceResult<T> {
   /** Why there's no data: "not-configured" or an error message. */
   error: string | null;
   items: T[];
+  /** Data is shown but stale or rate-limited (e.g. Google Play's quota), with why. */
+  note?: string | null;
+  /** When the items were last fetched from the store. */
+  asOf?: string | null;
 }
 
 export interface StoreStatus {

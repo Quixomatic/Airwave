@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { displayState } from "../shared/status";
 import { STORE_APPS } from "../shared/stores";
 import type { BuildRecord, StoreStatus } from "../shared/types";
 import { hasGap, versionRows } from "../shared/versions";
@@ -10,6 +11,7 @@ import { Cache } from "./cache";
 import { GitHub } from "./github";
 import { memorySecretStore } from "./secrets";
 import { SettingsService } from "./services/settings";
+import { RunsService } from "./services/runs";
 import { StoresService } from "./services/stores";
 import { AppStoreConnect } from "./stores/asc";
 import { Eas } from "./stores/eas";
@@ -292,5 +294,96 @@ describe("version rows", () => {
     const tv = versionRows(status).find((r) => r.key === "tv-native-TV_OS")!;
     expect(tv).toMatchObject({ eas: 46, store: 44, storeWhere: "TestFlight" });
     expect(hasGap(tv)).toBe(true);
+  });
+});
+
+describe("Google Play quota", () => {
+  async function setup() {
+    const { pem } = await pkcs8Pem("RS256");
+    const state = { playCalls: 0, quota: false };
+    const fetchImpl = async (u: string) => {
+      if (u.includes("oauth2.googleapis.com")) return Response.json({ access_token: "t", expires_in: 3600 });
+      if (u.includes("androidpublisher")) {
+        state.playCalls++;
+        if (state.quota) return Response.json({ error: { message: "Listing releases quota exceeded." } }, { status: 403 });
+        return u.endsWith("/tracks/internal/releases")
+          ? Response.json({ releases: [{ releaseName: "1.0", activeArtifacts: [{ versionCode: 4 }], releaseLifecycleState: "RELEASE_LIFECYCLE_STATE_DRAFT" }] })
+          : new Response("");
+      }
+      return Response.json({}, { status: 404 });
+    };
+    const secrets = memorySecretStore({ "play-service-account": JSON.stringify({ clientEmail: "sa@x.iam", privateKey: pem, tokenUri: "x" }) });
+    const gh = new GitHub(secrets, fetchImpl);
+    const stores = new StoresService(secrets, gh, new Cache(":memory:"), fetchImpl);
+    return { state, stores, settings: new SettingsService(secrets, gh, stores) };
+  }
+
+  test("Play is read at most every 20 minutes, even on a forced refresh", async () => {
+    const { state, stores } = await setup();
+    await stores.status();
+    const first = state.playCalls;
+    expect(first).toBe(8);
+    await stores.status(true);
+    await stores.status(true);
+    expect(state.playCalls).toBe(first);
+    setSystemTime(new Date(Date.now() + 21 * 60_000));
+    try {
+      await stores.status(true);
+      expect(state.playCalls).toBe(first * 2);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("a quota 403 keeps the last good releases with a note", async () => {
+    const { state, stores } = await setup();
+    await stores.status();
+    state.quota = true;
+    setSystemTime(new Date(Date.now() + 21 * 60_000));
+    try {
+      const play = (await stores.status(true)).play;
+      expect(play.ok).toBe(true);
+      expect(play.items.map((r) => r.versionCodes)).toEqual([[4], [4]]);
+      expect(play.note).toContain("quota exceeded");
+      // The failed attempt also waits out the interval before trying again.
+      const calls = state.playCalls;
+      await stores.status(true);
+      expect(state.playCalls).toBe(calls);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test("the Settings check reuses the cached read instead of calling Play", async () => {
+    const { state, stores, settings } = await setup();
+    await stores.status();
+    const calls = state.playCalls;
+    const row = (await settings.status()).credentials.find((c) => c.id === "play-service-account")!;
+    expect(row.ok).toBe(true);
+    expect(state.playCalls).toBe(calls);
+  });
+});
+
+describe("rejected runs", () => {
+  test("a failed run whose approval was rejected is marked rejected", async () => {
+    const run = (id: number, conclusion: string) => ({
+      id, path: ".github/workflows/store-builds.yml", display_title: "store-builds: fire_tv @ abcdef1 (submit: no)", status: "completed", conclusion,
+      head_branch: "main", head_sha: "abcdef1", head_commit: null, actor: null, created_at: "2026-12-21T00:00:00Z", updated_at: "2026-12-21T00:00:00Z",
+      run_started_at: null, html_url: "x", run_attempt: 1,
+    });
+    const fetchImpl = async (u: string) => {
+      if (u.includes("store-builds.yml/runs")) return Response.json({ workflow_runs: [run(1, "failure"), run(2, "failure"), run(3, "success")] });
+      if (u.includes("submit-store-build.yml/runs")) return Response.json({ workflow_runs: [] });
+      if (u.endsWith("/runs/1/approvals")) return Response.json([{ state: "rejected", comment: "", user: { login: "q" }, environments: [{ name: "store-release" }] }]);
+      if (u.endsWith("/approvals")) return Response.json([]);
+      return Response.json({}, { status: 404 });
+    };
+    const runs = new RunsService(new GitHub(memorySecretStore({ "github-token": "github_pat_x_aaaaaaaaaaaaaaaaaaaaaaaaaaaa" }), fetchImpl));
+    const list = await runs.list();
+    expect(list.map((r) => [r.id, r.rejected, displayState(r)])).toEqual([
+      [1, true, "rejected"],
+      [2, false, "failed"],
+      [3, false, "succeeded"],
+    ]);
   });
 });

@@ -88,6 +88,7 @@ export function toRunSummary(run: GhRun): RunSummary {
     ...parsed,
     // A submit-store-build run always ships, even when its title predates the run-name.
     submit: workflowOf(run) === "submit" ? true : parsed.submit,
+    rejected: false,
   };
 }
 
@@ -164,10 +165,24 @@ export class RunsService {
           }),
       ),
     );
-    return lists
+    const runs = lists
       .flat()
       .map(toRunSummary)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    // A rejected run ends as a plain failure; its approvals say why. Only failed runs need the (ETag-cached) look-up.
+    await Promise.all(
+      runs
+        .filter((r) => r.status === "completed" && r.conclusion === "failure")
+        .map(async (r) => {
+          r.rejected = await this.wasRejected(r.id).catch(() => false);
+        }),
+    );
+    return runs;
+  }
+
+  private async wasRejected(runId: number): Promise<boolean> {
+    const approvals = await this.gh.get<GhApproval[]>(`${REPO_PATH}/actions/runs/${runId}/approvals`);
+    return approvals.some((a) => a.state === "rejected");
   }
 
   /** Loads a run and refuses anything outside the two store workflows, so run actions can't reach other CI. */
@@ -215,6 +230,7 @@ export class RunsService {
         .get<{ artifacts: GhArtifact[] }>(`${REPO_PATH}/actions/runs/${runId}/artifacts?per_page=50`)
         .then((r) => r.artifacts.map(toArtifact)),
     ]);
+    run.rejected = run.status === "completed" && run.conclusion === "failure" && approvals.some((a) => a.state === "rejected");
     return { run, jobs, pending, approvals, artifacts };
   }
 

@@ -4,6 +4,8 @@ import { Link } from "@tanstack/react-router";
 import type { SourceResult } from "@shared/types";
 import type { ReactNode } from "react";
 
+import { relativeTime } from "@/lib/format";
+
 import { BrandIcon, type BrandIconName } from "./brand-icon";
 
 /** A Frame for one store source, with its own not-configured / error / empty states. */
@@ -44,6 +46,12 @@ export function SourceFrame<T>({
           </div>
         )}
         {result && result.error && result.error !== "not-configured" && <div className="px-5 py-4 text-destructive text-sm">{result.error}</div>}
+        {result?.ok && result.note && (
+          <div className="border-b px-5 py-2 text-warning text-xs">
+            {result.note}
+            {result.asOf && ` (read ${relativeTime(result.asOf)})`}
+          </div>
+        )}
         {result?.ok && result.items.length === 0 && <div className="px-5 py-4 text-muted-foreground text-sm">{empty}</div>}
         {result?.ok && result.items.length > 0 && children(result.items)}
       </FramePanel>

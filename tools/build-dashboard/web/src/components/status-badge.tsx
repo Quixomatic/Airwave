@@ -8,6 +8,7 @@ const LOOK: Record<DisplayState, { label: string; variant: "info" | "warning" | 
   running: { label: "Building", variant: "info", dot: "bg-info animate-pulse" },
   succeeded: { label: "Succeeded", variant: "success", dot: "bg-success" },
   failed: { label: "Failed", variant: "error", dot: "bg-destructive" },
+  rejected: { label: "Rejected", variant: "outline", dot: "bg-destructive" },
   cancelled: { label: "Cancelled", variant: "outline", dot: "bg-muted-foreground" },
   skipped: { label: "Skipped", variant: "outline", dot: "bg-muted-foreground" },
 };
