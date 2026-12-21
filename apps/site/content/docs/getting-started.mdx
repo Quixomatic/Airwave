@@ -1,47 +1,81 @@
 ---
 icon: Rocket
 title: "Quick Start"
-description: "Zero to watching — connect a source, build a channel, add viewers, and tune in."
+description: "Zero to watching: install the server, connect Plex, generate channels, and tune in from a TV."
 ---
 
+> Zero to watching in about 15 minutes: install the Airwave server, connect your Plex library, generate a lineup of channels, and tune in from a TV.
 
-> Zero to watching: connect a Plex library, build a channel, and tune in from a TV app — the through-line that ties the rest of the docs together.
-
-This guide assumes you already have an Airwave **server running** and can reach the admin panel. From there it walks the setup in order and links the deeper doc for each subsystem as you go.
+Each step links to the deeper docs if you want the details. Once you're signed in, the admin's **setup checklist** (in the sidebar) walks you through steps 3 to 7 as well.
 
 The whole path, at a glance:
 
-1. **Connect a media source** — sign in with Plex, pick a server, enable libraries, sync metadata.
-2. **Create a channel** — a metadata filter over that source, ordered onto a continuous timeline.
-3. **Group into packages** *(optional)* — named bundles of channels for the guide and for sharing.
-4. **Add viewers** — import from Plex, grant each person access.
-5. **Watch** — open a TV app, point it at the server, sign in, tune in.
+1. **Install the server**: desktop app, one-line installer, or Docker.
+2. **Sign in** to the admin panel.
+3. **Connect Plex**: sign in with Plex, pick a server, enable libraries.
+4. **Sync your library**: Airwave caches your movies and episodes.
+5. **Make channels**: auto-generate a lineup, or build your own.
+6. **Group into packages** *(optional)*: named bundles of channels for the guide and for sharing.
+7. **Add viewers**: import from Plex, grant each person access.
+8. **Watch**: open a TV app, point it at the server, sign in, tune in.
 
-Steps 1 and 2 are required to get anything on screen; 3–5 build out sharing and playback. Everything is driven from the admin left-nav (**Sources, Channels, Packages, Users, Settings**), which only admins can reach.
+## What you need
 
-## Prerequisites
+- **A Plex server** whose library you want to turn into channels. Plex is the only media server supported today; Jellyfin/Emby are on the roadmap.
+- **An always-on machine** for the Airwave server: the PC that already runs Plex, a NAS, a mini-PC, or any Linux box. It needs to reach Plex, and your TVs need to reach it (the same LAN is simplest).
 
-- **A running Airwave server + an admin login.** If you haven't deployed yet, follow the [Self-hosting (Docker)](https://github.com/Quixomatic/Airwave#self-hosting-docker) section of the README. The first admin is seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD` in your `.env` on first boot; sign in with those at your `WEB_PUBLIC_URL`.
-- **A Plex server** whose library you want to turn into channels — reachable from the Airwave server (same LAN is simplest). Plex is the only media server supported today; Jellyfin/Emby are on the roadmap.
+## 1. Install the Airwave server
 
-Accounts are **admin-provisioned, never self-serve** — signing in only ever matches an existing account, so the seeded admin is your way in. See [Users & access control](/docs/users-and-access) for the full auth model.
+Airwave runs on a machine you own, next to (or on the same machine as) your Plex server. Pick whichever fits:
 
-## 1. Connect your media source
+- **Desktop app** (Windows, macOS, Linux): a one-click installer and tray app with its own built-in database. No Docker, nothing to configure. The easiest choice if Plex already runs on your PC. → [Desktop app](/docs/self-hosting/desktop)
+- **One-line installer** (any machine with Docker): asks a few questions, generates your secrets, writes the stack, and starts it.
+
+  ```bash
+  curl -fsSL https://www.getairwave.tv/install.sh | sh
+  ```
+
+  On Windows with Docker Desktop, in PowerShell: `irm https://www.getairwave.tv/install.ps1 | iex`. → [Details and flags](/docs/self-hosting#one-command-fastest)
+- **Docker by hand** (Dockge, Portainer, or `docker compose`): full control over the compose file and `.env`. → [Docker quick start](/docs/self-hosting/docker)
+- **TrueNAS SCALE**: install from the community app catalog. → [TrueNAS](/docs/self-hosting/truenas)
+
+When it's done you have two addresses: the **admin address** (where you manage Airwave in a browser) and the **server address** (what your TVs connect to). Keep both handy. For how the pieces fit together, see [Self-hosting](/docs/self-hosting).
+
+## 2. Sign in to the admin
+
+Open the admin address in a browser:
+
+- **Desktop app:** tray → **Open Admin**.
+- **One-line installer:** it prints the admin address when it finishes.
+- **Docker by hand / TrueNAS:** your `WEB_PUBLIC_URL` (port `36021` on the host's LAN IP by default).
+
+Sign in with the admin account you created during setup (desktop app) or set as `ADMIN_EMAIL` / `ADMIN_PASSWORD` (Docker; the installer asks for these). Accounts are **admin-provisioned, never self-serve**: public sign-up is off, so this account is your way in. See [Users & access control](/docs/users-and-access) for the full auth model.
+
+The sidebar shows a **setup checklist**: connect a source, sync media metadata, create your first channel, create your first package, import Plex users. The next steps follow the same order. Everything is driven from the admin left-nav (**Sources, Channels, Packages, Users, Settings**), which only admins can reach.
+
+## 3. Connect Plex
 
 A channel is built by resolving a filter against a **connected, synced** media source, so this comes first. Nothing downstream works until a source is connected and a metadata sync has run.
 
 1. In the admin, go to **Sources → Add a Plex server** and click **Sign in with Plex**. A Plex popup opens; authorize it and Airwave reads back the servers on your account (yours and any shared with you).
 2. **Pick your server** from the dropdown, then confirm its connection details — hostname/IP, port (default `32400`), and SSL. Airwave pre-fills a local connection when it can; you can also set an optional Web App URL. Save the connection.
 3. On the source page, **enable the libraries** you want channels built from (toggle each Movies / TV Shows library on). Only enabled libraries are considered when a channel resolves. If a library is missing, hit **Rescan** to re-read the server's sections.
-4. Click **Sync metadata**. This kicks off the background **Metadata Sync** job — it pages every movie and episode into Airwave's local cache and links episodes to their shows. Progress shows inline on the page; a large library takes a few minutes. You can keep working, but hold off on step 2 until it finishes.
+
+Plex running in Docker? Read [Plex in Docker](/docs/sources/connecting#plex-in-docker) before you save the connection, so your TVs don't all stream as "remote".
+
+## 4. Sync your library
+
+On the source page, click **Sync metadata**. This kicks off the background **Metadata Sync** job — it pages every movie and episode into Airwave's local cache and links episodes to their shows. Progress shows inline on the page; a large library takes a few minutes. You can keep working, but hold off on step 5 until it finishes.
 
 > **Why the sync matters:** channel creation is gated on source readiness. The server refuses to create a channel if its source isn't connected *or* has zero synced media items ("Run a metadata sync on this source before creating channels…"). After the first full sync, a **Recently Added Scan** runs every few minutes and a full **Metadata Sync** runs nightly, so new content flows in automatically — see [Background jobs](/docs/jobs).
 
 More detail — reconnecting, multiple sources, the danger-zone delete: **[Sources →](/docs/sources)**
 
-## 2. Create your first channel
+## 5. Make channels
 
-A channel is defined by **what it plays** (a metadata filter), **how it's ordered**, and **how it looks**. Airwave resolves the definition into a pool and lays it onto a continuous, deterministic timeline.
+**The fastest way: auto-generate a lineup.** On **Channels**, click **Auto-generate**. Airwave evaluates a catalog of channel presets against your library and creates every channel it can fill, so you go from an empty install to dozens of channels in one click. Edit or delete any of them afterwards.
+
+**Or build one yourself.** A channel is defined by **what it plays** (a metadata filter), **how it's ordered**, and **how it looks**. Airwave resolves the definition into a pool and lays it onto a continuous, deterministic timeline.
 
 1. Go to **Channels → New channel**.
 2. Pick the **media source** and the media types (movies, shows, or both).
@@ -53,7 +87,7 @@ On save, Airwave builds an initial ~12-hour **windowed schedule inline**, so the
 
 Full filter grammar, ordering, and strategies: **[Channels →](/docs/channels)**
 
-## 3. Group channels into packages (optional)
+## 6. Group channels into packages (optional)
 
 Packages are named groups of channels — "Kids," "Movies," "Late Night." They organize the guide and, more importantly, are the unit that **per-user access** grants against (grant a whole package and new channels added to it later flow to those users automatically).
 
@@ -62,7 +96,7 @@ Packages are named groups of channels — "Kids," "Movies," "Late Night." They o
 
 You can skip this entirely if you just want a flat list of channels. Details: **[Packages →](/docs/packages)**
 
-## 4. Add viewers
+## 7. Add viewers
 
 Everyone who watches needs an account. The admin panel is admin-only; viewers only ever use the TV apps.
 
@@ -71,12 +105,12 @@ Everyone who watches needs an account. The admin panel is admin-only; viewers on
 
 Access is enforced **server-side** on every viewer REST read and on the playback gate — hiding a channel in the UI isn't what protects it. The full model (the three access levels, how future content flows, enforcement): **[Users & access control →](/docs/users-and-access)**
 
-## 5. Watch
+## 8. Watch
 
-With a channel built and a viewer account ready, open a client and tune in.
+With channels built and a viewer account ready, open a client and tune in.
 
-1. **Open a TV app.** Pick your platform from the [availability table](https://github.com/Quixomatic/Airwave#platform-availability) in the README — Apple TV, iPad, Android TV, Fire TV, LG webOS, and Roku have native apps; **any browser** works via the `tvweb` Docker role (an auth-gated web player). The admin's built-in browser player at `/watch/:channel` is handy for a quick check without leaving the panel.
-2. **Point it at your server.** The native apps scan your LAN for the server automatically; if that doesn't find it, enter your `SERVER_PUBLIC_URL` manually.
+1. **Install a TV app.** Get it from [Downloads](/docs/downloads); [Platforms](/docs/platforms) covers how each client works. Apple TV, iPad, Android TV, Fire TV, LG webOS, and Roku have native apps; **any browser** works via the optional `tvweb` player ([Roles](/docs/self-hosting/roles); the desktop app includes it). The admin's built-in browser player at `/watch/:channel` is handy for a quick check without leaving the panel.
+2. **Point it at your server.** The native apps scan your LAN for the server automatically. If that doesn't find it, enter the **server address** from step 1 (desktop app: shown in the tray menu; Docker: your `SERVER_PUBLIC_URL`).
 3. **Sign in** — "Sign in with Plex," or the email/password of any Airwave account. TV clients use a device-code flow (scan a QR / enter a short code).
 4. **Tune in.** Open the guide, pick a channel, and you join whatever's on now, mid-program, at the correct offset. Scrub back within the live buffer (DVR-style); you can't skip ahead. Channel up/down and channel-surf without leaving what's playing.
 
@@ -88,17 +122,19 @@ Off-network playback resolves the right connection to your Plex server automatic
 
 A few things that trip people up on the way from zero to watching:
 
+- **The admin won't load, or sign-in fails (Docker).** `SERVER_PUBLIC_URL` and `WEB_PUBLIC_URL` must be addresses your browser and TV can actually reach — a LAN IP or domain with the published ports, **not** `localhost`. They're baked into the admin at start-up, so after fixing one, recreate the `web` container. See [Docker gotchas](/docs/self-hosting/docker#gotchas-that-actually-bite).
+- **The server restarts in a loop with a database error (Docker).** Usually the Postgres settings in `.env` don't match what the database was created with. See [Docker gotchas](/docs/self-hosting/docker#gotchas-that-actually-bite).
 - **"Connect a Plex server first" / can't create a channel.** Channel creation is gated on source readiness. Make sure the source shows a connection *and* that a **Metadata Sync** has actually finished — a connected source with zero synced items is still refused.
 - **No libraries listed on the source page.** Hit **Rescan** to re-read the server's sections, then enable the ones you want. Only *enabled* libraries feed channels.
 - **A brand-new channel looks empty for a moment.** The inline build lays a ~12-hour window; the guide fills in as **Schedule Refresh** (hourly) and **Schedule Backfill** (every 10 min) grow the timeline. If a channel never gets a schedule, check **Settings → Jobs**.
-- **TV app can't find the server.** LAN auto-discovery can miss across VLANs or on some networks — enter `SERVER_PUBLIC_URL` by hand. Remember it must **not** be `localhost`; it has to be an address the TV can reach.
+- **TV app can't find the server.** LAN auto-discovery can miss across VLANs or on some networks — enter the server address by hand. It must **not** be `localhost`; it has to be an address the TV can reach.
 - **A viewer sees nothing.** A user with all-access off and no grants sees an empty guide by design. Grant them a package or specific channels from **Users → their profile → Access**.
 - **Playback fails only off-network.** Off-network streaming depends on your **Plex** server being set up for remote access (Plex Remote Access or a reachable domain/port) — Airwave can only relay to a connection Plex actually exposes.
 
 ## Optional next steps
 
-- **Skip the hand-building — auto-generate a lineup.** From the **Channels** page, run **Auto-Generate Lineup**: Airwave evaluates a catalog of presets against your library and creates the channels it can fill. A one-click way to go from an empty install to dozens of channels.
-- **Let AI draft channels.** Off by default and bring-your-own-key. Add an AI connection in **Settings → AI Assistant**, then use the assistant to author channels from a prompt, or run the durable multi-agent **Build Lineup with AI** workflow (also needs `WORKFLOW_ENABLED=1`). Nothing is sent anywhere until you configure a provider. See **[AI assistant →](/docs/ai-assistant)** and [Durable workflows](/docs/workflows).
-- **Add bumpers.** Optional between-program "Up Next" interstitials with cover art, plus an optional ambient **music bed** you can point at a folder of tracks. Configure globally and per channel in **Bumpers**.
+- **Let AI draft channels.** Off by default and bring-your-own-key. Add an AI connection in **Settings → AI Assistant**, then use the assistant to author channels from a prompt, or run the durable multi-agent **Build Lineup with AI** workflow (also needs `WORKFLOW_ENABLED=1` on Docker). Nothing is sent anywhere until you configure a provider. See **[AI assistant →](/docs/ai-assistant)** and [Durable workflows](/docs/workflows).
+- **Add bumpers.** Optional between-program "Up Next" interstitials with cover art, plus an optional ambient **music bed** you can point at a folder of tracks. Configure globally and per channel in **Bumpers**. See **[Bumpers →](/docs/bumpers)**.
 - **Move a lineup between instances.** Export your packages + channels + filters and import them into another Airwave, with dry-run and de-duplication. See **[Import / Export →](/docs/settings/import-export)**.
+- **Keep it updated.** See [Updating](/docs/self-hosting/updating).
 - **Peek under the hood.** The [Background jobs](/docs/jobs) catalog explains every scheduled task (metadata sync, schedule refresh/backfill, connection refresh, session reaping, and more) and how to run or reschedule them from **Settings → Jobs**.

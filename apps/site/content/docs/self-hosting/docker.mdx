@@ -39,7 +39,8 @@ profile (see [Roles](/docs/self-hosting/roles)).
 
 ### Fill in `.env`
 
-Copy `.env.example` to `.env` and set, at minimum:
+Start from a copy of `.env.example` (not an empty file) so every variable the compose needs is there, then
+change at least these values:
 
 ```bash
 # The addresses your BROWSER and TV actually use — LAN IP or domain + published ports.
@@ -51,9 +52,13 @@ WEB_PUBLIC_URL=http://192.168.1.50:36021
 SERVER_PORT=36020
 WEB_PORT=36021
 
-# Postgres + auth
+# Postgres. Keep the user and database names as they are; just set a strong password.
+POSTGRES_USER=channelguide
 POSTGRES_PASSWORD=a-strong-password
-BETTER_AUTH_SECRET=change-me-to-a-long-random-string-at-least-32-chars
+POSTGRES_DB=channelguide
+
+# Auth: paste the output of  openssl rand -base64 48  (32+ characters, never a shared example value)
+BETTER_AUTH_SECRET=
 
 # A STABLE id for this Airwave instance when it talks to Plex. Set it once to any UUID and never change
 # it — Plex ties your sign-in and device to this value, so a new id on each boot means re-authenticating.
@@ -117,8 +122,8 @@ SPA is compiled for *your* server URL rather than shipped pre-baked.
 2. Sign in with the **`ADMIN_EMAIL` / `ADMIN_PASSWORD`** you set. That account is seeded on first boot
    and given the `admin` role; it's your way in. Public sign-up is disabled — every other account is
    admin-provisioned.
-3. From there, follow the [Quick Start](/docs/getting-started): connect your Plex
-   [source](/docs/sources), run a metadata sync, and build your first channel.
+3. From there, continue the [Quick Start at step 3](/docs/getting-started#3-connect-plex): connect your Plex
+   [source](/docs/sources), run a metadata sync, and build your first channels.
 
 <Alert type="info" title="The admin seed is optional but recommended">
 If you leave `ADMIN_EMAIL` / `ADMIN_PASSWORD` unset (e.g. a pure Plex/OAuth deployment), no admin is
@@ -147,6 +152,11 @@ These are the real snags from deploying on TrueNAS SCALE and plain-HTTP LANs:
 - **Wrong IP baked into the admin.** `VITE_SERVER_URL` is baked at the `web` container's **build,
   which runs on every start**. If you fix a typo in `SERVER_PUBLIC_URL`, a plain restart isn't enough —
   force a rebuild: `docker compose up -d --force-recreate web`, then hard-refresh the browser.
+- **Postgres settings only apply on first start.** Postgres reads `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
+  `POSTGRES_DB` only when it creates its data volume. Changing them in `.env` afterwards doesn't change the
+  database, so the server can't sign in (Prisma `P1010`, or `password authentication failed`) and restarts
+  in a loop. On a fresh install with nothing to keep, reset the database with `docker compose down -v` (or empty
+  your `POSTGRES_DATA_VOLUME` folder), then `docker compose up -d`.
 - **TrueNAS Postgres permissions.** A `user: "1000:1000"` on the `postgres` service can fail on a
   TrueNAS dataset (`mkdir: can't create '…/pgdata': Permission denied` — a dataset ACL overrides
   POSIX). The fix that works is to **drop the `user:` line** so Postgres runs as its default and chowns

@@ -16,9 +16,9 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_USER: ${POSTGRES_USER:-channelguide}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_DB: ${POSTGRES_DB:-channelguide}
       # Data lives here. Default keeps the historical path (named-volume installs are unaffected). For a BIND
       # mount, PGDATA is set to a subdir so initdb is happy on a non-empty mount (lost+found on a fresh dataset).
       PGDATA: ${PGDATA:-/var/lib/postgresql/data}
@@ -29,7 +29,7 @@ services:
       # PGDATA=/var/lib/postgresql/data/pgdata so initdb runs in an empty subdir. The installer does both for you.
       - ${POSTGRES_DATA_VOLUME:-channelguide_pgdata}:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-channelguide} -d ${POSTGRES_DB:-channelguide}"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -44,7 +44,7 @@ services:
       CG_ROLE: server
       PORT: 3000
       # Built from the Postgres settings — points at the postgres service by name.
-      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:-channelguide}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-channelguide}?schema=public
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET}
       # Where browsers/TV reach the SERVER, and where the admin web is loaded FROM.
       BETTER_AUTH_URL: ${SERVER_PUBLIC_URL}
@@ -75,7 +75,7 @@ services:
       WORKFLOW_ENABLED: ${WORKFLOW_ENABLED:-}
       WORKFLOW_TARGET_WORLD: ${WORKFLOW_TARGET_WORLD:-@workflow/world-postgres}
       WORKFLOW_LOCAL_BASE_URL: ${WORKFLOW_LOCAL_BASE_URL:-http://127.0.0.1:3152}
-      WORKFLOW_POSTGRES_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      WORKFLOW_POSTGRES_URL: postgresql://${POSTGRES_USER:-channelguide}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-channelguide}
       # Ambient bumper-music library — FIXED container path. Don't change this; pick the HOST side with
       # BUMPER_MUSIC_VOLUME in the volume mount below.
       BUMPER_MUSIC_DIR: /data/bumper-music

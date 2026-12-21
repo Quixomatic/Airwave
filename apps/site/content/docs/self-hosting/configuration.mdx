@@ -42,13 +42,16 @@ the port in the matching public URL above.
 ## Postgres
 
 The database credentials. `docker-compose.yml` builds the server's `DATABASE_URL` from these and points
-it at the `postgres` service by name.
+it at the `postgres` service by name. Postgres reads them only when it **first creates** its data volume, so
+changing them later doesn't change the database (see [Docker gotchas](/docs/self-hosting/docker#gotchas-that-actually-bite)).
 
 | Variable | What it does | Default / example | Required |
 |---|---|---|---|
-| `POSTGRES_USER` | Database user. | `channelguide` | **Yes** |
+| `POSTGRES_USER` | Database user. | `channelguide` | No (default `channelguide`) |
 | `POSTGRES_PASSWORD` | Database password — change it. | `change-me-please` | **Yes** |
-| `POSTGRES_DB` | Database name. | `channelguide` | **Yes** |
+| `POSTGRES_DB` | Database name. | `channelguide` | No (default `channelguide`) |
+| `POSTGRES_DATA_VOLUME` | Host side of the database volume. Unset = the Docker named volume (`channelguide_pgdata`). Set a bind path to keep the database in your own folder or dataset (then also set `PGDATA`). | `/mnt/tank/apps/airwave/postgres` | No |
+| `PGDATA` | Where Postgres keeps its files inside the mount. Set it to `/var/lib/postgresql/data/pgdata` with a bind-mounted `POSTGRES_DATA_VOLUME`, so Postgres initializes in an empty subfolder. | `/var/lib/postgresql/data` | No |
 
 ## Auth & security
 
