@@ -135,10 +135,10 @@ class MpvCore(private val appContext: Context) {
   var latestSurfaceSize = false
   private val surfaceSizeLock = Mutex()
   private var surfaceSize: String? = null
-  // Opt-in (the orderedTeardown prop): dispose() frees mpv only after the surface teardown thread and the writes
+  // Opt-in (the orderedTeardown prop): dispose() frees mpv only after the surface teardown threads and the writes
   // still in flight have finished. Off, close() runs straight away as before.
   var orderedTeardown = false
-  private var detachThread: Thread? = null
+  private val detachThreads = mutableListOf<Thread>()
   private var pendingSurface: Surface? = null
   private var loadedEmitted = false
   private var firstFrameEmitted = false
@@ -575,7 +575,12 @@ class MpvCore(private val appContext: Context) {
       runCatching { p.detachSurface() }
     }
     teardown.start()
-    if (orderedTeardown) detachThread = teardown
+    if (orderedTeardown) {
+      // Every teardown still running, not just the newest: a surface destroyed, recreated and destroyed again
+      // before the first one finished leaves two in flight.
+      detachThreads.removeAll { !it.isAlive }
+      detachThreads += teardown
+    }
   }
 
   fun setSurfaceSize(width: Int, height: Int) {
@@ -607,12 +612,13 @@ class MpvCore(private val appContext: Context) {
       // A write still on its way (the teardown's vo/force-window, or a setter already on IO) reaching mpv after
       // close() freed it crashed the app (SIGSEGV in mpv_set_property) when the player closed mid-load. Wait for
       // them first, still off the main thread and capped, so a stalled GL teardown can't hold close() forever.
-      val teardown = detachThread
+      val teardowns = detachThreads.toList()
       val writes = scope.coroutineContext[Job]
-      detachThread = null
+      detachThreads.clear()
       scope.cancel()
       Thread {
-        runCatching { teardown?.join(TEARDOWN_WAIT_MS) }
+        val deadline = System.currentTimeMillis() + TEARDOWN_WAIT_MS
+        for (t in teardowns) runCatching { t.join(maxOf(1L, deadline - System.currentTimeMillis())) }
         runCatching { runBlocking { withTimeoutOrNull(TEARDOWN_WAIT_MS) { writes?.join() } } }
         runCatching { p.close() }
       }.start()
