@@ -72,6 +72,7 @@ function NotificationsFrame() {
 function StatusLabel({ status }: { status: CredentialStatus }) {
   if (!status.set) return <Badge variant="outline">Not set</Badge>;
   if (status.ok === false) return <Badge variant="error">Not working</Badge>;
+  if (status.ok === null) return <Badge variant="outline">Not checked yet</Badge>;
   const soon = status.expiresAt && new Date(status.expiresAt).getTime() - Date.now() < 7 * DAY;
   return <Badge variant={soon ? "warning" : "success"}>{soon ? `Expires ${relativeTime(status.expiresAt)}` : "Verified"}</Badge>;
 }

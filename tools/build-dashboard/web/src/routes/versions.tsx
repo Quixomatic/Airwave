@@ -9,12 +9,19 @@ export function VersionsPage() {
   const { query } = useStores();
   const rows = query.data ? versionRows(query.data) : [];
   const missing = query.data
-    ? [query.data.easVersions.ok ? null : "EAS", query.data.testflight.ok ? null : "App Store Connect", query.data.play.ok ? null : "Google Play"].filter(Boolean)
+    ? [
+        query.data.easVersions.ok ? null : "EAS",
+        query.data.testflight.ok ? null : "App Store Connect",
+        query.data.play.ok ? null : "Google Play",
+      ].filter(Boolean)
     : [];
   return (
     <>
       <PageHeader title="Versions" subtitle="EAS's remote build counters next to the newest build each store has. The next build uses EAS's number + 1." />
       {missing.length > 0 && <p className="mb-4 text-muted-foreground text-sm">No data from {missing.join(", ")} (add or fix the credential in Settings).</p>}
+      {query.data?.play.note && (
+        <p className="mb-4 text-warning text-sm">Google Play: {query.data.play.note} Android rows use that older read, so no missing-number warnings are shown for them.</p>
+      )}
       {query.isError && <p className="mb-4 text-destructive text-sm">{query.error.message}</p>}
       <Frame>
         <FramePanel className="overflow-x-auto p-0">

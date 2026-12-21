@@ -62,8 +62,9 @@ async function source<T>(configured: boolean, load: () => Promise<T[]>): Promise
 export class StoresService {
   private cached: { at: number; value: StoreStatus } | null = null;
   private inflight: { gen: number; promise: Promise<StoreStatus> } | null = null;
-  private playSnap: PlaySnapshot | null = null;
-  private playInflight: { key: string; promise: Promise<PlaySnapshot> } | null = null;
+  /** Per credential (by hash), so a read for one key can't overwrite or evict another's throttle and last-good data. */
+  private playSnaps = new Map<string, PlaySnapshot>();
+  private playInflight = new Map<string, Promise<PlaySnapshot>>();
   /** Bumped by invalidate(), so a load that started before a credential change can't repopulate the cache. */
   private gen = 0;
 
@@ -84,11 +85,17 @@ export class StoresService {
    * track). So Play is read at most every PLAY_TTL_MS, whatever the other sources or Refresh do. On an error (e.g. the
    * quota 403) the last good releases stay on screen with a note, and the next attempt waits out the same interval.
    */
+  /** The last Play read for this credential without reading again (Settings uses this; it never spends quota). */
+  peekPlay(value: string): PlaySnapshot | null {
+    return this.playSnaps.get(createHash("sha256").update(value).digest("hex")) ?? null;
+  }
+
   async playSnapshot(value: string): Promise<PlaySnapshot> {
     const key = createHash("sha256").update(value).digest("hex");
-    const current = this.playSnap?.key === key ? this.playSnap : null;
+    const current = this.playSnaps.get(key) ?? null;
     if (current && Date.now() - current.at < PLAY_TTL_MS) return current;
-    if (this.playInflight?.key === key) return this.playInflight.promise;
+    const running = this.playInflight.get(key);
+    if (running) return running;
     const promise = (async (): Promise<PlaySnapshot> => {
       const now = Date.now();
       try {
@@ -98,15 +105,18 @@ export class StoresService {
             PLAY_TRACKS.map(async (track) => (await play.releases(app.playPackage, track)).map((r) => ({ appId: app.id, packageName: app.playPackage, ...r }))),
           ),
         );
-        this.playSnap = { key, at: now, items: lists.flat(), error: null, goodAt: now };
+        const snap: PlaySnapshot = { key, at: now, items: lists.flat(), error: null, goodAt: now };
+        this.playSnaps.set(key, snap);
+        return snap;
       } catch (e) {
-        this.playSnap = { key, at: now, items: current?.items ?? null, error: e instanceof Error ? e.message : "Unknown error", goodAt: current?.goodAt ?? null };
+        const snap: PlaySnapshot = { key, at: now, items: current?.items ?? null, error: e instanceof Error ? e.message : "Unknown error", goodAt: current?.goodAt ?? null };
+        this.playSnaps.set(key, snap);
+        return snap;
       }
-      return this.playSnap;
     })().finally(() => {
-      if (this.playInflight?.promise === promise) this.playInflight = null;
+      if (this.playInflight.get(key) === promise) this.playInflight.delete(key);
     });
-    this.playInflight = { key, promise };
+    this.playInflight.set(key, promise);
     return promise;
   }
 
