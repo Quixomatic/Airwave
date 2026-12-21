@@ -49,6 +49,15 @@ export const isTargetOk = (o: Pick<TargetOutcome, "kind">) => OK.includes(o.kind
 export const needsSubmit = (o: TargetOutcome) => o.kind === "submit-failed" && o.submittedIn === null;
 
 /**
+ * Every target that didn't make it was built and only failed to upload. Re-running the failed jobs would rebuild them
+ * (and any target sharing their job) with new build numbers, when Submit can ship the existing binaries.
+ */
+export const onlySubmitsFailed = (o: RunOutcome): boolean => {
+  const failed = o.targets.filter((t) => !isTargetOk(t));
+  return failed.length > 0 && failed.every((t) => t.kind === "submit-failed");
+};
+
+/**
  * Per-target outcomes of a store-builds run, from its <target>.json records (written once a build succeeds, with
  * `submit` set to "failed" until the submit step finishes) and its jobs' results. One job can build two targets in
  * order ("Apple TV, then iPad"), and its script stops at the first failure, so later targets in that job never ran.

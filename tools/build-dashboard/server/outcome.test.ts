@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { needsSubmit, runOutcome, type JobResult } from "../shared/outcome";
+import { needsSubmit, onlySubmitsFailed, runOutcome, type JobResult } from "../shared/outcome";
 import type { TargetKey } from "../shared/targets";
 import type { BuildRecord, RunSummary } from "../shared/types";
 
@@ -108,5 +108,14 @@ describe("runOutcome", () => {
   test("targets come from jobs and records when the run name has none", () => {
     const o = runOutcome(run({ targets: [] }), [job("Apple TV, then iPad", ["apple_tv", "ipad"], "failure")], [record("apple_tv", "TestFlight (altool)"), record("ipad", "failed")]);
     expect(kinds(o)).toEqual({ apple_tv: "submitted", ipad: "submit-failed" });
+  });
+
+  test("onlySubmitsFailed: true only when every failed target was built and only its upload failed", () => {
+    expect(onlySubmitsFailed(runOutcome(run(), sixJobs, sixRecords))).toBe(true);
+    const twoJob = [job("Apple TV, then iPad", ["apple_tv", "ipad"] as TargetKey[], "failure")];
+    // Apple TV's submit failed, so iPad never built: re-running is the only way to get iPad.
+    expect(onlySubmitsFailed(runOutcome(run({ targets: ["apple_tv", "ipad"] }), twoJob, [record("apple_tv", "failed")]))).toBe(false);
+    expect(onlySubmitsFailed(runOutcome(run({ targets: ["apple_tv", "ipad"] }), twoJob, [record("apple_tv", "TestFlight (altool)")]))).toBe(false);
+    expect(onlySubmitsFailed(runOutcome(run({ conclusion: "success" }), sixJobs, sixRecords.map((r) => ({ ...r, submit: "TestFlight (altool)" }))))).toBe(false);
   });
 });

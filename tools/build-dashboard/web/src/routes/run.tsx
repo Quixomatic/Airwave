@@ -5,7 +5,7 @@ import { Frame, FrameHeader, FramePanel, FrameTitle } from "@airwave/ui/componen
 import { Skeleton } from "@airwave/ui/components/skeleton";
 import { Textarea } from "@airwave/ui/components/textarea";
 import { Link, useParams } from "@tanstack/react-router";
-import { needsSubmit, runOutcome, submittedTo, type RunOutcome } from "@shared/outcome";
+import { isTargetOk, needsSubmit, onlySubmitsFailed, runOutcome, submittedTo, type RunOutcome } from "@shared/outcome";
 import { displayState, isActive } from "@shared/status";
 import { ENVIRONMENT, SUBMITTABLE, TARGETS } from "@shared/targets";
 import type { Artifact, Job, RunDetail } from "@shared/types";
@@ -72,6 +72,7 @@ function RunView({ detail }: { detail: RunDetail }) {
   const plan = jobs.find((j) => j.name === "plan");
   const outcome = run.workflow === "build" && records.isSuccess ? runOutcome(run, jobs, records.data, submissions) : null;
   const badge = runBadge(state, run.status === "completed" ? outcome : null);
+  const [rerunWarning, setRerunWarning] = useState(false);
 
   const act = (m: typeof cancel, done: string) =>
     m.mutate(undefined, { onSuccess: () => toast.success(done), onError: (e) => toast.error(e.message) });
@@ -125,13 +126,31 @@ function RunView({ detail }: { detail: RunDetail }) {
               </Button>
             )}
             {state === "failed" && (
-              <Button variant="outline" disabled={rerun.isPending} onClick={() => act(rerun, "Re-running the failed jobs")}>
+              <Button
+                variant="outline"
+                disabled={rerun.isPending}
+                onClick={() => (outcome && onlySubmitsFailed(outcome) ? setRerunWarning(true) : act(rerun, "Re-running the failed jobs"))}
+              >
                 Re-run failed jobs
               </Button>
             )}
           </>
         }
       />
+
+      {outcome && (
+        <RerunWarning
+          open={rerunWarning}
+          onOpenChange={setRerunWarning}
+          outcome={outcome}
+          jobs={buildJobs}
+          pending={rerun.isPending}
+          onRerun={() => {
+            setRerunWarning(false);
+            act(rerun, "Re-running the failed jobs");
+          }}
+        />
+      )}
 
       {pending.length > 0 && <ApprovalCard detail={detail} />}
 
@@ -190,6 +209,56 @@ function RunView({ detail }: { detail: RunDetail }) {
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * Shown instead of re-running straight away when every failed target was built and only its upload failed: a re-run
+ * rebuilds each failed job's targets from scratch (new build numbers, and submits again the ones that already shipped).
+ */
+function RerunWarning({
+  open,
+  onOpenChange,
+  outcome,
+  jobs,
+  pending,
+  onRerun,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  outcome: RunOutcome;
+  jobs: Job[];
+  pending: boolean;
+  onRerun: () => void;
+}) {
+  const failedJobs = jobs.filter((j) => displayState(j) === "failed");
+  const rebuilt = failedJobs.flatMap((j) => j.targets);
+  const shippedToo = outcome.targets.filter((o) => rebuilt.includes(o.target) && isTargetOk(o));
+  const failed = outcome.targets.filter((o) => !isTargetOk(o));
+  const label = (o: (typeof outcome.targets)[number]) => `${TARGETS[o.target].label}${o.record ? ` ${versionLabel(o.record)}` : ""}`;
+  return (
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Rebuild instead of submitting?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {failed.map(label).join(", ")} built fine; only the store upload failed. Re-running the failed{" "}
+            {failedJobs.length === 1 ? "job" : "jobs"} ({failedJobs.map((j) => j.name).join(", ")}) rebuilds{" "}
+            {rebuilt.length ? targetLabels(rebuilt) : "its targets"} from scratch with new build numbers
+            {shippedToo.length ? `, including ${shippedToo.map(label).join(", ")}, which already shipped` : ""}.{" "}
+            {failed.every((o) => o.submittedIn !== null)
+              ? `${failed.length === 1 ? "It has" : "They have"} since been submitted (run ${[...new Set(failed.map((o) => o.submittedIn))].join(", ")}), so nothing is left to fix.`
+              : `Use Submit to ship the existing ${failed.length === 1 ? "binary" : "binaries"} instead.`}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button />}>Keep the builds</AlertDialogClose>
+          <Button variant="outline" disabled={pending} onClick={onRerun}>
+            Re-run anyway
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }
 
