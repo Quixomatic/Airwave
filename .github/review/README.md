@@ -1,0 +1,45 @@
+# Airwave Review
+
+A self-run pull request reviewer. `.github/workflows/pr-review.yml` runs Claude Code through [`anthropics/claude-code-action`](https://github.com/anthropics/claude-code-action) on the maintainer's Claude subscription, and posts the result as the **Airwave Review** GitHub App in the same shape CodeRabbit uses on this repo: a walkthrough comment updated in place, a check run, one review with an architecture and security section, and inline comments with severity, category, suggested fixes and a prompt for AI agents.
+
+## When it runs
+
+- Once, when a pull request is opened ready for review or a draft is marked ready.
+- Again only when a maintainer (owner, member or collaborator with write access) comments `@claude review`. Any text after the phrase is passed to the reviewer as a note.
+- Never on pushes, and never on pull requests from forks.
+
+A re-review focuses new findings on the commits since the last reviewed one, and resolves its own earlier threads that the code now fixes (or that a maintainer reply settled).
+
+## Files
+
+| File | Purpose |
+| :- | :- |
+| `prompt.md` | Review instructions and the repository rules the reviewer enforces. |
+| `schema.json` | Structured output Claude must return. Keep it free of single quotes. |
+| `review.mjs` | Trusted Node script: posts the in-progress status, gathers context, renders and posts the review, resolves threads, completes the check. |
+| `app-manifest.json`, `create-app.html` | GitHub App manifest and a one-click page to create the App. |
+| `assets/` | Avatar and the in-progress animation. |
+
+On a comment trigger, the workflow, prompt and script come from the default branch, so a pull request cannot change how it is reviewed. On a ready-for-review trigger they come from the pull request, as with any `pull_request` workflow, which is why only same-repository pull requests run.
+
+## One-time setup
+
+1. **Create the App.** Open `create-app.html` in a browser signed in as Quixomatic and press *Create GitHub App*, then confirm the name on GitHub. GitHub redirects to the repository with `?code=…` in the address bar.
+2. **Store its credentials** (within an hour of step 1), replacing `CODE`:
+
+   ```sh
+   gh api -X POST /app-manifests/CODE/conversions > /tmp/app.json
+   gh variable set AIRWAVE_REVIEW_CLIENT_ID --repo Quixomatic/Airwave --body "$(jq -r .client_id /tmp/app.json)"
+   jq -r .pem /tmp/app.json | gh secret set AIRWAVE_REVIEW_PRIVATE_KEY --repo Quixomatic/Airwave
+   jq -r .html_url /tmp/app.json
+   rm /tmp/app.json
+   ```
+3. **Install it** on Quixomatic/Airwave only: open the App's page, choose *Install App*, then *Only select repositories*.
+4. **Set the avatar:** on the App's settings page, upload `assets/avatar.png` under *Display information*.
+5. **Connect Claude:** run `claude setup-token` locally, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo Quixomatic/Airwave` and paste the token at the prompt.
+
+## Limits
+
+- Reviews use the maintainer's Claude subscription and count against its usage limits, shared with interactive Claude Code use. A run that hits the limit fails, marks the check as failed and says so in the walkthrough comment; comment `@claude review` to retry later.
+- The OAuth token from `claude setup-token` belongs to one person's subscription. Use it only on repositories that person runs; for shared or team use, switch to an API key (`anthropic_api_key`).
+- Reviews take several minutes on large pull requests. The job times out after 45 minutes.

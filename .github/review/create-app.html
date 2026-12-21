@@ -1,0 +1,14 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Create the Airwave Review GitHub App</title>
+<body style="font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto">
+<h1>Create the Airwave Review GitHub App</h1>
+<p>This posts <code>app-manifest.json</code> to GitHub's App manifest flow for the signed-in account. GitHub then redirects to the Airwave repository with <code>?code=…</code> in the address bar; follow step 2 of <code>README.md</code> with that code within one hour.</p>
+<form method="post" action="https://github.com/settings/apps/new">
+  <input type="hidden" name="manifest" id="manifest">
+  <button type="submit" style="font-size: 1.1rem; padding: .6rem 1.2rem">Create GitHub App</button>
+</form>
+<script>
+document.getElementById("manifest").value = JSON.stringify({"name":"Airwave Review","url":"https://github.com/Quixomatic/Airwave","description":"Pull request reviews for Airwave, run by Claude Code in GitHub Actions.","public":false,"hook_attributes":{"url":"https://github.com/Quixomatic/Airwave","active":false},"redirect_url":"https://github.com/Quixomatic/Airwave","default_permissions":{"checks":"write","contents":"read","issues":"write","metadata":"read","pull_requests":"write"},"default_events":[]});
+</script>
+</body>
