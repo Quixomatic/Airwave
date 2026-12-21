@@ -30,9 +30,9 @@ export async function hydrateSyncCreds(): Promise<void> {
   await Promise.allSettled(SYNC_KEYS.map((key) => SessionStorage.getItem(key)));
 }
 
-/** Clear the better-auth session (cookie + session data) on sign-out. No-op off Apple TV. */
+/** Clear the better-auth session (cookie + session data) on sign-out, on every platform: a cookie left behind made
+ *  the next "Log in with a code" send it without an Origin, which the server refuses (403 MISSING_OR_NULL_ORIGIN). */
 export async function clearSyncCreds(): Promise<void> {
-  if (!isAppleTV) return;
   await Promise.allSettled(SYNC_KEYS.map((key) => CredStore.deleteItemAsync(key)));
 }
 
