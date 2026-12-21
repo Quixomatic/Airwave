@@ -64,8 +64,9 @@ export function versionRows(s: StoreStatus): VersionRow[] {
       appVersion: s.appVersions[app.id] ?? null,
       eas: easFor("ANDROID"),
       store: best,
-      storeWhere: where ? `Play ${where.track}` : null,
-      counterStore: s.play.ok ? (best ?? 0) : null,
+      storeWhere: where ? `Play ${where.track}${s.play.note ? " (older read)" : ""}` : null,
+      // An older read (kept after a failed refresh) can't prove a number never arrived, so no gap is judged from it.
+      counterStore: s.play.ok && !s.play.note ? (best ?? 0) : null,
       offStoreTargets: app.id === "tv-native" ? "Fire TV" : null,
       note: app.id === "tv-native" ? "Fire TV builds share this versionCode counter but ship outside Play." : null,
     });

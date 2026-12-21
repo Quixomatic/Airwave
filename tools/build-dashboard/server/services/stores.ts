@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { PLAY_TRACKS, STORE_APPS, type ApplePlatform, type StoreAppId } from "../../shared/stores";
 import type { EasSubmission, EasVersion, PlayRelease, SourceResult, StoreStatus, TestFlightBuild } from "../../shared/types";
 import type { Cache } from "../cache";
@@ -9,6 +11,17 @@ import type { Fetch } from "../stores/http";
 import { GooglePlay, type PlayKey } from "../stores/play";
 
 const TTL_MS = 60_000;
+/** Google Play's tracks.releases.list quota is about 15 calls per hour per app; a full read is 4 per app. */
+export const PLAY_TTL_MS = 20 * 60_000;
+
+/** The last Play read, keyed by a hash of the credential it used. */
+export interface PlaySnapshot {
+  key: string;
+  at: number;
+  items: Omit<PlayRelease, "runIds">[] | null;
+  error: string | null;
+  goodAt: number | null;
+}
 const NOT_CONFIGURED = "not-configured";
 
 /** Which store builds came from which run: records carry the app, platform and build number. */
@@ -49,6 +62,9 @@ async function source<T>(configured: boolean, load: () => Promise<T[]>): Promise
 export class StoresService {
   private cached: { at: number; value: StoreStatus } | null = null;
   private inflight: { gen: number; promise: Promise<StoreStatus> } | null = null;
+  /** Per credential (by hash), so a read for one key can't overwrite or evict another's throttle and last-good data. */
+  private playSnaps = new Map<string, PlaySnapshot>();
+  private playInflight = new Map<string, Promise<PlaySnapshot>>();
   /** Bumped by invalidate(), so a load that started before a credential change can't repopulate the cache. */
   private gen = 0;
 
@@ -62,6 +78,59 @@ export class StoresService {
   invalidate(): void {
     this.gen++;
     this.cached = null;
+  }
+
+  /**
+   * Google Play allows only about 15 tracks.releases.list calls per hour per app, and one read takes 4 (one per
+   * track). So Play is read at most every PLAY_TTL_MS, whatever the other sources or Refresh do. On an error (e.g. the
+   * quota 403) the last good releases stay on screen with a note, and the next attempt waits out the same interval.
+   */
+  /** The last Play read for this credential without reading again (Settings uses this; it never spends quota). */
+  peekPlay(value: string): PlaySnapshot | null {
+    return this.playSnaps.get(createHash("sha256").update(value).digest("hex")) ?? null;
+  }
+
+  async playSnapshot(value: string): Promise<PlaySnapshot> {
+    const key = createHash("sha256").update(value).digest("hex");
+    const current = this.playSnaps.get(key) ?? null;
+    if (current && Date.now() - current.at < PLAY_TTL_MS) return current;
+    const running = this.playInflight.get(key);
+    if (running) return running;
+    const promise = (async (): Promise<PlaySnapshot> => {
+      const now = Date.now();
+      try {
+        const play = this.playFrom(value);
+        const lists = await Promise.all(
+          STORE_APPS.flatMap((app) =>
+            PLAY_TRACKS.map(async (track) => (await play.releases(app.playPackage, track)).map((r) => ({ appId: app.id, packageName: app.playPackage, ...r }))),
+          ),
+        );
+        const snap: PlaySnapshot = { key, at: now, items: lists.flat(), error: null, goodAt: now };
+        this.playSnaps.set(key, snap);
+        return snap;
+      } catch (e) {
+        const snap: PlaySnapshot = { key, at: now, items: current?.items ?? null, error: e instanceof Error ? e.message : "Unknown error", goodAt: current?.goodAt ?? null };
+        this.playSnaps.set(key, snap);
+        return snap;
+      }
+    })().finally(() => {
+      if (this.playInflight.get(key) === promise) this.playInflight.delete(key);
+    });
+    this.playInflight.set(key, promise);
+    return promise;
+  }
+
+  private async playSource(): Promise<SourceResult<PlayRelease>> {
+    const secret = await this.secrets.get("play-service-account");
+    if (!secret) return { ok: false, error: NOT_CONFIGURED, items: [] };
+    const snap = await this.playSnapshot(secret.value);
+    if (!snap.items) return { ok: false, error: snap.error, items: [] };
+    const items = snap.items.map((r) => ({
+      ...r,
+      runIds: [...new Set(r.versionCodes.map((v) => runFor(this.cache, r.appId, "android", v)).filter((x): x is number => x !== null))],
+    }));
+    const asOf = snap.goodAt ? new Date(snap.goodAt).toISOString() : null;
+    return { ok: true, error: null, items, asOf, note: snap.error ? `${snap.error} Showing the last releases read.` : null };
   }
 
   async status(force = false): Promise<StoreStatus> {
@@ -127,22 +196,7 @@ export class StoresService {
         );
         return lists.flat();
       }),
-      source<PlayRelease>(hasPlay, async () => {
-        const play = await this.play();
-        const lists = await Promise.all(
-          STORE_APPS.flatMap((app) =>
-            PLAY_TRACKS.map(async (track) =>
-              (await play!.releases(app.playPackage, track)).map((r) => ({
-                appId: app.id,
-                packageName: app.playPackage,
-                ...r,
-                runIds: [...new Set(r.versionCodes.map((v) => runFor(this.cache, app.id, "android", v)).filter((x): x is number => x !== null))],
-              })),
-            ),
-          ),
-        );
-        return lists.flat();
-      }),
+      this.playSource(),
       source<EasSubmission>(hasEas, async () => {
         const eas = await this.eas();
         const lists = await Promise.all(STORE_APPS.map(async (app) => (await eas!.submissions(app.easProjectId)).map((s) => ({ appId: app.id, ...s }))));

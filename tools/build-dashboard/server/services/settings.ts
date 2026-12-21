@@ -62,8 +62,13 @@ export class SettingsService {
           return done(true, `Key ${(JSON.parse(secret.value) as { keyId: string }).keyId} can read ${name}`);
         }
         case "play-service-account": {
-          await this.stores.playFrom(secret.value).releases(STORE_APPS[1].playPackage, "internal");
-          return done(true, `${(JSON.parse(secret.value) as { clientEmail: string }).clientEmail} can read ${STORE_APPS[1].playPackage}`);
+          // Only looks at the Submissions page's last read (Play's quota is tiny), so opening Settings makes no Play calls.
+          const snap = this.stores.peekPlay(secret.value);
+          if (!snap) return { ...base, set: true, source: secret.source, ok: null, detail: "Saved. Checked the next time the Submissions page reads Play (Google allows few reads an hour).", expiresAt: null };
+          const email = (JSON.parse(secret.value) as { clientEmail: string }).clientEmail;
+          if (snap.items && !snap.error) return done(true, `${email} can read the Play tracks`);
+          if (snap.items) return done(true, `${email} can read the Play tracks (last check: ${snap.error})`);
+          return done(false, snap.error ?? "Couldn't read Google Play");
         }
       }
     } catch (e) {

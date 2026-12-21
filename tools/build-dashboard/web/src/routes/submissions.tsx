@@ -97,7 +97,7 @@ export function SubmissionsPage() {
       <SourceFrame<PlayRelease>
         icon="play"
         title="Google Play"
-        description="Releases on the internal, closed, open and production tracks."
+        description={`Releases on the internal, closed, open and production tracks. Read at most every 20 minutes (Google allows about 15 reads an hour)${data?.play.asOf ? `; last read ${relativeTime(data.play.asOf)}` : ""}.`}
         result={data?.play}
         loading={query.isPending}
         empty="No releases on any track yet."
