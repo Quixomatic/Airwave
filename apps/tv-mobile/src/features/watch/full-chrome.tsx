@@ -1,16 +1,16 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { ChevronDown, Info, List, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, SlidersHorizontal } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { hexA } from "@/features/guide/layout";
 import type { GuideChannel } from "@/lib/api";
-import { C } from "@/lib/theme";
 
+import { InfoPanel } from "./info-panel";
 import { pressRestart } from "./restart";
 import { Scrubber, type ScrubberHandle } from "./scrubber";
-import { glass, useAutoHide } from "./use-auto-hide";
+import { useAutoHide } from "./use-auto-hide";
 import type { useTvPlayer } from "./use-tv-player";
 
 type Player = ReturnType<typeof useTvPlayer>;
@@ -197,21 +197,7 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
       <View collapsable={false} pointerEvents={open ? "auto" : "none"} style={{ position: "absolute", bottom: 14, ...pad, opacity: open ? 1 : 0 }}>
         <Scrubber ref={scrubRef} player={player} accent={accent} onActivity={show} />
       </View>
-      {info && g && (
-        <Modal transparent animationType="fade" supportedOrientations={["landscape", "portrait"]} onRequestClose={() => setInfo(false)}>
-          <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" }} onPress={() => setInfo(false)}>
-            <View style={[{ width: "70%", maxHeight: "80%", borderRadius: 16, padding: 18, backgroundColor: C.card }, glass]}>
-              <ScrollView>
-                <Text style={{ fontSize: 20, fontWeight: "800", color: "#f1f5f9" }}>{isEpisode ? g.showTitle : g.title}</Text>
-                {isEpisode && <Text style={{ marginTop: 2, fontSize: 14, color: "#c3c9d4" }}>S{g.season}, E{g.episode}{g.title ? ` · ${g.title}` : ""}</Text>}
-                <Text style={{ marginTop: 8, fontSize: 13, color: "#c3c9d4" }}>{[g.year, g.contentRating, g.durationMs ? `${Math.round(g.durationMs / 60000)} min` : null].filter(Boolean).join("  ·  ")}</Text>
-                {g.summary && <Text style={{ marginTop: 10, fontSize: 14, lineHeight: 21, color: "#dfe4ec" }}>{g.summary}</Text>}
-                {g.genres?.length ? <Text style={{ marginTop: 10, fontSize: 12, color: "#94a3b8" }}>{g.genres.join(", ")}</Text> : null}
-              </ScrollView>
-            </View>
-          </Pressable>
-        </Modal>
-      )}
+      {info && g && <InfoPanel guide={g} delivery={status.delivery} accent={accent} onClose={() => setInfo(false)} />}
     </View>
   );
 }
