@@ -10,6 +10,18 @@ A self-run pull request reviewer. `.github/workflows/pr-review.yml` runs Claude 
 
 A re-review focuses new findings on the commits since the last reviewed one, and resolves its own earlier threads that the code now fixes (or that a maintainer reply settled).
 
+## Model and effort
+
+A review started by the pull request itself (opened ready, or marked ready) runs at the initial effort the first time; an `@claude review` comment, or a pull request marked ready again after an earlier review, runs at the follow-up effort. The defaults come from these repository variables, with the workflow's fallbacks in brackets:
+
+| Variable | Default |
+| :- | :- |
+| `AIRWAVE_REVIEW_MODEL` | `claude-opus-5-5` |
+| `AIRWAVE_REVIEW_EFFORT_INITIAL` | `xhigh` |
+| `AIRWAVE_REVIEW_EFFORT_FOLLOWUP` | `high` |
+
+Override them for one run with the *model* and *effort* inputs of **Run workflow**, or in the comment: `@claude review effort=xhigh model=claude-sonnet-5-6 <note>`. The `key=value` words must follow the phrase directly. Effort is one of `low`, `medium`, `high`, `xhigh`, `max`; the model must be one of `MODELS` in `review.mjs`. Anything else is ignored with a warning and the default is used. The walkthrough's review info and the check summary show the model and effort each review ran with.
+
 ## Files
 
 | File | Purpose |

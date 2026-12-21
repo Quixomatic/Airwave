@@ -29,6 +29,10 @@ const isBot = (login) => !!login && (login === BOT || login + "[bot]" === BOT);
 const SECRET_RE = /\b(?:sk-ant-[A-Za-z0-9_-]{8,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g;
 const SHA_RE = /<!-- airwave-review:last-reviewed-sha:([0-9a-f]{40}) -->/;
 const MAX_BODY = 60000;
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+const MODELS = ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"];
+const FALLBACK = { model: "claude-opus-5-5", initial: "xhigh", followup: "high" };
+const TRIGGER_RE = /@claude review((?:[ \t]+(?:effort|model)=\S*)*)/i;
 
 async function gh(method, path, body, { allow = [], token = env.GH_TOKEN } = {}) {
   if (env.DRY_RUN && method !== "GET" && !path.endsWith("/graphql")) {
@@ -150,8 +154,55 @@ async function start() {
   if (env.TRIGGER_COMMENT_ID) {
     await gh("POST", "/repos/" + REPO + "/issues/comments/" + env.TRIGGER_COMMENT_ID + "/reactions", { content: "eyes" }, { allow: [422] });
   }
+  const run = runConfig(!!existing?.body.match(SHA_RE));
+  for (const w of run.warnings) console.log("::warning::" + w);
   output("check_run_id", String(check.data.id));
+  output("model", run.model);
+  output("effort", run.effort);
+  output("config", run.config);
+  output("note", run.note);
   saveState({ check_run_id: check.data.id, walkthrough_id: commentId, head_sha: headSha, previous_sha: existing?.body.match(SHA_RE)?.[1] || null });
+}
+
+// Model and effort for this run. The repo variables (or FALLBACK) set the defaults: the
+// first review of a PR uses the initial effort, every later one (a comment trigger or a
+// PR that was reviewed before) the follow-up effort. Run workflow inputs and
+// "@claude review effort=<level> model=<id>" override them, but only with values from
+// EFFORTS and MODELS, so a comment can never put arbitrary text into the Claude arguments.
+function runConfig(reviewedBefore) {
+  const warnings = [];
+  const pick = (value, allowed, fallback, label) => {
+    if (!value) return fallback;
+    if (allowed.includes(value)) return value;
+    warnings.push(label + " \"" + value.slice(0, 40).replace(/[^\w.=-]/g, "?") + "\" is not allowed; using " + fallback + ".");
+    return fallback;
+  };
+  const followup = env.GITHUB_EVENT_NAME === "issue_comment" || reviewedBefore;
+  const kind = followup ? "follow-up" : "initial";
+  const defModel = pick(env.DEFAULT_MODEL, MODELS, FALLBACK.model, "AIRWAVE_REVIEW_MODEL");
+  const defEffort = followup
+    ? pick(env.DEFAULT_EFFORT_FOLLOWUP, EFFORTS, FALLBACK.followup, "AIRWAVE_REVIEW_EFFORT_FOLLOWUP")
+    : pick(env.DEFAULT_EFFORT_INITIAL, EFFORTS, FALLBACK.initial, "AIRWAVE_REVIEW_EFFORT_INITIAL");
+
+  const asked = {};
+  let note = "";
+  if (env.COMMENT_BODY) {
+    const m = env.COMMENT_BODY.match(TRIGGER_RE);
+    for (const tok of (m?.[1] || "").trim().split(/\s+/).filter(Boolean)) {
+      const [k, ...v] = tok.split("=");
+      asked[k.toLowerCase()] = v.join("=").toLowerCase();
+    }
+    note = (m ? env.COMMENT_BODY.replace(m[0], "") : env.COMMENT_BODY).trim().slice(0, 2000);
+  }
+  if (env.INPUT_MODEL) asked.model = env.INPUT_MODEL.trim().toLowerCase();
+  if (env.INPUT_EFFORT && env.INPUT_EFFORT !== "default") asked.effort = env.INPUT_EFFORT.trim().toLowerCase();
+
+  const model = pick(asked.model, MODELS, defModel, "Requested model");
+  const effort = pick(asked.effort, EFFORTS, defEffort, "Requested effort");
+  const overridden = [model !== defModel && "model", effort !== defEffort && "effort"].filter(Boolean);
+  const config = kind + " review" + (overridden.length ? ", " + overridden.join(" and ") + " requested" : "") +
+    (warnings.length ? "; ignored: " + warnings.join(" ") : "");
+  return { model, effort, config, note, warnings };
 }
 
 // ---------------------------------------------------------------- gather
@@ -409,7 +460,8 @@ function renderWalkthrough(r, st, meta) {
 
 function reviewInfo(st, meta) {
   const lines = [
-    "- **Reviewer**: " + NAME + " (Claude Code, model \`" + (env.MODEL || "?") + "\`)",
+    "- **Reviewer**: " + NAME + " (Claude Code)",
+    "- **Model**: \`" + (env.MODEL || "?") + "\` · **Effort**: \`" + (env.EFFORT || "?") + "\`" + (env.RUN_CONFIG ? " (" + env.RUN_CONFIG + ")" : ""),
     "- **Trigger**: " + (env.TRIGGER || "?"),
     "- **Commit**: [" + short(st.head_sha) + "](" + env.GITHUB_SERVER_URL + "/" + REPO + "/commit/" + st.head_sha + ")",
     st.re_review && st.incremental_from && st.incremental_from !== st.head_sha
@@ -561,6 +613,7 @@ async function finish() {
       title: "Review completed: " + (total ? total + " comment" + (total > 1 ? "s" : "") : "no actionable comments"),
       summary: clip(
         "**Merge risk:** " + r.merge_risk.level + " · **Security risk:** " + r.security.level + "\n\n" +
+        "**Model:** \`" + (env.MODEL || "?") + "\` · **Effort:** \`" + (env.EFFORT || "?") + "\`\n\n" +
         (bySev.length ? bySev.map(([s, n]) => SEV[s].icon + " " + n + " " + SEV[s].label).join(" · ") + "\n\n" : "") +
         "[Open the review](" + posted.data.html_url + ")",
       ),
