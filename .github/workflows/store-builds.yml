@@ -1,0 +1,165 @@
+name: Store builds
+run-name: >-
+  store-builds: ${{ inputs.all && 'all' || format('{0}{1}{2}{3}{4}{5}', inputs.android_phone && 'android_phone ' || '', inputs.ios_phone && 'ios_phone ' || '', inputs.android_tv && 'android_tv ' || '', inputs.fire_tv && 'fire_tv ' || '', inputs.ipad && 'ipad ' || '', inputs.apple_tv && 'apple_tv ' || '') }}
+  @ ${{ github.sha }} (submit: ${{ inputs.submit && 'yes' || 'no' }})
+
+# Builds the production EAS profiles with `eas build --local` on GitHub-hosted runners (free on this public repo) instead
+# of EAS cloud builds, and optionally ships them. Signing credentials and build numbers stay on EAS (EXPO_TOKEN), and every
+# eas.json profile is used unchanged. Jobs run in the store-release environment, so each run waits for approval.
+# Apple TV and iPad share com.airwave.tv's App Store profile slot and build counter, so they run one after the other.
+
+on:
+  workflow_dispatch:
+    inputs:
+      all:
+        description: All six targets
+        type: boolean
+        default: false
+      android_phone:
+        description: Android phone (tv-mobile production AAB)
+        type: boolean
+        default: false
+      ios_phone:
+        description: iOS phone (tv-mobile production)
+        type: boolean
+        default: false
+      android_tv:
+        description: Android TV (tv-native production-androidtv AAB)
+        type: boolean
+        default: false
+      fire_tv:
+        description: Fire TV (tv-native production-firetv APK, artifact only)
+        type: boolean
+        default: false
+      ipad:
+        description: iPad (tv-native production)
+        type: boolean
+        default: false
+      apple_tv:
+        description: Apple TV (tv-native production-tvos)
+        type: boolean
+        default: false
+      submit:
+        description: Submit after building (Play internal draft, TestFlight). Off = build only
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          ALL: ${{ inputs.all }}
+          ANDROID_PHONE: ${{ inputs.android_phone }}
+          IOS_PHONE: ${{ inputs.ios_phone }}
+          ANDROID_TV: ${{ inputs.android_tv }}
+          FIRE_TV: ${{ inputs.fire_tv }}
+          IPAD: ${{ inputs.ipad }}
+          APPLE_TV: ${{ inputs.apple_tv }}
+        run: |
+          on() { [ "$ALL" = true ] || [ "$1" = true ]; }
+          jobs=()
+          add() { jobs+=("$(jq -nc --arg key "$1" --arg name "$2" --arg runner "$3" --arg targets "$4" '$ARGS.named')"); }
+          on "$ANDROID_PHONE" && add android-phone "Android phone" ubuntu-latest android_phone
+          on "$IOS_PHONE" && add ios-phone "iOS phone" xcode-27 ios_phone
+          on "$ANDROID_TV" && add android-tv "Android TV" ubuntu-latest android_tv
+          on "$FIRE_TV" && add fire-tv "Fire TV" ubuntu-latest fire_tv
+          apple=""
+          on "$APPLE_TV" && apple="apple_tv"
+          on "$IPAD" && apple="${apple:+$apple }ipad"
+          case "$apple" in
+            "apple_tv ipad") add apple-tv-ipad "Apple TV, then iPad" xcode-27 "$apple" ;;
+            apple_tv) add apple-tv "Apple TV" xcode-27 apple_tv ;;
+            ipad) add ipad iPad xcode-27 ipad ;;
+          esac
+          [ ${#jobs[@]} -gt 0 ] || { echo "::error::Pick at least one target"; exit 1; }
+          echo "matrix=$(printf '%s\n' "${jobs[@]}" | jq -sc .)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    environment: store-release
+    timeout-minutes: 150
+    env:
+      TARGETS: ${{ matrix.targets }}
+      SUBMIT: ${{ inputs.submit }}
+      OUT_DIR: ${{ github.workspace }}-out
+      # The production profiles pin REACT_NATIVE_NODE_MODULES_DIR to EAS's cloud build path; build in that same place.
+      EAS_LOCAL_BUILD_WORKINGDIR: /Users/expo/workingdir
+      # packages/db's postinstall runs prisma generate, which needs a DATABASE_URL (never connected to).
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/setup-java@v4
+        if: runner.os == 'Linux'
+        with:
+          distribution: zulu
+          java-version: 17
+
+      # EAS's sdk-58 image is Xcode 27.1; pin it so the runner image's default can move without changing our builds.
+      - name: Select Xcode 27.1
+        if: runner.os == 'macOS'
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app && xcodebuild -version
+
+      - name: Prepare build directories
+        run: |
+          sudo mkdir -p "$EAS_LOCAL_BUILD_WORKINGDIR"
+          sudo chown -R "$(id -un)" /Users/expo
+          mkdir -p "$OUT_DIR"
+
+      # eas-cli evaluates the app config (config plugins) before the local build starts, so node_modules must exist.
+      - name: Install dependencies
+        run: |
+          case " $TARGETS " in *" android_phone "* | *" ios_phone "*) pnpm -C apps/tv-mobile install --frozen-lockfile ;; esac
+          case " $TARGETS " in *" android_tv "* | *" fire_tv "* | *" ipad "* | *" apple_tv "*) pnpm install --frozen-lockfile ;; esac
+
+      - name: Install eas-cli
+        run: pnpm add -g eas-cli@28.3.1 && eas --version
+
+      # Secrets live on this step only. The Play key is only passed when submitting; the App Store Connect key is
+      # only passed to Apple jobs (validation, upload).
+      - name: Build${{ inputs.submit && ' and submit' || '' }}
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ inputs.submit && secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || '' }}
+          APPLE_API_KEY_ID: ${{ matrix.runner == 'xcode-27' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER_ID: ${{ matrix.runner == 'xcode-27' && secrets.APPLE_API_ISSUER_ID || '' }}
+          APPLE_API_KEY_P8_BASE64: ${{ matrix.runner == 'xcode-27' && secrets.APPLE_API_KEY_P8_BASE64 || '' }}
+        run: |
+          eas whoami
+          printf '| Target | Profile | Build number | Size | Time |\n|---|---|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+          for target in $TARGETS; do
+            .github/scripts/eas-store.sh build "$target"
+            if [ "$SUBMIT" = true ]; then
+              .github/scripts/eas-store.sh submit "$target"
+            elif [ "$RUNNER_OS" = macOS ]; then
+              .github/scripts/eas-store.sh validate "$target"
+            fi
+          done
+
+      - name: Upload binaries
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-${{ matrix.key }}
+          path: ${{ env.OUT_DIR }}
+          retention-days: 30
+          if-no-files-found: ignore
