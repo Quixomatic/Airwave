@@ -40,9 +40,14 @@ jobs:
           read -r workflow conclusion sha < <(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json workflowName,conclusion,headSha --jq '[.workflowName, .conclusion, .headSha] | map(gsub(" "; "_")) | join(" ")')
           [ "$workflow" = Store_builds ] || { echo "::error::Run $RUN_ID is not a Store builds run"; exit 1; }
           echo "Run $RUN_ID: Store builds, $conclusion, sha $sha"
-          group=$(case "$TARGET" in apple_tv) echo "apple-tv-ipad apple-tv" ;; ipad) echo "apple-tv-ipad ipad" ;; *) echo "${TARGET//_/-}" ;; esac)
+          # Apple TV and iPad build in one job (artifact store-apple-tv-ipad) unless only one of them was picked.
+          case "$TARGET" in
+            apple_tv) artifacts="apple-tv-ipad apple-tv" ;;
+            ipad) artifacts="apple-tv-ipad ipad" ;;
+            *) artifacts=${TARGET//_/-} ;;
+          esac
           file=""
-          for name in $group; do
+          for name in $artifacts; do
             dir="$RUNNER_TEMP/binaries/$name"
             gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name "store-$name" --dir "$dir" 2>/dev/null || continue
             [ -f "$dir/$TARGET.$ext" ] && { file="$dir/$TARGET.$ext"; break; }
