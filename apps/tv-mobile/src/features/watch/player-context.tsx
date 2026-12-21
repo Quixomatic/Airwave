@@ -182,8 +182,9 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
   const subtitleStyle = useMpvSubtitleStyle();
   const supportsHdr = useMemo(() => mpvDisplay.getInfo()?.hdr ?? false, []);
   // Android: the surface resizes back to back on every rotation, docked/full switch and picture in picture, so have
-  // mpv take the newest size only (an older one landing last cropped or squashed the video).
-  const surfaceProps = Platform.OS === "android" ? { latestSurfaceSize: true } : {};
+  // mpv take the newest size only (an older one landing last cropped or squashed the video); and free mpv only after
+  // its in-flight writes finish (closing mid-load crashed in mpv_set_property).
+  const surfaceProps = Platform.OS === "android" ? { latestSurfaceSize: true, orderedTeardown: true } : {};
   const full = layout === "full";
 
   // Track and quality picks, as tv-native's PlayerHost: a subtitle pick (Off included) lasts for the channel session;

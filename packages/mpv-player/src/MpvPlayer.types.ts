@@ -141,6 +141,13 @@ export interface MpvPlayerViewProps extends ViewProps {
    * view doesn't take over a size already on its way to mpv. Not read on iOS or tvOS; pass it on Android only.
    */
   latestSurfaceSize?: boolean;
+  /**
+   * **Android only, opt-in (default off).** When the view goes away, free mpv only after the surface teardown and any
+   * property writes still in flight have finished (each wait capped at a few seconds, off the main thread). Without
+   * it a write can reach mpv after it was freed, which crashes the app when the player closes mid-load. Set it once,
+   * when the view mounts. Not read on iOS or tvOS; pass it on Android only.
+   */
+  orderedTeardown?: boolean;
 
   onLoad?: (e: Native<MpvLoadEvent>) => void;
   onFirstFrame?: (e: Native<Record<string, never>>) => void;
