@@ -14,3 +14,12 @@ export function postureFromGravity(g: { x: number; y: number } | null | undefine
   if (ay > ax + margin) return "portrait";
   return null;
 }
+
+/**
+ * Whether a button's orientation lock can go back to the sensor: once the phone is held the way the button turned the
+ * screen. Never while the system rotation lock is on, where releasing it would snap the screen back to the locked
+ * orientation; there only the buttons rotate.
+ */
+export function releasesButtonLock(forced: Posture | null, held: Posture | null, autoRotate: boolean): boolean {
+  return forced != null && held === forced && autoRotate;
+}

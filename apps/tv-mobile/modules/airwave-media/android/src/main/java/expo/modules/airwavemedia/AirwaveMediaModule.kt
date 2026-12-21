@@ -3,6 +3,7 @@ package expo.modules.airwavemedia
 import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.core.app.PictureInPictureModeChangedInfo
@@ -41,6 +42,12 @@ class AirwaveMediaModule : Module() {
     Function("isPictureInPictureSupported") {
       val activity = appContext.currentActivity ?: return@Function false
       activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
+
+    // The system's auto-rotate switch (off = the quick-settings rotation lock is on).
+    Function("isAutoRotateEnabled") {
+      val context = appContext.reactContext ?: return@Function true
+      Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 1
     }
 
     AsyncFunction("setPictureInPictureParams") { enabled: Boolean, width: Int, height: Int ->

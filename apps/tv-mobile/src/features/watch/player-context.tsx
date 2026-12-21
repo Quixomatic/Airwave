@@ -17,7 +17,7 @@ import { qualityForCurrentNetwork } from "@/lib/cellular-quality";
 import { useMpvSubtitleStyle } from "@/lib/subtitle-style";
 
 import { accentForChannel } from "./accent";
-import { postureFromGravity } from "./posture";
+import { postureFromGravity, releasesButtonLock } from "./posture";
 import { BumperCard } from "./bumper-card";
 import { ChannelDrawer } from "./channel-drawer";
 import { FullChrome } from "./full-chrome";
@@ -74,6 +74,21 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (forced.current === "portrait") return;
     setLayout((l) => (l === "mini" ? "full" : l));
   }, []);
+  // The mirror case: full screen found itself in a portrait window. Turned upright while the app was in the background,
+  // the phone comes back in portrait with no orientation event, which left the full player's chrome laid out for
+  // portrait. Portrait means the guide, as a live rotation does. Not while a button is turning the screen to
+  // landscape, when the window is portrait for a moment on purpose (or stays so under the system rotation lock).
+  // The window size alone can lag a live rotation (a landscape event arriving before the new dimensions), so the
+  // screen's own orientation decides.
+  const portraitFull = useCallback(() => {
+    if (forced.current === "landscape") return;
+    void ScreenOrientation.getOrientationAsync()
+      .then((o) => {
+        const portrait = o === ScreenOrientation.Orientation.PORTRAIT_UP || o === ScreenOrientation.Orientation.PORTRAIT_DOWN;
+        if (portrait && forced.current !== "landscape") setLayout((l) => (l === "full" ? "mini" : l));
+      })
+      .catch(() => {});
+  }, []);
   // Child effects run before this provider's, so by the time the effect below sees null, the player's channel-change
   // cleanup has already sent its requests with the session that was current.
   const releaseWaiters = useRef<(() => void)[]>([]);
@@ -117,14 +132,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setStatusBarHidden(layout === "full", "fade");
   }, [layout]);
 
-  // Release a button's lock once the phone is physically turned the same way, so turning it back works again.
+  // Release a button's lock once the phone is physically turned the same way, so turning it back works again. Not
+  // while the system rotation lock is on: released, the screen would snap back to the locked orientation (and full
+  // screen straight back to the guide); with the lock on only the buttons rotate, so their lock stays.
   useEffect(() => {
     if (layout === "off") return;
     DeviceMotion.setUpdateInterval(400);
     const sub = DeviceMotion.addListener(({ accelerationIncludingGravity }) => {
       const want = forced.current;
       if (!want) return;
-      if (postureFromGravity(accelerationIncludingGravity) === want) {
+      if (releasesButtonLock(want, postureFromGravity(accelerationIncludingGravity), airwaveMedia.isAutoRotateEnabled())) {
         forced.current = null;
         void ScreenOrientation.unlockAsync().catch(() => {});
       }
@@ -169,12 +186,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onLandscapeDocked={landscapeDocked} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={tune} onStep={channelStep} />
+      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onLandscapeDocked={landscapeDocked} onPortraitFull={portraitFull} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={tune} onStep={channelStep} />
     </Ctx.Provider>
   );
 }
 
-function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onLandscapeDocked: () => void; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1) => void }) {
+function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, onPortraitFull, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onLandscapeDocked: () => void; onPortraitFull: () => void; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1) => void }) {
   const { width: vw, height: vh } = useWindowDimensions();
   const channel = lineup.find((c) => c.id === channelId);
   const accent = accentForChannel(channel);
@@ -346,6 +363,9 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
   useEffect(() => {
     if (layout === "mini" && miniSlot && vw > vh && !pipActive) onLandscapeDocked();
   }, [layout, miniSlot, vw, vh, pipActive, onLandscapeDocked]);
+  useEffect(() => {
+    if (layout === "full" && vh > vw && !pipActive) onPortraitFull();
+  }, [layout, vw, vh, pipActive, onPortraitFull]);
   const off = layout === "off";
   const target = off ? { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 } : full || androidPip ? { x: 0, y: 0, width: vw, height: vh, opacity: 1 } : miniSlot ? { ...miniSlot, opacity: 1 } : { x: 0, y: -vh, width: vw, height: (vw * 9) / 16, opacity: 0 };
   // The docked player's swipe-up offset: a transform only (the frame stays put), dimmed as it rises. Back to rest
@@ -364,9 +384,12 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
   // Close keeps the view mounted (hidden) until the player has paused it and dropped its source, as tv-native does.
   // Unmounting it first left mpv playing with nothing on screen to stop it, heard under the next channel.
   if (off && tv.source == null) return null;
+  // Filling the screen follows the root view, not the window size: in Android's picture in picture the window shrinks
+  // to the small PiP frame while the reported dimensions stay full size, which laid the video out off the visible part.
+  const fills = !off && (full || androidPip);
 
   return (
-    <Animated.View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15, transform: [{ translateY: docked ? lift : 0 }] }}>
+    <Animated.View style={{ position: "absolute", ...(fills ? { left: 0, top: 0, width: "100%", height: "100%" } : { left: target.x, top: target.y, width: target.width, height: target.height }), opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15, transform: [{ translateY: docked ? lift : 0 }] }}>
       {tv.source != null && (
         // Subtitles off unless the server's instruction picks a track (sid/sidecar), exactly as tv-native.
         <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} {...surfaceProps} pictureInPicture={background.pictureInPicture} backgroundPlayback={background.backgroundAudio} pictureInPicturePaused={status.paused} onPictureInPictureChange={(e) => pipChanged(e.nativeEvent.active, !!e.nativeEvent.error)} onPictureInPictureCommand={(e) => e.nativeEvent.command !== "restore" && command(e.nativeEvent.command)} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full || androidPip ? "contain" : "cover"} />
