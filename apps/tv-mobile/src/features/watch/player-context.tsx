@@ -362,9 +362,12 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
   // Close keeps the view mounted (hidden) until the player has paused it and dropped its source, as tv-native does.
   // Unmounting it first left mpv playing with nothing on screen to stop it, heard under the next channel.
   if (off && tv.source == null) return null;
+  // Filling the screen follows the root view, not the window size: in Android's picture in picture the window shrinks
+  // to the small PiP frame while the reported dimensions stay full size, which laid the video out off the visible part.
+  const fills = !off && (full || androidPip);
 
   return (
-    <Animated.View style={{ position: "absolute", left: target.x, top: target.y, width: target.width, height: target.height, opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15, transform: [{ translateY: docked ? lift : 0 }] }}>
+    <Animated.View style={{ position: "absolute", ...(fills ? { left: 0, top: 0, width: "100%", height: "100%" } : { left: target.x, top: target.y, width: target.width, height: target.height }), opacity: target.opacity, overflow: "hidden", backgroundColor: "#000", zIndex: full || androidPip ? 50 : 15, transform: [{ translateY: docked ? lift : 0 }] }}>
       {tv.source != null && (
         // Subtitles off unless the server's instruction picks a track (sid/sidecar), exactly as tv-native.
         <MpvPlayerView ref={tv.viewRef} source={tv.source} startTime={tv.startTime} mode={tv.mode} dynamicRange={tv.dynamicRange} supportsHdr={supportsHdr} audioMode={audioMode} subtitleSid={tv.subtitle.sid} subtitleFile={tv.subtitle.file} subtitleStyle={subtitleStyle} audioAid={tv.audioAid} options={{ sid: "no", "sub-auto": "no" }} pictureInPicture={background.pictureInPicture} backgroundPlayback={background.backgroundAudio} pictureInPicturePaused={status.paused} onPictureInPictureChange={(e) => pipChanged(e.nativeEvent.active, !!e.nativeEvent.error)} onPictureInPictureCommand={(e) => e.nativeEvent.command !== "restore" && command(e.nativeEvent.command)} {...tv.videoEvents} style={StyleSheet.absoluteFill} contentFit={full || androidPip ? "contain" : "cover"} />
