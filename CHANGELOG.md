@@ -2,6 +2,15 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.15] - 2026-12-21
+
+Build dashboard: the Play panel no longer runs into Google's hourly quota, and rejected runs show as Rejected.
+
+### Fixed
+- **Google Play quota.** Play allows only about 15 release reads an hour per app, and the dashboard was spending that within minutes. Each Play key now reads at most once every 20 minutes (Refresh included). After a failed read, the last good releases stay on screen, labelled with their age, and the Versions page doesn't flag Android build numbers as missing from older data. Settings no longer makes its own Play call; it reports the last read.
+- **Rejected runs** now show as Rejected (not Failed) on the run, the job and the Builds list, without "Re-run failed jobs" and outside the Failed filter. Jobs waiting for approval no longer show an elapsed timer.
+- The runs list no longer waits on the rejected-run check, so a run waiting for approval and its alert show up straight away.
+
 ## [0.17.14] - 2026-12-21
 
 Build dashboard Phase 3: read-only store status for TestFlight, Google Play and EAS, plus a Versions page that spots build numbers that never reached a store.
