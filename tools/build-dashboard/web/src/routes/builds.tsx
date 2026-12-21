@@ -13,7 +13,7 @@ import { NewBuildDialog } from "@/components/new-build-dialog";
 import { PageHeader } from "@/components/layout";
 import { StatusBadge } from "@/components/status-badge";
 import { TargetIcons, targetLabels } from "@/components/target-icons";
-import { versionLabel } from "@/components/build-records";
+import { submittedTo, versionLabel } from "@/components/build-records";
 import { useListRecords, useRuns, useSession } from "@/hooks/queries";
 import { duration, relativeTime, shortSha } from "@/lib/format";
 
@@ -183,7 +183,7 @@ function RunRow({ run, records }: { run: RunSummary; records: BuildRecord[] }) {
               {built.map((r) => (
                 <span key={`${r.artifactId}-${r.target}`} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px]" title={TARGETS[r.target].label}>
                   {TARGETS[r.target].label} {versionLabel(r)}
-                  {run.workflow === "submit" ? ` → ${r.submit}` : ""}
+                  {run.workflow === "submit" ? ` → ${(displayState(run) === "succeeded" && submittedTo(r.submit)) || "not submitted"}` : ""}
                 </span>
               ))}
             </span>

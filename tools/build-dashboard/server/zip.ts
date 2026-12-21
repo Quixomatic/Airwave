@@ -59,7 +59,11 @@ export async function listEntries(read: RangeReader, size: number): Promise<ZipE
   return entries;
 }
 
+/** Entries larger than this (compressed or not) aren't read: build records are a few hundred bytes. */
+export const MAX_ENTRY_BYTES = 64 * 1024;
+
 export async function readEntry(read: RangeReader, entry: ZipEntry): Promise<Uint8Array> {
+  if (entry.compressedSize > MAX_ENTRY_BYTES || entry.size > MAX_ENTRY_BYTES) throw new Error(`${entry.name} is too large to read`);
   // The local header's name/extra lengths can differ from the central copy, so read the header first.
   const head = await read(entry.localOffset, entry.localOffset + 29);
   const h = view(head);
@@ -68,6 +72,6 @@ export async function readEntry(read: RangeReader, entry: ZipEntry): Promise<Uin
   if (entry.compressedSize === 0) return new Uint8Array();
   const data = await read(dataStart, dataStart + entry.compressedSize - 1);
   if (entry.method === 0) return data;
-  if (entry.method === 8) return new Uint8Array(inflateRawSync(data));
+  if (entry.method === 8) return new Uint8Array(inflateRawSync(data, { maxOutputLength: MAX_ENTRY_BYTES }));
   throw new Error(`Unsupported zip compression method ${entry.method}`);
 }

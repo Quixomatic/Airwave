@@ -21,6 +21,13 @@ describe("zip range reader", () => {
     for (const [s, e] of reads) expect(e - s).toBeLessThan(70_000);
   });
 
+  test("refuses to inflate an entry over the size budget", async () => {
+    const zip = makeZip([{ name: "big.json", data: new Uint8Array(200_000).fill(32), deflate: true }]);
+    const { read } = rangeOf(zip);
+    const [entry] = await listEntries(read, zip.length);
+    await expect(readEntry(read, entry!)).rejects.toThrow("too large");
+  });
+
   test("rejects something that isn't a zip", async () => {
     const junk = new Uint8Array(100).fill(1);
     await expect(listEntries(rangeOf(junk).read, junk.length)).rejects.toThrow("Not a zip");

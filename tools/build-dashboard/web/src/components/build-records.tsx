@@ -15,11 +15,14 @@ import { bytes, relativeTime } from "@/lib/format";
 import { BrandIcon } from "./brand-icon";
 import { StatusBadge } from "./status-badge";
 
+/** A record's "submit" field holds a destination only after a submit step succeeded. */
+export const submittedTo = (submit: string): string | null => (!submit || submit === "not requested" || submit === "failed" ? null : submit);
+
 /** "submit" field → a short label and badge look. */
 function submitLook(submit: string): { label: string; variant: "success" | "error" | "outline" } {
-  if (!submit || submit === "not requested") return { label: "Not submitted", variant: "outline" };
   if (submit === "failed") return { label: "Submit failed", variant: "error" };
-  return { label: submit, variant: "success" };
+  const to = submittedTo(submit);
+  return to ? { label: to, variant: "success" } : { label: "Not submitted", variant: "outline" };
 }
 
 export const versionLabel = (r: Pick<BuildRecord, "version" | "buildNumber">) => `${r.version || "?"} (${r.buildNumber ?? "?"})`;
@@ -67,9 +70,12 @@ export function BuildRecordsCard({
           {builds.map((r) => {
             const t = TARGETS[r.target];
             const art = expiry(r);
-            const expired = art?.expired ?? false;
-            const look = submitLook(r.submit);
-            const canSubmit = SUBMITTABLE.includes(r.target) && !expired && run.status === "completed";
+            // A cached record can outlive its artifact; then the binary is gone even though the row stays.
+            const unavailable = !art || art.expired;
+            const later = submissions.find((s) => s.targets.includes(r.target) && displayState(s) === "succeeded");
+            const look = later ? { label: `Submitted in run ${later.id}`, variant: "success" as const } : submitLook(r.submit);
+            const shipped = Boolean(later) || submittedTo(r.submit) !== null;
+            const canSubmit = SUBMITTABLE.includes(r.target) && !unavailable && run.status === "completed";
             const daysLeft = art?.expiresAt ? (new Date(art.expiresAt).getTime() - Date.now()) / 86_400_000 : null;
             return (
               <li key={`${r.artifactId}-${r.target}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-5 py-3">
@@ -87,15 +93,15 @@ export function BuildRecordsCard({
                     {r.sizeBytes !== null ? ` · ${bytes(r.sizeBytes)}` : ""}
                     {r.buildMinutes !== null ? ` · built in ${r.buildMinutes} min` : ""}
                     {r.validation ? ` · ${r.validation}` : ""}
-                    {art && !expired && daysLeft !== null && (
+                    {art && !unavailable && daysLeft !== null && (
                       <span className={daysLeft < 5 ? "text-warning" : ""}> · binary expires {relativeTime(art.expiresAt)}</span>
                     )}
-                    {expired && <span className="text-destructive"> · binary expired</span>}
+                    {unavailable && <span className="text-destructive"> · binary {art ? "expired" : "no longer on GitHub"}</span>}
                   </span>
                 </span>
                 {SUBMITTABLE.includes(r.target) ? (
-                  <Button size="sm" variant={r.submit && r.submit !== "not requested" && r.submit !== "failed" ? "outline" : "default"} disabled={!canSubmit || submit.isPending} onClick={() => setConfirm(r.target)}>
-                    {r.submit && r.submit !== "not requested" && r.submit !== "failed" ? "Submit again" : `Submit to ${t.ships.startsWith("TestFlight") ? "TestFlight" : "Play"}`}
+                  <Button size="sm" variant={shipped ? "outline" : "default"} disabled={!canSubmit || submit.isPending} onClick={() => setConfirm(r.target)}>
+                    {shipped ? "Submit again" : `Submit to ${t.ships.startsWith("TestFlight") ? "TestFlight" : "Play"}`}
                   </Button>
                 ) : (
                   <span className="text-muted-foreground text-xs">Upload the APK to Amazon by hand</span>

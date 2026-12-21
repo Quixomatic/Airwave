@@ -92,6 +92,28 @@ describe("build records", () => {
   });
 });
 
+describe("changes baseline", () => {
+  test("pages past newer runs to the previous build of the same target", async () => {
+    const run = (id: number, sha: string, created: string, targets: string) => ({
+      id, path: ".github/workflows/store-builds.yml", status: "completed", conclusion: "success", head_sha: sha, head_branch: "main",
+      display_title: `store-builds: ${targets} @ ${sha} (submit: no)`, created_at: created, updated_at: created, run_started_at: created,
+      head_commit: null, actor: null, html_url: "x", run_attempt: 1,
+    });
+    const current = run(1, "bbbbbbb", "2026-12-21T05:00:00Z", "ipad");
+    const newer = Array.from({ length: 100 }, (_, i) => run(1000 + i, "ccccccc", "2026-12-21T06:00:00Z", "fire_tv"));
+    const previous = run(2, "aaaaaaa", "2026-12-20T05:00:00Z", "ipad apple_tv");
+    const fetch = async (url: string) => {
+      if (url.endsWith("/actions/runs/1")) return Response.json(current);
+      if (url.includes("/runs?per_page=100&page=1")) return Response.json({ workflow_runs: [...newer] });
+      if (url.includes("/runs?per_page=100&page=2")) return Response.json({ workflow_runs: [current, previous] });
+      if (url.includes("/compare/aaaaaaa...bbbbbbb")) return Response.json({ total_commits: 1, commits: [{ sha: "bbbbbbb", commit: { message: "fix: x", author: null }, author: { login: "q" } }] });
+      return Response.json({ message: "Not Found" }, { status: 404 });
+    };
+    const runs = new RunsService(new GitHub(memorySecretStore({ "github-token": TOKEN }), fetch));
+    expect(await runs.changes(1)).toEqual({ baseRunId: 2, baseSha: "aaaaaaa", total: 1, commits: [{ sha: "bbbbbbb", message: "fix: x", author: "q" }] });
+  });
+});
+
 describe("submit an earlier build", () => {
   test("dispatches submit-store-build.yml with the run id and target", async () => {
     const { runs, calls } = fakeGitHub();

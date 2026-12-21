@@ -138,7 +138,7 @@ export function createApp(opts: AppOptions) {
   api.get("/runs/:id/records", async (c) => {
     try {
       const runId = id.parse(c.req.param("id"));
-      await runs.get(runId);
+      if (!(await runs.isStoreRun(runId))) return c.json({ error: "Not a store-builds or submit-store-build run" }, 404);
       return c.json(await records.forRun(runId));
     } catch (e) {
       return fail(c, e);
@@ -149,11 +149,11 @@ export function createApp(opts: AppOptions) {
     try {
       const ids = runIds.parse(c.req.query("runs") ?? "");
       const out: Record<number, Awaited<ReturnType<typeof records.forRun>>> = {};
-      for (let i = 0; i < ids.length; i += 4) {
+      for (let i = 0; i < ids.length; i += 2) {
         await Promise.all(
-          ids.slice(i, i + 4).map(async (runId) => {
+          ids.slice(i, i + 2).map(async (runId) => {
             try {
-              out[runId] = await records.forRun(runId);
+              if (await runs.isStoreRun(runId)) out[runId] = await records.forRun(runId);
             } catch {
               /* skip */
             }

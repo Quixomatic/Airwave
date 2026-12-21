@@ -17,7 +17,7 @@ import { PageHeader } from "@/components/layout";
 import { LogViewer } from "@/components/log-viewer";
 import { StatusBadge, StatusDot } from "@/components/status-badge";
 import { TargetIcons, targetLabels } from "@/components/target-icons";
-import { BuildRecordsCard, versionLabel } from "@/components/build-records";
+import { BuildRecordsCard, submittedTo, versionLabel } from "@/components/build-records";
 import { ChangesCard } from "@/components/changes-card";
 import { useJobLog, useReview, useRun, useRunAction, useRunRecords, useRuns } from "@/hooks/queries";
 import { artifactDownloadUrl } from "@/lib/api";
@@ -132,11 +132,27 @@ function RunView({ detail }: { detail: RunDetail }) {
 
       {run.workflow === "build" && <ChangesCard runId={run.id} />}
 
-      {submitResults.map((r) => (
-        <div key={r.artifactId} className="mb-4 rounded-xl border px-4 py-3 text-sm">
-          {TARGETS[r.target].label} {versionLabel(r)}: <span className={r.submit === "failed" ? "text-destructive" : "font-medium"}>{r.submit === "failed" ? "submit failed" : `submitted to ${r.submit}`}</span>
+      {run.status === "completed" &&
+        submitResults.map((r) => {
+          // The record alone isn't proof: the job can fail before its submit step and still upload the source record.
+          const to = state === "succeeded" ? submittedTo(r.submit) : null;
+          return (
+            <div key={r.artifactId} className="mb-4 rounded-xl border px-4 py-3 text-sm">
+              {TARGETS[r.target].label} {versionLabel(r)}:{" "}
+              <span className={to ? "font-medium" : "text-destructive"}>{to ? `submitted to ${to}` : "not submitted (the run didn't finish its submit step)"}</span>
+            </div>
+          );
+        })}
+
+      {run.status === "completed" && records.isPending && <p className="mb-4 text-muted-foreground text-sm">Reading build records…</p>}
+      {records.isError && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-destructive">Couldn't read this run's build records: {records.error.message}</span>
+          <Button size="sm" variant="outline" onClick={() => void records.refetch()}>
+            Retry
+          </Button>
         </div>
-      ))}
+      )}
 
       {plan && displayState(plan) === "failed" && (
         <p className="mb-4 text-destructive text-sm">The plan job failed, so no build jobs started. Open it on GitHub for details.</p>

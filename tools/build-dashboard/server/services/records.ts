@@ -4,7 +4,7 @@ import { isTargetKey } from "../../shared/targets";
 import type { BuildRecord } from "../../shared/types";
 import type { Cache } from "../cache";
 import { REPO_PATH, type GitHub } from "../github";
-import { listEntries, readEntry } from "../zip";
+import { MAX_ENTRY_BYTES, listEntries, readEntry } from "../zip";
 
 interface GhArtifact {
   id: number;
@@ -74,7 +74,9 @@ export class RecordsService {
   /** Live artifacts' records, plus cached records of artifacts GitHub has since deleted (history outlives binaries). */
   async forRun(runId: number): Promise<BuildRecord[]> {
     const live = await this.artifacts(runId);
-    const lists = await Promise.all(live.map((a) => this.forArtifact(runId, a)));
+    // One artifact at a time: record reads share the process that serves approvals.
+    const lists: BuildRecord[][] = [];
+    for (const a of live) lists.push(await this.forArtifact(runId, a));
     const liveIds = new Set(live.map((a) => a.id));
     const gone = this.cache.recordsForRun(runId).filter((r) => !liveIds.has(r.artifactId));
     return [...lists.flat(), ...gone];
@@ -95,7 +97,7 @@ export class RecordsService {
   private async read(runId: number, artifact: GhArtifact): Promise<BuildRecord[]> {
     const read = await this.gh.rangeReader(`${REPO_PATH}/actions/artifacts/${artifact.id}/zip`);
     if (!read) return [];
-    const entries = (await listEntries(read, artifact.size_in_bytes)).filter((e) => e.name.endsWith(".json") && e.size < 64 * 1024);
+    const entries = (await listEntries(read, artifact.size_in_bytes)).filter((e) => e.name.endsWith(".json") && e.size <= MAX_ENTRY_BYTES && e.compressedSize <= MAX_ENTRY_BYTES);
     const records: BuildRecord[] = [];
     for (const entry of entries) {
       // A failed read throws (and nothing is cached); only content that isn't a build record is skipped.

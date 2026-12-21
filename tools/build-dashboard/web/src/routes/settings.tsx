@@ -60,7 +60,7 @@ function NotificationsFrame() {
       </FrameHeader>
       <FramePanel>
         <label className="flex items-center gap-3 text-sm">
-          <Switch checked={notify.on} disabled={notify.permission === "unsupported" || notify.permission === "denied"} onCheckedChange={(v) => void notify.set(v)} />
+          <Switch checked={notify.on} disabled={notify.permission === "unsupported" || (notify.permission === "denied" && !notify.on)} onCheckedChange={(v) => void notify.set(v)} />
           Desktop notification when a run waits for store-release approval
         </label>
         {notify.permission === "denied" && <p className="mt-2 text-muted-foreground text-sm">Notifications are blocked for this site in the browser's settings.</p>}

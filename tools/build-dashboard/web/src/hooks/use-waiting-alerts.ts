@@ -5,7 +5,11 @@ import { useEffect, useRef, useState } from "react";
 
 const KEY = "build-dashboard:notify";
 
+/** Used when localStorage is unavailable, so the switch and the alerts always agree. */
+let memoryPref: boolean | null = null;
+
 const readPref = () => {
+  if (memoryPref !== null) return memoryPref;
   try {
     return localStorage.getItem(KEY) === "1";
   } catch {
@@ -23,8 +27,9 @@ export function useNotifyPreference() {
     }
     try {
       localStorage.setItem(KEY, next ? "1" : "0");
+      memoryPref = null;
     } catch {
-      /* private mode */
+      memoryPref = next; // not persisted, but alerts follow the switch for this session
     }
     setOn(next);
   };

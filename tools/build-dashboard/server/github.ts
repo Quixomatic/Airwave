@@ -123,6 +123,9 @@ export class GitHub {
       const blob = await this.fetchImpl(location, { headers: { Range: `bytes=${start}-${end}`, "User-Agent": "airwave-build-dashboard" } });
       if (blob.status === 206) return new Uint8Array(await blob.arrayBuffer());
       if (blob.ok) {
+        // The host ignored Range. Buffer the body once, but not an unreasonably large one.
+        const length = Number(blob.headers.get("content-length") ?? 0);
+        if (length > 1024 * 1024 * 1024) throw new GitHubError(502, "The artifact host ignored Range on a very large file");
         whole = new Uint8Array(await blob.arrayBuffer());
         return whole.subarray(start, end + 1);
       }

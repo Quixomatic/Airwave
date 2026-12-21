@@ -177,6 +177,29 @@ export class RunsService {
     return run;
   }
 
+  /** Pages back through store-builds runs (newest first, up to 500) until one matches. */
+  private async findBuild(match: (r: RunSummary) => boolean): Promise<RunSummary | undefined> {
+    for (let page = 1; page <= 5; page++) {
+      const { workflow_runs } = await this.gh.get<{ workflow_runs: GhRun[] }>(
+        `${REPO_PATH}/actions/workflows/${WORKFLOWS.build}/runs?per_page=100&page=${page}`,
+      );
+      const found = workflow_runs.map(toRunSummary).find(match);
+      if (found || workflow_runs.length < 100) return found;
+    }
+    return undefined;
+  }
+
+  /** True for runs of the two store workflows (used to keep record reads inside that boundary). */
+  async isStoreRun(runId: number): Promise<boolean> {
+    try {
+      await this.storeRun(runId);
+      return true;
+    } catch (e) {
+      if (e instanceof GitHubError && e.status === 404) return false;
+      throw e;
+    }
+  }
+
   async get(runId: number): Promise<RunDetail> {
     const ghRun = await this.storeRun(runId);
     const run = toRunSummary(ghRun);
@@ -238,9 +261,8 @@ export class RunsService {
   async changes(runId: number): Promise<ChangeSet> {
     const run = toRunSummary(await this.storeRun(runId));
     if (run.workflow !== "build") return { baseRunId: null, baseSha: null, commits: [], total: 0 };
-    const previous = (await this.list(50)).find(
+    const previous = await this.findBuild(
       (r) =>
-        r.workflow === "build" &&
         r.id !== run.id &&
         r.createdAt < run.createdAt &&
         r.conclusion === "success" &&
