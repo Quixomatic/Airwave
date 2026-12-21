@@ -13,9 +13,10 @@ name: Airwave Review
 # - prepare: trust checks, then posts the check run and the in-progress comment.
 # - review:  Claude with read-only tools and the read-only job token; no App token,
 #            no secrets but the Claude token. Hands over only its JSON result.
-# - post:    a fresh runner that never ran Claude or PR code mints the App token
-#            (including contents: write, which resolving review threads requires)
-#            and posts the review with the trusted script.
+# - post:    a fresh runner that never ran Claude or checked out the PR head mints a
+#            posting token, plus an optional contents: write token used only to
+#            resolve review threads, and posts the review. Its scripts come from the
+#            workflow's commit (the PR merge commit on ready-for-review triggers).
 #
 # Security:
 # - Uses pull_request (never pull_request_target): fork PRs get no secrets, and the
