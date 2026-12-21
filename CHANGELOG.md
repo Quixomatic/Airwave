@@ -2,6 +2,17 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.19] - 2026-12-21
+
+tv-mobile on Android: the video keeps the right size after rotation and in picture in picture, and closing the player while a channel loads no longer crashes. Both fixes are opt-in in the shared mpv player and only tv-mobile turns them on.
+
+### Fixed
+- **Squashed or cropped video after rotating or entering PiP (Android).** Surface-size updates could reach mpv out of order, so a stale size won. With the new opt-in `latestSurfaceSize` prop, only the latest size is applied, in order.
+- **Crash when closing the player during loading (Android).** mpv could be freed while a background property write or surface teardown was still running (a native crash). With the new opt-in `orderedTeardown` prop, close waits (capped at 5 seconds, off the main thread) for in-flight writes and every surface teardown before freeing mpv.
+
+### Notes
+- `@airwave/mpv-player` gains two Android-only props, both off by default and set once at mount. tv-native doesn't set them, so Android TV, Fire TV, iPad and Apple TV run exactly the same code as before.
+
 ## [0.17.18] - 2026-12-21
 
 tv-mobile fixes from an Android scenario-test pass: a crash when the controls hide, the rotation lock, picture in picture on Android, coming back in the wrong orientation, and signing in again after signing out.

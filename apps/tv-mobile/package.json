@@ -1,6 +1,6 @@
 {
   "name": "tv-mobile",
-  "version": "0.17.18",
+  "version": "0.17.19",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
