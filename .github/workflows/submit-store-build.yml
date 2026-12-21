@@ -13,10 +13,6 @@ on:
       target:
         type: choice
         options: [android_phone, ios_phone, android_tv, ipad, apple_tv]
-  # TEMP (proof runs from the PR branch; removed before merge)
-  push:
-    branches: [ci/store-builds]
-    paths: [.github/proof/submit-store-build]
 
 permissions:
   contents: read
@@ -41,10 +37,6 @@ jobs:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
     steps:
       - uses: actions/checkout@v4
-
-      - name: TEMP proof inputs
-        if: github.event_name == 'push'
-        run: cat .github/proof/submit-store-build >> "$GITHUB_ENV"
 
       - name: Download the binary
         id: binary

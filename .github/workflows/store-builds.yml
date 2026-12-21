@@ -43,10 +43,6 @@ on:
         description: Submit after building (Play internal draft, TestFlight). Off = build only
         type: boolean
         default: false
-  # TEMP (proof runs from the PR branch; removed before merge)
-  push:
-    branches: [ci/store-builds]
-    paths: [.github/proof/store-builds]
 
 permissions:
   contents: read
@@ -57,7 +53,6 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4 # TEMP
       - id: plan
         env:
           ALL: ${{ inputs.all }}
@@ -68,7 +63,6 @@ jobs:
           IPAD: ${{ inputs.ipad }}
           APPLE_TV: ${{ inputs.apple_tv }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = push ]; then . .github/proof/store-builds; fi # TEMP
           on() { [ "$ALL" = true ] || [ "$1" = true ]; }
           jobs=()
           add() { jobs+=("$(jq -nc --arg key "$1" --arg name "$2" --arg runner "$3" --arg targets "$4" '$ARGS.named')"); }
