@@ -1,3 +1,5 @@
+import type { BuildRecord } from "@shared/types";
+
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 
 export function relativeTime(iso: string | null, now = Date.now()): string {
@@ -31,3 +33,5 @@ export function bytes(n: number): string {
 }
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
+
+export const versionLabel = (r: Pick<BuildRecord, "version" | "buildNumber">) => `${r.version || "?"} (${r.buildNumber ?? "?"})`;
