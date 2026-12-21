@@ -78,9 +78,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // the phone comes back in portrait with no orientation event, which left the full player's chrome laid out for
   // portrait. Portrait means the guide, as a live rotation does. Not while a button is turning the screen to
   // landscape, when the window is portrait for a moment on purpose (or stays so under the system rotation lock).
+  // The window size alone can lag a live rotation (a landscape event arriving before the new dimensions), so the
+  // screen's own orientation decides.
   const portraitFull = useCallback(() => {
     if (forced.current === "landscape") return;
-    setLayout((l) => (l === "full" ? "mini" : l));
+    void ScreenOrientation.getOrientationAsync()
+      .then((o) => {
+        const portrait = o === ScreenOrientation.Orientation.PORTRAIT_UP || o === ScreenOrientation.Orientation.PORTRAIT_DOWN;
+        if (portrait && forced.current !== "landscape") setLayout((l) => (l === "full" ? "mini" : l));
+      })
+      .catch(() => {});
   }, []);
   // Child effects run before this provider's, so by the time the effect below sees null, the player's channel-change
   // cleanup has already sent its requests with the session that was current.
