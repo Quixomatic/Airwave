@@ -1,6 +1,15 @@
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
+import type { ReactNode } from "react";
 import { SiGithub, SiTiktok, SiX, SiYoutube } from "react-icons/si";
 import { Logo } from "@/components/logo";
+
+/** Airwave's social links, left to right. Used by the docs sidebar footer and the marketing footer. */
+export const SOCIAL_LINKS: { label: string; text: string; icon: ReactNode; url: string }[] = [
+  { label: "Airwave on GitHub", text: "GitHub", icon: <SiGithub />, url: "https://github.com/Quixomatic/Airwave" },
+  { label: "Airwave on X", text: "X", icon: <SiX />, url: "https://x.com/getairwavetv" },
+  { label: "Airwave on YouTube", text: "YouTube", icon: <SiYoutube />, url: "https://www.youtube.com/@AirwaveLiveTV" },
+  { label: "Airwave on TikTok", text: "TikTok", icon: <SiTiktok />, url: "https://www.tiktok.com/@airwave.live.tv" },
+];
 
 /**
  * Shared chrome (nav title + top-level links) used by BOTH the marketing HomeLayout and the DocsLayout, so
@@ -40,12 +49,13 @@ export function baseOptions(context: "home" | "docs" = "home"): BaseLayoutProps 
       //     { text: "Platforms", description: "What it runs on", url: "/docs/platforms" },
       //   ],
       // },
-      // Social icons, left to right: GitHub, X, YouTube, TikTok (navbar on home, sidebar footer on docs).
-      // GitHub is an explicit icon link (not `githubUrl`) so it stays first in the row.
-      { type: "icon", label: "Airwave on GitHub", text: "GitHub", icon: <SiGithub />, url: "https://github.com/Quixomatic/Airwave", external: true, secondary: true },
-      { type: "icon", label: "Airwave on X", text: "X", icon: <SiX />, url: "https://x.com/getairwavetv", external: true, secondary: true },
-      { type: "icon", label: "Airwave on YouTube", text: "YouTube", icon: <SiYoutube />, url: "https://www.youtube.com/@AirwaveLiveTV", external: true, secondary: true },
-      { type: "icon", label: "Airwave on TikTok", text: "TikTok", icon: <SiTiktok />, url: "https://www.tiktok.com/@airwave.live.tv", external: true, secondary: true },
+      // Docs only: the four social icons in the sidebar footer, GitHub first (explicit links, not
+      // `githubUrl`, so the order holds). The home header keeps just the GitHub icon via `githubUrl`;
+      // the marketing footer shows the socials under its description.
+      ...(context === "docs"
+        ? SOCIAL_LINKS.map((s) => ({ type: "icon" as const, ...s, external: true, secondary: true }))
+        : []),
     ],
+    githubUrl: context === "home" ? "https://github.com/Quixomatic/Airwave" : undefined,
   };
 }

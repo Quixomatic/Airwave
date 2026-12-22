@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/logo";
+import { SOCIAL_LINKS } from "@/lib/layout.shared";
 
 /**
  * The marketing-site footer — rendered on every `(home)` page (not the docs, which have their own chrome).
@@ -80,6 +81,21 @@ export function Footer() {
             <p className="mt-4 max-w-xs text-sm text-fd-muted-foreground">
               Your Plex library, as custom live TV. Self-hostable, free, and yours.
             </p>
+            <div className="mt-4 flex items-center gap-3">
+              {SOCIAL_LINKS.map((s) => (
+                <a
+                  key={s.url}
+                  href={s.url}
+                  aria-label={s.label}
+                  title={s.text}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="text-fd-muted-foreground transition-colors hover:text-fd-foreground [&_svg]:size-4.5"
+                >
+                  {s.icon}
+                </a>
+              ))}
+            </div>
           </div>
 
           {/* Sitemap columns */}
