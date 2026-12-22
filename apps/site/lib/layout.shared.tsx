@@ -1,5 +1,5 @@
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
-import { SiX } from "react-icons/si";
+import { SiGithub, SiTiktok, SiX, SiYoutube } from "react-icons/si";
 import { Logo } from "@/components/logo";
 
 /**
@@ -40,17 +40,12 @@ export function baseOptions(context: "home" | "docs" = "home"): BaseLayoutProps 
       //     { text: "Platforms", description: "What it runs on", url: "/docs/platforms" },
       //   ],
       // },
-      // Social icon, shown beside the GitHub icon (navbar on home, sidebar footer on docs).
-      {
-        type: "icon",
-        label: "Airwave on X",
-        text: "X",
-        icon: <SiX />,
-        url: "https://x.com/getairwavetv",
-        external: true,
-        secondary: true,
-      },
+      // Social icons, left to right: GitHub, X, YouTube, TikTok (navbar on home, sidebar footer on docs).
+      // GitHub is an explicit icon link (not `githubUrl`) so it stays first in the row.
+      { type: "icon", label: "Airwave on GitHub", text: "GitHub", icon: <SiGithub />, url: "https://github.com/Quixomatic/Airwave", external: true, secondary: true },
+      { type: "icon", label: "Airwave on X", text: "X", icon: <SiX />, url: "https://x.com/getairwavetv", external: true, secondary: true },
+      { type: "icon", label: "Airwave on YouTube", text: "YouTube", icon: <SiYoutube />, url: "https://www.youtube.com/@AirwaveLiveTV", external: true, secondary: true },
+      { type: "icon", label: "Airwave on TikTok", text: "TikTok", icon: <SiTiktok />, url: "https://www.tiktok.com/@airwave.live.tv", external: true, secondary: true },
     ],
-    githubUrl: "https://github.com/Quixomatic/Airwave",
   };
 }
