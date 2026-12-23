@@ -1,5 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "main": true,
+      "**": false
+    }
+  },
   "installCommand": "pnpm install --filter site...",
   "ignoreCommand": "[ \"$VERCEL_ENV\" != \"production\" ] || git diff --quiet HEAD^ HEAD -- ':(top)apps/site' ':(top)packages' ':(top)scripts/install.sh' ':(top)scripts/install.ps1' ':(top)docker-compose.yml' ':(top).env.example' ':(top)CHANGELOG.md'"
 }
