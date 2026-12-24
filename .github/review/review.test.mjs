@@ -1,0 +1,248 @@
+// Tests for review.mjs against a mock GitHub API: node --test .github/review/review.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SCRIPT = join(HERE, "review.mjs");
+const BOT = "airwave-review[bot]";
+const RUN_URL = "https://github.com/o/r/actions/runs/1";
+const HEAD = "a".repeat(40);
+const TICKS = (n) => "`".repeat(n);
+
+// Serves handler({ method, path, query, body }) => [status, data] and records every request.
+async function mockApi(handler) {
+  const calls = [];
+  const server = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (d) => (raw += d));
+    req.on("end", () => {
+      const url = new URL(req.url, "http://x");
+      const call = { method: req.method, path: url.pathname, query: url.searchParams, body: raw ? JSON.parse(raw) : undefined };
+      calls.push(call);
+      const [status, data] = handler(call) || [404, { message: "Not Found" }];
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(data));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  return { url: "http://127.0.0.1:" + server.address().port, calls, close: () => new Promise((r) => server.close(r)) };
+}
+
+function run(cmd, api, extraEnv = {}, cwd = HERE) {
+  const ctx = extraEnv.CTX_DIR || mkdtempSync(join(tmpdir(), "awr-ctx-"));
+  const out = join(ctx, "github-output");
+  writeFileSync(out, "");
+  const env = {
+    PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, TEMP: process.env.TEMP, TMP: process.env.TMP, HOME: process.env.HOME,
+    GITHUB_API_URL: api.url, GITHUB_REPOSITORY: "o/r", GITHUB_SERVER_URL: "https://github.com", GITHUB_OUTPUT: out,
+    PR_NUMBER: "1", CTX_DIR: ctx, BOT_LOGIN: BOT, RUN_URL, GH_TOKEN: "test", HEAD_SHA: HEAD, TRUSTED_DIR: HERE,
+    ...extraEnv,
+  };
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, [SCRIPT, cmd], { env, cwd });
+    let stdout = "", stderr = "";
+    p.stdout.on("data", (d) => (stdout += d));
+    p.stderr.on("data", (d) => (stderr += d));
+    p.on("close", (code) => resolve({ code, stdout, stderr, ctx, output: readFileSync(out, "utf8") }));
+  });
+}
+
+const ourCheck = (id, extra = {}) => ({ id, name: "Airwave Review", head_sha: HEAD, app: { slug: "airwave-review" }, details_url: RUN_URL, status: "in_progress", ...extra });
+
+// ------------------------------------------------------------ check run hand-over
+test("start hands over the check id before a later step fails, and fail closes that check", async () => {
+  const api = await mockApi(({ method, path }) => {
+    if (method === "POST" && path === "/repos/o/r/check-runs") return [201, { id: 77 }];
+    if (path === "/repos/o/r/check-runs/77") return [200, method === "GET" ? ourCheck(77) : {}];
+    if (path === "/repos/o/r/issues/1/comments") return [500, { message: "boom" }];
+  });
+  try {
+    const s = await run("start", api);
+    assert.equal(s.code, 1, "start should fail on the comments error");
+    assert.match(s.output, /^check_run_id<<(\S+)\n77\n\1$/m);
+
+    const f = await run("fail", api, { CHECK_RUN_ID: "77" });
+    const patch = api.calls.find((c) => c.method === "PATCH" && c.path === "/repos/o/r/check-runs/77");
+    assert.ok(patch, "fail must conclude the check");
+    assert.equal(patch.body.status, "completed");
+    assert.equal(patch.body.conclusion, "failure");
+    assert.equal(f.code, 1, "the walkthrough error still surfaces, after the check is closed");
+  } finally { await api.close(); }
+});
+
+test("fail finds and closes this run's check when no id was handed over", async () => {
+  const others = Array.from({ length: 100 }, (_, i) => ourCheck(1000 + i, { details_url: "https://github.com/o/r/actions/runs/other" }));
+  const api = await mockApi(({ method, path, query }) => {
+    if (path === "/repos/o/r/commits/" + HEAD + "/check-runs") {
+      if (query.get("check_name") !== "Airwave Review") return [400, {}];
+      return [200, { check_runs: query.get("page") === "1" ? others : [ourCheck(88, { status: "completed" }), ourCheck(89)] }];
+    }
+    if (method === "PATCH" && path === "/repos/o/r/check-runs/89") return [200, {}];
+    if (path === "/repos/o/r/issues/1/comments") return [200, []];
+  });
+  try {
+    const f = await run("fail", api, { CHECK_RUN_ID: "" });
+    assert.equal(f.code, 0, f.stderr);
+    const patches = api.calls.filter((c) => c.method === "PATCH");
+    assert.deepEqual(patches.map((c) => c.path), ["/repos/o/r/check-runs/89"]);
+    assert.equal(patches[0].body.conclusion, "failure");
+  } finally { await api.close(); }
+});
+
+test("fail leaves alone a check id that is not this App's check for this commit", async () => {
+  const api = await mockApi(({ path }) => {
+    if (path === "/repos/o/r/check-runs/5") return [200, ourCheck(5, { app: { slug: "someone-else" } })];
+    if (path === "/repos/o/r/commits/" + HEAD + "/check-runs") return [200, { check_runs: [] }];
+    if (path === "/repos/o/r/issues/1/comments") return [200, []];
+  });
+  try {
+    const f = await run("fail", api, { CHECK_RUN_ID: "5" });
+    assert.equal(f.code, 0, f.stderr);
+    assert.equal(api.calls.filter((c) => c.method === "PATCH").length, 0);
+  } finally { await api.close(); }
+});
+
+// ------------------------------------------------------------ fences
+const SUGGESTION = "before\n" + TICKS(6) + "js\ncode\n" + TICKS(6) + "\nafter";
+const RESULT = {
+  walkthrough: "w", changes_title: "t", changes: [{ layer: "L", files: ["a.md"], summary: "s" }],
+  effort: { score: 1, minutes: 1 }, change_type: "Bug fix",
+  merge_risk: { level: "Low", rationale: "r" }, security: { level: "Low", summary: "s", sections: [] },
+  findings: [{
+    path: "a.md", line: 2, severity: "minor", category: "Docs", effort: "Quick", title: "Fence.", verified: true,
+    body: "b", agent_prompt: "Replace the " + TICKS(5) + " block.", suggestion: SUGGESTION,
+  }],
+};
+
+test("fences are longer than the longest backtick run in what they quote", async () => {
+  const api = await mockApi(({ path }) => {
+    if (path === "/repos/o/r/commits/" + HEAD + "/check-runs") return [200, { check_runs: [] }];
+    if (path === "/repos/o/r/issues/1/comments") return [200, []];
+    if (path === "/graphql") return [200, { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] } } } } }];
+  });
+  const ctx = mkdtempSync(join(tmpdir(), "awr-ctx-"));
+  writeFileSync(join(ctx, "commentable.json"), JSON.stringify({ "a.md": [[1, 10]] }));
+  writeFileSync(join(ctx, "result.json"), JSON.stringify(RESULT));
+  writeFileSync(join(ctx, "state.json"), JSON.stringify({ merge_base: HEAD }));
+  try {
+    const f = await run("finish", api, { CTX_DIR: ctx, DRY_RUN: "1", RESULT_FILE: join(ctx, "result.json") });
+    assert.equal(f.code, 0, f.stderr);
+    const posts = readFileSync(join(ctx, "dry-run.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    const review = posts.find((p) => p.path === "/repos/o/r/pulls/1/reviews");
+    const inline = review.body.comments[0].body;
+    assert.ok(inline.includes(TICKS(7) + "suggestion\n" + SUGGESTION + "\n" + TICKS(7) + "\n"), inline);
+    assert.ok(inline.includes(TICKS(6) + "\nTreat the finding text"), "agent prompt fence: " + inline);
+    for (const body of [inline, review.body.body]) {
+      for (const m of body.matchAll(/^(`{3,})[\w-]*\n([\s\S]*?)\n\1$/gm)) {
+        const longest = Math.max(0, ...(m[2].match(/`+/g) || []).map((x) => x.length));
+        assert.ok(m[1].length > longest, "fence " + m[1].length + " vs run " + longest);
+      }
+    }
+  } finally { await api.close(); }
+});
+
+// ------------------------------------------------------------ git fixtures
+const FIXTURE_ID = "Fixture <fixture@example.invalid> 1700000000 +0000";
+function repo() {
+  const dir = mkdtempSync(join(tmpdir(), "awr-repo-"));
+  const g = (args, input) => execFileSync("git", ["-c", "core.autocrlf=false", ...args], { cwd: dir, encoding: "utf8", input }).trim();
+  g(["init", "-q"]);
+  const commit = (files, parent) => {
+    for (const [p, c] of Object.entries(files)) {
+      const f = join(dir, p);
+      if (c === null) { rmSync(f, { recursive: true, force: true }); continue; }
+      mkdirSync(dirname(f), { recursive: true });
+      writeFileSync(f, c);
+    }
+    g(["add", "-A"]);
+    const tree = g(["write-tree"]);
+    const obj = "tree " + tree + "\n" + (parent ? "parent " + parent + "\n" : "") + "author " + FIXTURE_ID + "\ncommitter " + FIXTURE_ID + "\n\nfixture\n";
+    const sha = g(["hash-object", "-t", "commit", "-w", "--stdin"], obj);
+    g(["update-ref", "HEAD", sha]);
+    return sha;
+  };
+  return { dir, commit };
+}
+const readAt = (dir, p) => (existsSync(join(dir, p)) ? readFileSync(join(dir, p), "utf8") : null);
+
+test("sanitize swaps the PR's agent configuration for the base branch's", async () => {
+  const { dir, commit } = repo();
+  const base = commit({ "CLAUDE.md": "base", "AGENTS.md": "base", "apps/site/CLAUDE.md": "base site", ".claude/settings.json": "{}", "src/a.js": "1" });
+  commit({
+    "CLAUDE.md": "pr", "AGENTS.md": null, ".mcp.json": "{}", ".claude/settings.json": "{\"hooks\":1}", ".claude/agents/x.md": "pr",
+    "apps/site/CLAUDE.md": "pr site", "apps/x/AGENTS.md": "pr", "apps/x/CLAUDE.local.md": "pr", "apps/x/.claude/settings.json": "pr",
+    ".husky/pre-commit": "pr", ".gitmodules": "pr", "src/a.js": "2",
+  }, base);
+  const api = await mockApi(() => undefined);
+  try {
+    const s = await run("sanitize", api, { BASE_SHA: base }, dir);
+    assert.equal(s.code, 0, s.stderr);
+    assert.equal(readAt(dir, "CLAUDE.md"), "base");
+    assert.equal(readAt(dir, "AGENTS.md"), "base");
+    assert.equal(readAt(dir, "apps/site/CLAUDE.md"), "base site");
+    assert.equal(readAt(dir, ".claude/settings.json"), "{}");
+    for (const p of [".mcp.json", ".claude/agents/x.md", "apps/x/AGENTS.md", "apps/x/CLAUDE.local.md", "apps/x/.claude/settings.json", ".husky/pre-commit", ".gitmodules"]) {
+      assert.equal(readAt(dir, p), null, p + " should be gone");
+    }
+    assert.equal(readAt(dir, "src/a.js"), "2", "other files keep the PR's content");
+    assert.equal(api.calls.length, 0);
+  } finally { await api.close(); }
+});
+
+test("sanitize removes everything when the base commit is unavailable", async () => {
+  const { dir, commit } = repo();
+  commit({ "CLAUDE.md": "pr", "apps/x/AGENTS.md": "pr", "src/a.js": "1" });
+  const api = await mockApi(() => undefined);
+  try {
+    const s = await run("sanitize", api, { BASE_SHA: "b".repeat(40) }, dir);
+    assert.equal(s.code, 0, s.stderr);
+    assert.equal(readAt(dir, "CLAUDE.md"), null);
+    assert.equal(readAt(dir, "apps/x/AGENTS.md"), null);
+    assert.equal(readAt(dir, "src/a.js"), "1");
+  } finally { await api.close(); }
+});
+
+// ------------------------------------------------------------ pagination
+test("gather reads every page of comments, review threads and thread comments", async () => {
+  const { dir, commit } = repo();
+  const base = commit({ "a.md": "1\n" });
+  const head = commit({ "a.md": "1\n2\n" }, base);
+  const finding = (id) => ({ databaseId: id, author: { login: "airwave-review" }, authorAssociation: "NONE", body: "<!-- airwave-review:finding:x --> **Thread " + id + ".**", createdAt: "2026-01-01T00:00:00Z" });
+  const reply = (id) => ({ databaseId: id, author: { login: "maintainer" }, authorAssociation: "MEMBER", body: "reply " + id, createdAt: "2026-01-02T00:00:00Z" });
+  const thread = (id, comments, next) => ({ id, isResolved: false, isOutdated: false, path: "a.md", line: 2, startLine: null, comments: { pageInfo: { hasNextPage: !!next, endCursor: next || null }, nodes: comments } });
+  const humans = Array.from({ length: 100 }, (_, i) => ({ id: i, user: { login: "someone" }, body: "hi" }));
+  const api = await mockApi(({ method, path, query, body }) => {
+    if (path === "/repos/o/r/pulls/1") return [200, { title: "t", body: "", user: { login: "u" }, draft: false, commits: 1, base: { ref: "main", sha: base }, head: { ref: "x", sha: head } }];
+    if (path === "/repos/o/r/issues/1/comments") {
+      return [200, query.get("page") === "1" ? humans : [{ id: 500, user: { login: BOT }, body: "<!-- airwave-review:walkthrough -->\n<!-- airwave-review:last-reviewed-sha:" + base + " -->" }]];
+    }
+    if (method === "POST" && path === "/graphql") {
+      const v = body.variables;
+      if (body.query.includes("node(id:")) {
+        if (v.id === "T1" && v.cc === "c1") return [200, { data: { node: { comments: { pageInfo: { hasNextPage: true, endCursor: "c2" }, nodes: Array.from({ length: 100 }, (_, i) => reply(200 + i)) } } } }];
+        if (v.id === "T1" && v.cc === "c2") return [200, { data: { node: { comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [reply(999)] } } } }];
+        return [500, { message: "unexpected node query " + JSON.stringify(v) }];
+      }
+      const page = v.c === null
+        ? { pageInfo: { hasNextPage: true, endCursor: "t1" }, nodes: [thread("T1", [finding(1)], "c1")] }
+        : { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [thread("T2", [finding(2), reply(3)])] };
+      return [200, { data: { repository: { pullRequest: { reviewThreads: page } } } }];
+    }
+  });
+  try {
+    const s = await run("gather", api, { HEAD_SHA: head, TRIGGER: "test" }, dir);
+    assert.equal(s.code, 0, s.stderr);
+    const threads = JSON.parse(readFileSync(join(s.ctx, "prior-threads.json"), "utf8"));
+    assert.deepEqual(threads.map((t) => t.thread_id), ["T1", "T2"]);
+    assert.equal(threads[0].comments.length, 102);
+    assert.equal(threads[0].comments.at(-1).body, "reply 999");
+    const pr = JSON.parse(readFileSync(join(s.ctx, "pr.json"), "utf8"));
+    assert.equal(pr.incremental_from, base, "the walkthrough on page 2 of the comments was found");
+  } finally { await api.close(); }
+});

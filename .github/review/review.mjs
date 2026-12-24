@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Airwave Review: trusted helper for .github/workflows/pr-review.yml.
-// Subcommands: start | gather | finish | fail. Talks to GitHub with GH_TOKEN only;
+// Subcommands: start | gather | sanitize | finish | fail. Talks to GitHub with GH_TOKEN only;
 // never executes code from the pull request checkout.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -33,6 +33,13 @@ const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const MODELS = ["claude-opus-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2"];
 const FALLBACK = { model: "claude-opus-5-5", initial: "xhigh", followup: "high" };
 const TRIGGER_RE = /@claude review((?:[ \t]+(?:effort|model)=\S*)*)/i;
+const MAX_PAGES = 100;
+// Paths Claude Code reads instructions, settings, MCP servers or hooks from. The root
+// list matches what claude-code-action restores from the base branch on pull request
+// events; instruction files and .claude/ directories are matched at any depth, because
+// Claude Code also loads them from subdirectories it reads.
+const AGENT_CONFIG_ROOT = [".claude", ".mcp.json", ".claude.json", ".gitmodules", ".ripgreprc", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".husky"];
+const AGENT_CONFIG_NAMES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"];
 
 async function gh(method, path, body, { allow = [], token = env.GH_TOKEN } = {}) {
   if (env.DRY_RUN && method !== "GET" && !path.endsWith("/graphql")) {
@@ -69,14 +76,16 @@ async function graphql(query, variables, token = env.GH_TOKEN) {
   return data.data;
 }
 
-async function paginate(path) {
+async function paginate(path, key) {
   const out = [];
-  for (let page = 1; page < 50; page++) {
-    const sep = path.includes("?") ? "&" : "?";
+  const sep = path.includes("?") ? "&" : "?";
+  for (let page = 1; page <= MAX_PAGES; page++) {
     const { data } = await gh("GET", path + sep + "per_page=100&page=" + page);
-    out.push(...data);
-    if (data.length < 100) break;
+    const items = Array.isArray(data) ? data : data[key] || [];
+    out.push(...items);
+    if (items.length < 100) return out;
   }
+  console.log("::warning::" + path + " has more than " + MAX_PAGES * 100 + " items; the rest were not read.");
   return out;
 }
 
@@ -139,6 +148,9 @@ async function start() {
     details_url: RUN_URL,
     output: { title: "Review in progress", summary: NAME + " is reviewing commit " + short(headSha) + "." },
   });
+  // Hand the check over before anything else can fail, so the failure path can close it.
+  output("check_run_id", String(check.data.id));
+  saveState({ check_run_id: check.data.id, head_sha: headSha });
   const existing = await findWalkthrough();
   let commentId;
   if (existing) {
@@ -156,12 +168,11 @@ async function start() {
   }
   const run = runConfig(!!existing?.body.match(SHA_RE));
   for (const w of run.warnings) console.log("::warning::" + w);
-  output("check_run_id", String(check.data.id));
   output("model", run.model);
   output("effort", run.effort);
   output("config", run.config);
   output("note", run.note);
-  saveState({ check_run_id: check.data.id, walkthrough_id: commentId, head_sha: headSha, previous_sha: existing?.body.match(SHA_RE)?.[1] || null });
+  saveState({ walkthrough_id: commentId, previous_sha: existing?.body.match(SHA_RE)?.[1] || null });
 }
 
 // Model and effort for this run. The repo variables (or FALLBACK) set the defaults: the
@@ -246,19 +257,33 @@ function commentableLines(patch) {
   return ranges;
 }
 
+const COMMENT_FIELDS = "comments(first:100,after:$cc){pageInfo{hasNextPage endCursor}nodes{databaseId author{login} authorAssociation body createdAt}}";
+
 async function priorThreads() {
   const [owner, name] = REPO.split("/");
   const threads = [];
   let cursor = null;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; ; i++) {
+    if (i === MAX_PAGES) { console.log("::warning::More than " + MAX_PAGES * 100 + " review threads; the rest were not read."); break; }
     const d = await graphql(
-      "query($o:String!,$n:String!,$pr:Int!,$c:String){repository(owner:$o,name:$n){pullRequest(number:$pr){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor}nodes{id isResolved isOutdated path line startLine comments(first:100){nodes{databaseId author{login} authorAssociation body createdAt}}}}}}}",
-      { o: owner, n: name, pr: PR, c: cursor },
+      "query($o:String!,$n:String!,$pr:Int!,$c:String,$cc:String){repository(owner:$o,name:$n){pullRequest(number:$pr){reviewThreads(first:100,after:$c){pageInfo{hasNextPage endCursor}nodes{id isResolved isOutdated path line startLine " + COMMENT_FIELDS + "}}}}}",
+      { o: owner, n: name, pr: PR, c: cursor, cc: null },
     );
     const page = d.repository.pullRequest.reviewThreads;
     threads.push(...page.nodes);
     if (!page.pageInfo.hasNextPage) break;
     cursor = page.pageInfo.endCursor;
+  }
+  for (const t of threads) {
+    let info = t.comments.pageInfo;
+    for (let i = 1; info?.hasNextPage && i < MAX_PAGES; i++) {
+      const d = await graphql(
+        "query($id:ID!,$cc:String){node(id:$id){... on PullRequestReviewThread{" + COMMENT_FIELDS + "}}}",
+        { id: t.id, cc: info.endCursor },
+      );
+      t.comments.nodes.push(...d.node.comments.nodes);
+      info = d.node.comments.pageInfo;
+    }
   }
   return threads
     .filter((t) => !t.isResolved)
@@ -372,8 +397,10 @@ const CHECK = { passed: "✅", warning: "⚠️", failed: "❌" };
 function details(summary, inner, open = false) {
   return "<details" + (open ? " open" : "") + ">\n<summary>" + summary + "</summary>\n<dl>\n<dd>\n<br>\n\n" + inner.trim() + "\n\n</dd>\n</dl>\n</details>";
 }
+// A fence must be longer than every backtick run in the content, or the content closes it.
 const fence = (lang, s) => {
-  const ticks = s.includes("\`\`\`") ? "\`\`\`\`" : "\`\`\`";
+  const longest = Math.max(0, ...(s.match(/`+/g) || []).map((m) => m.length));
+  const ticks = "`".repeat(Math.max(3, longest + 1));
   return ticks + lang + "\n" + s.replace(/\n+$/, "") + "\n" + ticks;
 };
 const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\n+/g, " ");
@@ -546,15 +573,24 @@ function readResult() {
 async function liveState() {
   const st = loadState();
   st.head_sha = env.HEAD_SHA;
+  st.check_run_id = await ownCheckRun();
   const wt = await findWalkthrough();
   st.walkthrough_id = wt?.id || null;
-  st.check_run_id = null;
-  if (env.CHECK_RUN_ID) {
-    const { status, data } = await gh("GET", "/repos/" + REPO + "/check-runs/" + env.CHECK_RUN_ID, undefined, { allow: [404] });
-    if (status === 200 && data.app?.slug + "[bot]" === BOT && data.head_sha === env.HEAD_SHA && data.name === CHECK_NAME) st.check_run_id = data.id;
-  }
   if (env.DRY_RUN && !st.walkthrough_id) st.walkthrough_id = loadState().walkthrough_id;
   return st;
+}
+
+// This run's check: the id prepare handed over, checked against GitHub, or, when prepare
+// failed before handing it over, the unfinished check of ours that links to this run.
+async function ownCheckRun() {
+  const ours = (c) => c.app?.slug + "[bot]" === BOT && c.head_sha === env.HEAD_SHA && c.name === CHECK_NAME;
+  if (env.CHECK_RUN_ID) {
+    const { status, data } = await gh("GET", "/repos/" + REPO + "/check-runs/" + env.CHECK_RUN_ID, undefined, { allow: [404] });
+    if (status === 200 && ours(data)) return data.id;
+  }
+  if (!env.HEAD_SHA || !RUN_URL) return null;
+  const runs = await paginate("/repos/" + REPO + "/commits/" + env.HEAD_SHA + "/check-runs?check_name=" + encodeURIComponent(CHECK_NAME), "check_runs");
+  return runs.find((c) => ours(c) && c.details_url === RUN_URL && c.status !== "completed")?.id || null;
 }
 
 async function finish() {
@@ -653,21 +689,53 @@ async function settleThreads(prior) {
 }
 
 // ---------------------------------------------------------------- fail
+// Closes the check before touching anything else, so a failure here cannot leave it in progress.
 async function fail() {
-  const st = await liveState();
-  if (st.check_run_id) {
-    await gh("PATCH", "/repos/" + REPO + "/check-runs/" + st.check_run_id, {
+  const checkId = await ownCheckRun();
+  if (checkId) {
+    await gh("PATCH", "/repos/" + REPO + "/check-runs/" + checkId, {
       status: "completed",
       conclusion: "failure",
       completed_at: new Date().toISOString(),
       output: { title: "Review failed", summary: NAME + " could not finish this review. [See the run](" + RUN_URL + ")." },
     });
+  } else {
+    console.log("::warning::No unfinished " + CHECK_NAME + " check for this run was found.");
   }
-  if (st.walkthrough_id) {
-    const { data } = await gh("GET", "/repos/" + REPO + "/issues/comments/" + st.walkthrough_id);
-    const note = "> [!CAUTION]\n> **" + NAME + " could not finish reviewing commit \`" + short(st.head_sha) + "\`.** [See the run](" + RUN_URL + "). A usage limit on the Claude plan is the usual cause; comment \`@claude review\` to retry.";
-    await gh("PATCH", "/repos/" + REPO + "/issues/comments/" + st.walkthrough_id, { body: withStatus(data.body, note) });
+  const wt = await findWalkthrough();
+  if (wt) {
+    const note = "> [!CAUTION]\n> **" + NAME + " could not finish reviewing commit \`" + short(env.HEAD_SHA) + "\`.** [See the run](" + RUN_URL + "). A usage limit on the Claude plan is the usual cause; comment \`@claude review\` to retry.";
+    await gh("PATCH", "/repos/" + REPO + "/issues/comments/" + wt.id, { body: withStatus(wt.body, note) });
   }
+}
+
+// ---------------------------------------------------------------- sanitize
+// Runs in the pull request checkout before Claude starts, on every trigger. Claude Code
+// loads instructions, settings, MCP servers and hooks from the working tree, so the PR's
+// copies are removed and the base branch's copies (trusted) put back. On pull request
+// events claude-code-action does the same for the root paths; manual runs rely on this.
+function isAgentConfig(p) {
+  const parts = p.split("/");
+  return AGENT_CONFIG_ROOT.includes(parts[0]) || AGENT_CONFIG_NAMES.includes(parts[parts.length - 1]) || parts.slice(0, -1).includes(".claude");
+}
+
+function sanitize() {
+  const base = env.BASE_SHA;
+  const list = (...args) => git(...args).split("\0").filter(Boolean);
+  const removed = list("ls-files", "-z").filter(isAgentConfig);
+  for (const p of [...AGENT_CONFIG_ROOT, ...removed]) rmSync(p, { recursive: true, force: true });
+  let restored = [];
+  let baseOk = false;
+  if (base) { try { git("cat-file", "-e", base + "^{commit}"); baseOk = true; } catch {} }
+  if (baseOk) {
+    restored = list("ls-tree", "-r", "-z", "--name-only", base).filter(isAgentConfig);
+    for (let i = 0; i < restored.length; i += 200) {
+      git("-c", "core.hooksPath=/dev/null", "checkout", base, "--", ...restored.slice(i, i + 200));
+    }
+  } else {
+    console.log("::warning::Base commit " + (base || "(none)") + " is not available; agent configuration was removed and not restored.");
+  }
+  console.log("Removed " + removed.length + " agent configuration file(s) from the pull request checkout; restored " + restored.length + " from base " + short(base) + ".");
 }
 
 function dryRunSummary() {
@@ -685,6 +753,6 @@ function dryRunSummary() {
 }
 
 const cmd = process.argv[2];
-const fn = { start, gather, finish, fail }[cmd];
-if (!fn) { console.error("usage: review.mjs start|gather|finish|fail"); process.exit(2); }
-fn().then(() => dryRunSummary()).catch((e) => { console.error(e.stack || String(e)); process.exit(1); });
+const fn = { start, gather, sanitize, finish, fail }[cmd];
+if (!fn) { console.error("usage: review.mjs start|gather|sanitize|finish|fail"); process.exit(2); }
+Promise.resolve().then(fn).then(() => dryRunSummary()).catch((e) => { console.error(e.stack || String(e)); process.exit(1); });
