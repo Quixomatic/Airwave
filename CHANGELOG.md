@@ -4,7 +4,10 @@ All notable changes to Airwave are documented here.
 
 ## [0.17.21] - 2026-12-24
 
-Release plumbing only: no app changes.
+Social links on the marketing site and docs, plus release plumbing. No server or TV app changes.
+
+### Site
+- **Social links in the site chrome.** The marketing footer and the docs sidebar footer now show GitHub, X, YouTube and TikTok links, in that order. The home page header keeps only the GitHub icon.
 
 ### Under the hood
 - **Vercel deploys only `main`.** Pushes to other branches no longer create site deployments (#159).
