@@ -7,6 +7,7 @@ A self-run pull request reviewer. `.github/workflows/pr-review.yml` runs Claude 
 - Once, when a pull request is opened ready for review or a draft is marked ready.
 - Again only when a maintainer (owner, member or collaborator with write access) comments `@claude review`. Any text after the phrase is passed to the reviewer as a note.
 - Never on pushes, and never on pull requests from forks.
+- Never for bots, except the Capy App (`capy-ai[bot]`): a pull request it opens ready or marks ready is reviewed like a maintainer's.
 
 A re-review focuses new findings on the commits since the last reviewed one, and resolves its own earlier threads that the code now fixes (or that a maintainer reply settled).
 
@@ -34,9 +35,11 @@ Override them for one run with the *model* and *effort* inputs of **Run workflow
 
 The workflow has three jobs. **prepare** checks the trigger and posts the check run and the in-progress comment. **review** runs Claude with read-only tools and the read-only job token, and hands over only its JSON result. **post** runs on a fresh runner that never ran Claude or checked out the pull request head, mints the App token and posts the review. (On a ready-for-review trigger its scripts still come from the pull request's merge commit, like any `pull_request` workflow.) The App has contents write only because GitHub requires it to resolve review threads; a separate token with that permission is minted only in the post job, just for resolving threads.
 
+Before Claude starts, the review job replaces the pull request's agent configuration (`CLAUDE.md`, `AGENTS.md` and `CLAUDE.local.md` at any depth, `.claude/` directories, and `.mcp.json`, `.claude.json`, `.gitmodules`, `.ripgreprc`, `.husky` at the root) with the default branch's copies, on every trigger, so the pull request cannot instruct or configure its reviewer. On pull request events claude-code-action then restores the root paths from the pull request's base branch; for a stacked pull request that is the parent branch, but on those events the pull request's own workflow runs anyway.
+
 On a comment trigger, the workflow, prompt and script come from the default branch, so a pull request cannot change how it is reviewed. On a ready-for-review trigger they come from the pull request, as with any `pull_request` workflow, which is why only same-repository pull requests run.
 
-To try it without posting anything, use **Actions → Airwave Review → Run workflow** with a pull request number and *dry run* ticked: the rendered walkthrough, review and inline comments appear in the run summary. (GitHub shows that button once the workflow is on the default branch.) The script also runs locally with `DRY_RUN=1`.
+To try it without posting anything, use **Actions → Airwave Review → Run workflow** with a pull request number and *dry run* ticked: the rendered walkthrough, review and inline comments appear in the run summary. (GitHub shows that button once the workflow is on the default branch.) The script also runs locally with `DRY_RUN=1`, and `node --test .github/review/review.test.mjs` runs its tests against a mock GitHub API (run them by hand; no workflow runs them). Dry runs get their own concurrency group, so they never replace a queued review.
 
 ## One-time setup
 

@@ -27,6 +27,11 @@ name: Airwave Review
 # Security:
 # - Uses pull_request (never pull_request_target): fork PRs get no secrets, and the
 #   jobs skip them anyway. Only same-repository PRs, whose branches need write access, run.
+# - Bots get no review, except the Capy App (capy-ai[bot]) opening a PR or marking it ready.
+# - Before Claude starts, the PR's agent configuration (CLAUDE.md, AGENTS.md, .claude/,
+#   .mcp.json and the like) is replaced with the default branch's, on every trigger. On
+#   pull_request events the action then restores the root paths from the PR's base branch,
+#   which for a stacked PR is the parent branch; that event already runs the PR's workflow.
 # - Comment triggers need an OWNER/MEMBER/COLLABORATOR author; the action re-checks
 #   write access. Instructions, schema and the posting script come from the workflow's
 #   own commit (the default branch for comments), never from the PR checkout.
@@ -64,17 +69,21 @@ permissions:
   pull-requests: read
   issues: read
 
-# Only runs that can start a review share the per-PR group. Every other event (an
-# ordinary comment, a bot comment, a draft opening) gets its own group, so it cannot
-# replace a review that is queued behind a running one.
+# Only runs that can post a review share the per-PR group. Every other event (an
+# ordinary comment, a bot comment, a draft opening, a dry run) gets its own group, so it
+# cannot replace a review that is queued behind a running one.
+#
+# Bots: only the Capy App (capy-ai[bot]) may open a pull request or mark it ready and get
+# a review; it is the one bot trusted here, as author and as the event's sender.
 concurrency:
   group: >-
     airwave-review-${{
-      (github.event_name == 'workflow_dispatch'
+      ((github.event_name == 'workflow_dispatch' && !inputs.dry_run)
         || (github.event_name == 'pull_request'
           && !github.event.pull_request.draft
           && github.event.pull_request.head.repo.full_name == github.repository
-          && github.event.pull_request.user.type != 'Bot')
+          && (github.event.pull_request.user.type != 'Bot' || github.event.pull_request.user.login == 'capy-ai[bot]')
+          && (github.event.sender.type != 'Bot' || github.event.sender.login == 'capy-ai[bot]'))
         || (github.event_name == 'issue_comment'
           && github.event.issue.pull_request
           && github.event.issue.state == 'open'
@@ -82,6 +91,7 @@ concurrency:
           && contains(github.event.comment.body, '@claude review')
           && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)))
       && format('pr-{0}', github.event.pull_request.number || github.event.issue.number || inputs.pr_number)
+      || (github.event_name == 'workflow_dispatch' && format('dry-run-{0}', github.run_id))
       || format('skip-{0}', github.run_id)
     }}
   cancel-in-progress: false
@@ -99,7 +109,8 @@ jobs:
       (github.event_name == 'pull_request'
         && !github.event.pull_request.draft
         && github.event.pull_request.head.repo.full_name == github.repository
-        && github.event.pull_request.user.type != 'Bot')
+        && (github.event.pull_request.user.type != 'Bot' || github.event.pull_request.user.login == 'capy-ai[bot]')
+        && (github.event.sender.type != 'Bot' || github.event.sender.login == 'capy-ai[bot]'))
       || (github.event_name == 'issue_comment'
         && github.event.issue.pull_request
         && github.event.issue.state == 'open'
@@ -112,6 +123,7 @@ jobs:
     outputs:
       skip: ${{ steps.pr.outputs.skip }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
+      config_sha: ${{ steps.pr.outputs.config_sha }}
       trigger: ${{ steps.pr.outputs.trigger }}
       note: ${{ steps.start.outputs.note }}
       model: ${{ steps.start.outputs.model }}
@@ -146,6 +158,10 @@ jobs:
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "head_sha=$(jq -r .head.sha <<<"$pr")" >> "$GITHUB_OUTPUT"
+          default_branch=$(jq -r .base.repo.default_branch <<<"$pr")
+          config_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$default_branch" --jq .sha)
+          [ -n "$config_sha" ]
+          echo "config_sha=$config_sha" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             echo "trigger=manual run by $GITHUB_ACTOR${DRY_RUN:+ (dry run)}" >> "$GITHUB_OUTPUT"
           elif [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
@@ -222,11 +238,14 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Claude Code loads project MCP servers, hooks and settings from the working tree.
-      # The action restores these from the base branch on PR events, but not on manual
-      # runs, so drop the PR's copies for every trigger.
-      - name: Remove PR-supplied Claude configuration
-        run: rm -rf .mcp.json .claude .claude.json CLAUDE.local.md
+      # Claude Code loads instructions (CLAUDE.md, AGENTS.md), MCP servers, hooks and
+      # settings from the working tree. The action restores some of these from the base
+      # branch on PR events, but not on manual runs, so every trigger swaps the PR's copies
+      # for the default branch's here, with the trusted script.
+      - name: Replace PR-supplied agent configuration
+        env:
+          CONFIG_SHA: ${{ needs.prepare.outputs.config_sha }}
+        run: node "$TRUSTED_DIR/review.mjs" sanitize
 
       - name: Gather review context
         id: ctx
@@ -246,12 +265,15 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
+          # The action refuses runs a bot started. Only the Capy App is trusted (see the
+          # concurrency comment); the jobs above already refused every other bot.
+          allowed_bots: capy-ai
           prompt: |
             Review pull request #${{ env.PR_NUMBER }} in ${{ github.repository }}.
 
             First read your instructions in ${{ env.TRUSTED_DIR }}/prompt.md and follow them exactly.
             The review context files are in ${{ env.CTX_DIR }} (start with pr.json and diff.patch).
-            The repository is checked out at the pull request head in the current directory.
+            The repository is checked out at the pull request head in the current directory, except agent configuration (CLAUDE.md, CLAUDE.local.md and AGENTS.md at any depth, .claude directories, and .mcp.json, .claude.json, .gitmodules, .ripgreprc and .husky at the root): those hold the default branch's copies. Read the pull request's versions of them with git show ${{ needs.prepare.outputs.head_sha }}:<path> or from the diff.
 
             Return the review only as the structured output. Do not post anything to GitHub.
           claude_args: |
