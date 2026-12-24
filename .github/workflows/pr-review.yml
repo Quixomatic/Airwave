@@ -29,7 +29,9 @@ name: Airwave Review
 #   jobs skip them anyway. Only same-repository PRs, whose branches need write access, run.
 # - Bots get no review, except the Capy App (capy-ai[bot]) opening a PR or marking it ready.
 # - Before Claude starts, the PR's agent configuration (CLAUDE.md, AGENTS.md, .claude/,
-#   .mcp.json and the like) is replaced with the default branch's, on every trigger.
+#   .mcp.json and the like) is replaced with the default branch's, on every trigger. On
+#   pull_request events the action then restores the root paths from the PR's base branch,
+#   which for a stacked PR is the parent branch; that event already runs the PR's workflow.
 # - Comment triggers need an OWNER/MEMBER/COLLABORATOR author; the action re-checks
 #   write access. Instructions, schema and the posting script come from the workflow's
 #   own commit (the default branch for comments), never from the PR checkout.
@@ -157,7 +159,9 @@ jobs:
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "head_sha=$(jq -r .head.sha <<<"$pr")" >> "$GITHUB_OUTPUT"
           default_branch=$(jq -r .base.repo.default_branch <<<"$pr")
-          echo "config_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$default_branch" --jq .sha)" >> "$GITHUB_OUTPUT"
+          config_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$default_branch" --jq .sha)
+          [ -n "$config_sha" ]
+          echo "config_sha=$config_sha" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             echo "trigger=manual run by $GITHUB_ACTOR${DRY_RUN:+ (dry run)}" >> "$GITHUB_OUTPUT"
           elif [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
