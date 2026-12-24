@@ -36,7 +36,7 @@ async function mockApi(handler) {
 
 function run(cmd, api, extraEnv = {}, cwd = HERE) {
   const ctx = extraEnv.CTX_DIR || mkdtempSync(join(tmpdir(), "awr-ctx-"));
-  const out = join(ctx, "github-output");
+  const out = join(mkdtempSync(join(tmpdir(), "awr-out-")), "github-output");
   writeFileSync(out, "");
   const env = {
     PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, TEMP: process.env.TEMP, TMP: process.env.TMP, HOME: process.env.HOME,
@@ -81,17 +81,17 @@ test("fail finds and closes this run's check when no id was handed over", async 
   const api = await mockApi(({ method, path, query }) => {
     if (path === "/repos/o/r/commits/" + HEAD + "/check-runs") {
       if (query.get("check_name") !== "Airwave Review") return [400, {}];
-      return [200, { check_runs: query.get("page") === "1" ? others : [ourCheck(88, { status: "completed" }), ourCheck(89)] }];
+      return [200, { check_runs: query.get("page") === "1" ? others : [ourCheck(88, { status: "completed" }), ourCheck(89), ourCheck(90)] }];
     }
-    if (method === "PATCH" && path === "/repos/o/r/check-runs/89") return [200, {}];
+    if (method === "PATCH" && ["/repos/o/r/check-runs/89", "/repos/o/r/check-runs/90"].includes(path)) return [200, {}];
     if (path === "/repos/o/r/issues/1/comments") return [200, []];
   });
   try {
     const f = await run("fail", api, { CHECK_RUN_ID: "" });
     assert.equal(f.code, 0, f.stderr);
     const patches = api.calls.filter((c) => c.method === "PATCH");
-    assert.deepEqual(patches.map((c) => c.path), ["/repos/o/r/check-runs/89"]);
-    assert.equal(patches[0].body.conclusion, "failure");
+    assert.deepEqual(patches.map((c) => c.path), ["/repos/o/r/check-runs/90", "/repos/o/r/check-runs/89"]);
+    assert.ok(patches.every((p) => p.body.conclusion === "failure"));
   } finally { await api.close(); }
 });
 
@@ -105,6 +105,20 @@ test("fail leaves alone a check id that is not this App's check for this commit"
     const f = await run("fail", api, { CHECK_RUN_ID: "5" });
     assert.equal(f.code, 0, f.stderr);
     assert.equal(api.calls.filter((c) => c.method === "PATCH").length, 0);
+  } finally { await api.close(); }
+});
+
+test("a dry-run fail records its requests even when the context directory is missing", async () => {
+  const api = await mockApi(({ path }) => {
+    if (path === "/repos/o/r/check-runs/1") return [404, {}];
+    if (path === "/repos/o/r/commits/" + HEAD + "/check-runs") return [200, { check_runs: [] }];
+    if (path === "/repos/o/r/issues/1/comments") return [200, [{ id: 9, user: { login: BOT }, body: "<!-- airwave-review:walkthrough -->" }]];
+  });
+  const ctx = join(mkdtempSync(join(tmpdir(), "awr-ctx-")), "missing");
+  try {
+    const f = await run("fail", api, { CTX_DIR: ctx, DRY_RUN: "1", CHECK_RUN_ID: "1" });
+    assert.equal(f.code, 0, f.stderr);
+    assert.match(readFileSync(join(ctx, "dry-run.jsonl"), "utf8"), /"\/repos\/o\/r\/issues\/comments\/9"/);
   } finally { await api.close(); }
 });
 
@@ -171,23 +185,23 @@ function repo() {
 }
 const readAt = (dir, p) => (existsSync(join(dir, p)) ? readFileSync(join(dir, p), "utf8") : null);
 
-test("sanitize swaps the PR's agent configuration for the base branch's", async () => {
+test("sanitize swaps the PR's agent configuration for the default branch's", async () => {
   const { dir, commit } = repo();
   const base = commit({ "CLAUDE.md": "base", "AGENTS.md": "base", "apps/site/CLAUDE.md": "base site", ".claude/settings.json": "{}", "src/a.js": "1" });
   commit({
     "CLAUDE.md": "pr", "AGENTS.md": null, ".mcp.json": "{}", ".claude/settings.json": "{\"hooks\":1}", ".claude/agents/x.md": "pr",
     "apps/site/CLAUDE.md": "pr site", "apps/x/AGENTS.md": "pr", "apps/x/CLAUDE.local.md": "pr", "apps/x/.claude/settings.json": "pr",
-    ".husky/pre-commit": "pr", ".gitmodules": "pr", "src/a.js": "2",
+    ".husky/pre-commit": "pr", ".gitmodules": "pr", "apps/y/.claude": "../../payload", "src/a.js": "2",
   }, base);
   const api = await mockApi(() => undefined);
   try {
-    const s = await run("sanitize", api, { BASE_SHA: base }, dir);
+    const s = await run("sanitize", api, { CONFIG_SHA: base }, dir);
     assert.equal(s.code, 0, s.stderr);
     assert.equal(readAt(dir, "CLAUDE.md"), "base");
     assert.equal(readAt(dir, "AGENTS.md"), "base");
     assert.equal(readAt(dir, "apps/site/CLAUDE.md"), "base site");
     assert.equal(readAt(dir, ".claude/settings.json"), "{}");
-    for (const p of [".mcp.json", ".claude/agents/x.md", "apps/x/AGENTS.md", "apps/x/CLAUDE.local.md", "apps/x/.claude/settings.json", ".husky/pre-commit", ".gitmodules"]) {
+    for (const p of [".mcp.json", ".claude/agents/x.md", "apps/x/AGENTS.md", "apps/x/CLAUDE.local.md", "apps/x/.claude/settings.json", "apps/y/.claude", ".husky/pre-commit", ".gitmodules"]) {
       assert.equal(readAt(dir, p), null, p + " should be gone");
     }
     assert.equal(readAt(dir, "src/a.js"), "2", "other files keep the PR's content");
@@ -200,7 +214,7 @@ test("sanitize removes everything when the base commit is unavailable", async ()
   commit({ "CLAUDE.md": "pr", "apps/x/AGENTS.md": "pr", "src/a.js": "1" });
   const api = await mockApi(() => undefined);
   try {
-    const s = await run("sanitize", api, { BASE_SHA: "b".repeat(40) }, dir);
+    const s = await run("sanitize", api, { CONFIG_SHA: "b".repeat(40) }, dir);
     assert.equal(s.code, 0, s.stderr);
     assert.equal(readAt(dir, "CLAUDE.md"), null);
     assert.equal(readAt(dir, "apps/x/AGENTS.md"), null);
@@ -231,7 +245,7 @@ test("gather reads every page of comments, review threads and thread comments", 
       }
       const page = v.c === null
         ? { pageInfo: { hasNextPage: true, endCursor: "t1" }, nodes: [thread("T1", [finding(1)], "c1")] }
-        : { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [thread("T2", [finding(2), reply(3)])] };
+        : { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [thread("T2", [finding(2), reply(3)]), thread("H1", [reply(4)], "h1"), { ...thread("R1", [finding(5)], "r1"), isResolved: true }] };
       return [200, { data: { repository: { pullRequest: { reviewThreads: page } } } }];
     }
   });

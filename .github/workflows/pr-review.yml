@@ -29,7 +29,7 @@ name: Airwave Review
 #   jobs skip them anyway. Only same-repository PRs, whose branches need write access, run.
 # - Bots get no review, except the Capy App (capy-ai[bot]) opening a PR or marking it ready.
 # - Before Claude starts, the PR's agent configuration (CLAUDE.md, AGENTS.md, .claude/,
-#   .mcp.json and the like) is replaced with the base branch's, on every trigger.
+#   .mcp.json and the like) is replaced with the default branch's, on every trigger.
 # - Comment triggers need an OWNER/MEMBER/COLLABORATOR author; the action re-checks
 #   write access. Instructions, schema and the posting script come from the workflow's
 #   own commit (the default branch for comments), never from the PR checkout.
@@ -121,7 +121,7 @@ jobs:
     outputs:
       skip: ${{ steps.pr.outputs.skip }}
       head_sha: ${{ steps.pr.outputs.head_sha }}
-      base_sha: ${{ steps.pr.outputs.base_sha }}
+      config_sha: ${{ steps.pr.outputs.config_sha }}
       trigger: ${{ steps.pr.outputs.trigger }}
       note: ${{ steps.start.outputs.note }}
       model: ${{ steps.start.outputs.model }}
@@ -156,7 +156,8 @@ jobs:
           fi
           echo "skip=false" >> "$GITHUB_OUTPUT"
           echo "head_sha=$(jq -r .head.sha <<<"$pr")" >> "$GITHUB_OUTPUT"
-          echo "base_sha=$(jq -r .base.sha <<<"$pr")" >> "$GITHUB_OUTPUT"
+          default_branch=$(jq -r .base.repo.default_branch <<<"$pr")
+          echo "config_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$default_branch" --jq .sha)" >> "$GITHUB_OUTPUT"
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             echo "trigger=manual run by $GITHUB_ACTOR${DRY_RUN:+ (dry run)}" >> "$GITHUB_OUTPUT"
           elif [ "$GITHUB_EVENT_NAME" = "issue_comment" ]; then
@@ -234,12 +235,12 @@ jobs:
           persist-credentials: false
 
       # Claude Code loads instructions (CLAUDE.md, AGENTS.md), MCP servers, hooks and
-      # settings from the working tree. The action restores these from the base branch on
-      # PR events, but not on manual runs, so every trigger swaps the PR's copies for the
-      # base branch's here, with the trusted script.
+      # settings from the working tree. The action restores some of these from the base
+      # branch on PR events, but not on manual runs, so every trigger swaps the PR's copies
+      # for the default branch's here, with the trusted script.
       - name: Replace PR-supplied agent configuration
         env:
-          BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+          CONFIG_SHA: ${{ needs.prepare.outputs.config_sha }}
         run: node "$TRUSTED_DIR/review.mjs" sanitize
 
       - name: Gather review context
@@ -268,7 +269,7 @@ jobs:
 
             First read your instructions in ${{ env.TRUSTED_DIR }}/prompt.md and follow them exactly.
             The review context files are in ${{ env.CTX_DIR }} (start with pr.json and diff.patch).
-            The repository is checked out at the pull request head in the current directory.
+            The repository is checked out at the pull request head in the current directory, except agent configuration (CLAUDE.md, CLAUDE.local.md and AGENTS.md at any depth, .claude directories, and .mcp.json, .claude.json, .gitmodules, .ripgreprc and .husky at the root): those hold the default branch's copies. Read the pull request's versions of them with git show ${{ needs.prepare.outputs.head_sha }}:<path> or from the diff.
 
             Return the review only as the structured output. Do not post anything to GitHub.
           claude_args: |

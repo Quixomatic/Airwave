@@ -43,6 +43,7 @@ const AGENT_CONFIG_NAMES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"];
 
 async function gh(method, path, body, { allow = [], token = env.GH_TOKEN } = {}) {
   if (env.DRY_RUN && method !== "GET" && !path.endsWith("/graphql")) {
+    mkdirSync(CTX, { recursive: true });
     const f = join(CTX, "dry-run.jsonl");
     appendFileSync(f, JSON.stringify({ method, path, body }) + "\n");
     return { status: 200, data: { id: 1, html_url: "https://example.invalid/review" } };
@@ -274,7 +275,11 @@ async function priorThreads() {
     if (!page.pageInfo.hasNextPage) break;
     cursor = page.pageInfo.endCursor;
   }
-  for (const t of threads) {
+  const ours = threads.filter((t) => {
+    const first = t.comments.nodes[0];
+    return !t.isResolved && isBot(first?.author?.login) && first.body.includes(MARK.finding);
+  });
+  for (const t of ours) {
     let info = t.comments.pageInfo;
     for (let i = 1; info?.hasNextPage && i < MAX_PAGES; i++) {
       const d = await graphql(
@@ -284,13 +289,9 @@ async function priorThreads() {
       t.comments.nodes.push(...d.node.comments.nodes);
       info = d.node.comments.pageInfo;
     }
+    if (info?.hasNextPage) console.log("::warning::Review thread " + t.id + " has more than " + MAX_PAGES * 100 + " comments; the rest were not read.");
   }
-  return threads
-    .filter((t) => !t.isResolved)
-    .filter((t) => {
-      const first = t.comments.nodes[0];
-      return isBot(first?.author?.login) && first.body.includes(MARK.finding);
-    })
+  return ours
     .map((t) => ({
       thread_id: t.id,
       first_id: t.comments.nodes[0].databaseId,
@@ -573,24 +574,26 @@ function readResult() {
 async function liveState() {
   const st = loadState();
   st.head_sha = env.HEAD_SHA;
-  st.check_run_id = await ownCheckRun();
+  st.check_run_id = (await ownCheckRuns())[0] || null;
   const wt = await findWalkthrough();
   st.walkthrough_id = wt?.id || null;
   if (env.DRY_RUN && !st.walkthrough_id) st.walkthrough_id = loadState().walkthrough_id;
   return st;
 }
 
-// This run's check: the id prepare handed over, checked against GitHub, or, when prepare
-// failed before handing it over, the unfinished check of ours that links to this run.
-async function ownCheckRun() {
+// This run's checks, newest first: the id prepare handed over, checked against GitHub, or,
+// when prepare failed before handing it over, the unfinished checks of ours that link to
+// this run. Attempts of a run are sequential, so an unfinished check from an earlier
+// attempt is abandoned and closing it too is right.
+async function ownCheckRuns() {
   const ours = (c) => c.app?.slug + "[bot]" === BOT && c.head_sha === env.HEAD_SHA && c.name === CHECK_NAME;
   if (env.CHECK_RUN_ID) {
     const { status, data } = await gh("GET", "/repos/" + REPO + "/check-runs/" + env.CHECK_RUN_ID, undefined, { allow: [404] });
-    if (status === 200 && ours(data)) return data.id;
+    if (status === 200 && ours(data)) return [data.id];
   }
-  if (!env.HEAD_SHA || !RUN_URL) return null;
+  if (!env.HEAD_SHA || !RUN_URL) return [];
   const runs = await paginate("/repos/" + REPO + "/commits/" + env.HEAD_SHA + "/check-runs?check_name=" + encodeURIComponent(CHECK_NAME), "check_runs");
-  return runs.find((c) => ours(c) && c.details_url === RUN_URL && c.status !== "completed")?.id || null;
+  return runs.filter((c) => ours(c) && c.details_url === RUN_URL && c.status !== "completed").map((c) => c.id).sort((a, b) => b - a);
 }
 
 async function finish() {
@@ -691,17 +694,16 @@ async function settleThreads(prior) {
 // ---------------------------------------------------------------- fail
 // Closes the check before touching anything else, so a failure here cannot leave it in progress.
 async function fail() {
-  const checkId = await ownCheckRun();
-  if (checkId) {
+  const checkIds = await ownCheckRuns();
+  for (const checkId of checkIds) {
     await gh("PATCH", "/repos/" + REPO + "/check-runs/" + checkId, {
       status: "completed",
       conclusion: "failure",
       completed_at: new Date().toISOString(),
       output: { title: "Review failed", summary: NAME + " could not finish this review. [See the run](" + RUN_URL + ")." },
     });
-  } else {
-    console.log("::warning::No unfinished " + CHECK_NAME + " check for this run was found.");
   }
+  if (!checkIds.length) console.log("::warning::No unfinished " + CHECK_NAME + " check for this run was found.");
   const wt = await findWalkthrough();
   if (wt) {
     const note = "> [!CAUTION]\n> **" + NAME + " could not finish reviewing commit \`" + short(env.HEAD_SHA) + "\`.** [See the run](" + RUN_URL + "). A usage limit on the Claude plan is the usual cause; comment \`@claude review\` to retry.";
@@ -712,15 +714,15 @@ async function fail() {
 // ---------------------------------------------------------------- sanitize
 // Runs in the pull request checkout before Claude starts, on every trigger. Claude Code
 // loads instructions, settings, MCP servers and hooks from the working tree, so the PR's
-// copies are removed and the base branch's copies (trusted) put back. On pull request
-// events claude-code-action does the same for the root paths; manual runs rely on this.
+// copies are removed and the default branch's copies put back. The pull request's base
+// branch is not used: for a stacked pull request it is another unreviewed branch.
 function isAgentConfig(p) {
   const parts = p.split("/");
-  return AGENT_CONFIG_ROOT.includes(parts[0]) || AGENT_CONFIG_NAMES.includes(parts[parts.length - 1]) || parts.slice(0, -1).includes(".claude");
+  return AGENT_CONFIG_ROOT.includes(parts[0]) || AGENT_CONFIG_NAMES.includes(parts[parts.length - 1]) || parts.includes(".claude");
 }
 
 function sanitize() {
-  const base = env.BASE_SHA;
+  const base = env.CONFIG_SHA;
   const list = (...args) => git(...args).split("\0").filter(Boolean);
   const removed = list("ls-files", "-z").filter(isAgentConfig);
   for (const p of [...AGENT_CONFIG_ROOT, ...removed]) rmSync(p, { recursive: true, force: true });
