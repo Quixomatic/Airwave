@@ -2,6 +2,14 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.21] - 2026-12-24
+
+Release plumbing only: no app changes.
+
+### Under the hood
+- **Vercel deploys only `main`.** Pushes to other branches no longer create site deployments (#159).
+- **Airwave Review fixes (#160).** Agent configuration files (CLAUDE.md, AGENTS.md, `.claude/`, `.mcp.json` and the like) are replaced with the default branch's copies on every trigger, not only PR events. Dry runs have their own concurrency group, so they no longer cancel real reviews. A failed run closes its check instead of leaving it in progress. Code fences in review context can't be broken by backticks in the quoted code. Review-thread comments are paginated. PRs the Capy app opens or marks ready now get reviewed.
+
 ## [0.17.20] - 2026-12-21
 
 Self-hosting docs and compose fixes: a Docker install built from the docs no longer restart-loops, and the Quick Start now really starts from zero.
