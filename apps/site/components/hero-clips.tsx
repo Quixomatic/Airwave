@@ -1,15 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Play, Pause } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Clip } from "@/components/clip-carousel";
 import { GlassFrame } from "@/components/hero-glass";
+import { ReelVideo } from "@/components/reel-video";
 
 /**
  * The hero media: the demo clip reel inside the glass frame, with a story-style segmented progress indicator
  * just below the frame and a small circular play/pause button to its right. Autoplaying + muted; each clip
- * advances when it ends. `className` positions the whole unit; `frameClassName` tweaks the frame itself.
+ * advances when it ends; see ReelVideo for when it loads and pauses. `className` positions the whole unit;
+ * `frameClassName` tweaks the frame itself.
  */
 export function HeroClipReel({
   clips,
@@ -25,38 +27,23 @@ export function HeroClipReel({
   const [active, setActive] = useState(0);
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
 
   const go = (i: number) => {
     setProgress(0);
     setActive(((i % clips.length) + clips.length) % clips.length);
   };
 
-  const toggle = () => {
-    const v = videoRef.current;
-    if (!v) return;
-    if (v.paused) {
-      v.play().catch(() => {});
-      setPaused(false);
-    } else {
-      v.pause();
-      setPaused(true);
-    }
-  };
+  const toggle = () => setPaused((p) => !p);
 
   return (
     <div className={className}>
       <GlassFrame className={frameClassName}>
-        {/* key={active} remounts the video on slide change so the new clip restarts (+ autoplays unless paused). */}
-        <video
-          key={active}
-          ref={videoRef}
-          src={clips[active].src}
+        <ReelVideo
+          srcs={clips.map((c) => c.src)}
+          index={active}
+          paused={paused}
+          onBlocked={() => setPaused(true)}
           poster={poster}
-          autoPlay={!paused}
-          muted
-          playsInline
-          preload="auto"
           aria-hidden
           onTimeUpdate={(e) => {
             const v = e.currentTarget;

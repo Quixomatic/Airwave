@@ -2,13 +2,15 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/cn";
+import { ReelVideo } from "@/components/reel-video";
 
 export type Clip = { src: string; label?: string; title?: string; subtitle?: string };
 
 /**
  * A timed clip carousel with a story-style segmented progress indicator (Instagram/Apple style): the active
  * segment is a little bar that fills as the clip plays, the others are dots. Advances automatically when each
- * clip ends (so the bar tracks each clip's real length); click a segment to jump. Autoplaying + muted.
+ * clip ends (so the bar tracks each clip's real length); click a segment to jump. Autoplaying + muted; see
+ * ReelVideo for when it loads and pauses.
  *
  * Two layouts:
  * - `bar` (default): just the player, with the indicator centered underneath.
@@ -20,15 +22,20 @@ export function ClipCarousel({
   className,
   variant = "bar",
   poster,
+  paused,
 }: {
   clips: Clip[];
   className?: string;
   variant?: "bar" | "split" | "bare";
   /** A fallback image shown until the clips are ready (and between remounts) — used by the `bare` variant. */
   poster?: string;
+  /** Hold the reel (e.g. while something covers it). */
+  paused?: boolean;
 }) {
   const [active, setActive] = useState(0);
   const [progress, setProgress] = useState(0);
+
+  const srcs = clips.map((c) => c.src);
 
   const go = (i: number) => {
     setProgress(0);
@@ -39,14 +46,11 @@ export function ClipCarousel({
   // it quietly cycles through them. `className` positions/styles the element (it IS the video).
   if (variant === "bare") {
     return (
-      <video
-        key={active}
-        src={clips[active].src}
+      <ReelVideo
+        srcs={srcs}
+        index={active}
+        paused={paused}
         poster={poster}
-        autoPlay
-        muted
-        playsInline
-        preload="auto"
         aria-hidden
         onEnded={() => go(active + 1)}
         className={cn("aspect-video object-cover", className)}
@@ -54,23 +58,19 @@ export function ClipCarousel({
     );
   }
 
-  // key={active} remounts the video on slide change so the new clip restarts + autoplays.
   const video = (
-    <video
-      key={active}
-      src={clips[active].src}
-      autoPlay
-      muted
-      playsInline
-      preload="auto"
+    <ReelVideo
+      srcs={srcs}
+      index={active}
+      paused={paused}
       aria-label={clips[active].label ?? clips[active].title}
       onTimeUpdate={(e) => {
         const v = e.currentTarget;
         if (v.duration) setProgress(v.currentTime / v.duration);
       }}
       onEnded={() => go(active + 1)}
-      // Fixed 16:9 box reserves the height even while the next clip loads, so remounting on each slide
-      // change never collapses the element and shifts the page layout.
+      // Fixed 16:9 box reserves the height even while the next clip loads, so a slide change never collapses
+      // the element and shifts the page layout.
       className="aspect-video w-full bg-black object-cover"
     />
   );

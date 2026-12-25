@@ -31,6 +31,7 @@ export function HeroPromo({
         variant="bare"
         poster={poster}
         clips={clips}
+        paused={ready}
         className={cn(
           "absolute inset-0 h-full w-full transition-opacity duration-700",
           ready ? "opacity-0" : "opacity-100",

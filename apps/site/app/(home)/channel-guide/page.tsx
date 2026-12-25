@@ -1,4 +1,5 @@
 import { cn } from "@/lib/cn";
+import { demo } from "@/lib/media";
 import { card, Pill, SectionHeader, Wide } from "@/components/landing";
 import { ScrollReveal } from "@/components/scroll-reveal";
 import { ClipCarousel, type Clip } from "@/components/clip-carousel";
@@ -12,32 +13,32 @@ export const metadata = {
 // The split carousel narrates a few marquee features as each clip plays.
 const GUIDE_CLIPS: Clip[] = [
   {
-    src: "/demos/guide-surf.mp4",
+    src: demo("guide-surf"),
     title: "A grid you surf.",
     subtitle: "Channels down the side, what's-on across the top, and a live playhead marking now. Arrow to a channel and you join it mid-program — exactly where it is on the shared timeline.",
   },
   {
-    src: "/demos/restart.mp4",
+    src: demo("restart"),
     title: "A DVR scrubber.",
     subtitle: "Scrub back within the live buffer or restart the current program from the top, DVR-style. You just can't jump ahead of live, so every viewer stays on the same moment.",
   },
   {
-    src: "/demos/mini-player.mp4",
+    src: demo("mini-player"),
     title: "A mini player.",
     subtitle: "Keep watching in the corner while you browse the guide. Press OK or the green button to pop straight back to your show, right where it left off.",
   },
   {
-    src: "/demos/dvr-bumper.mp4",
+    src: demo("dvr-bumper"),
     title: "Bumpers between shows.",
     subtitle: "Programs don't cut to black. Between them, Airwave plays “Up Next” cards with blurred cover art, a countdown, and an optional ambient-music bed, so one show flows into the next.",
   },
   {
-    src: "/demos/lenses.mp4",
+    src: demo("lenses"),
     title: "Filter lenses.",
     subtitle: "Packages become lenses in the guide sidebar — Favorites, Recents, and one per package — so a viewer can narrow a big lineup to just what they want.",
   },
   {
-    src: "/demos/channel-surf.mp4",
+    src: demo("channel-surf"),
     title: "Channel surfing.",
     subtitle: "Channel up/down steps the lineup without leaving what's playing, and a channel-surf overlay jumps straight to another channel — the muscle memory of a real remote.",
   },
