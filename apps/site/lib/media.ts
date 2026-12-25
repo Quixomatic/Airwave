@@ -2,7 +2,7 @@
  * Heavy site media (the demo clips) lives in the `airwave-media` Cloudflare R2 bucket, not in `public/`, so it
  * isn't billed as Vercel transfer. Object keys carry a content hash and are served with
  * `Cache-Control: public, max-age=31536000, immutable`, so a browser fetches each clip once.
- * Upload new or changed clips with `node apps/site/scripts/upload-media.mjs` and paste its output below.
+ * Upload new or changed clips with `bun apps/site/scripts/upload-media.mjs` and paste its output below.
  */
 export const MEDIA_ORIGIN = "https://airwave-media.turboforge.io";
 

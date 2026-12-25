@@ -1,9 +1,9 @@
 // Uploads the demo clips in apps/site/media/demos to the `airwave-media` R2 bucket under content-hashed keys
 // (demos/<name>.<sha256:10>.mp4) with a one-year immutable Cache-Control, then prints the DEMO_FILES map to
 // paste into lib/media.ts. Needs a wrangler login on James's Cloudflare account (`pnpm dlx wrangler login`).
-//   node apps/site/scripts/upload-media.mjs             upload, then print the map
-//   node apps/site/scripts/upload-media.mjs --dry-run   print the map only
-//   node apps/site/scripts/upload-media.mjs --check     fail unless lib/media.ts matches media/demos and every
+//   bun apps/site/scripts/upload-media.mjs             upload, then print the map
+//   bun apps/site/scripts/upload-media.mjs --dry-run   print the map only
+//   bun apps/site/scripts/upload-media.mjs --check     fail unless lib/media.ts matches media/demos and every
 //                                                       published URL serves the clip (add --offline to skip
 //                                                       the network part); also `pnpm --filter site check-media`
 

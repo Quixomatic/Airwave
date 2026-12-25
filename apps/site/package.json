@@ -10,7 +10,7 @@
     "start": "next start -p 3004",
     "postinstall": "fumadocs-mdx",
     "check-types": "tsc --noEmit",
-    "check-media": "node scripts/upload-media.mjs --check"
+    "check-media": "bun scripts/upload-media.mjs --check"
   },
   "dependencies": {
     "@fuma-comment/react": "^1.5.1",
