@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { demo } from "@/lib/media";
 import { Pill, SectionHeader, Wide } from "@/components/landing";
 import { ScrollReveal } from "@/components/scroll-reveal";
 import { ClipCarousel } from "@/components/clip-carousel";
@@ -22,7 +23,7 @@ const GROUPS: { eyebrow: string; title: string; media: Media; features: Feature[
   {
     eyebrow: "Watching",
     title: "It feels like live TV, because it is.",
-    media: { video: "/demos/guide-surf.mp4", alt: "Surfing the Airwave channel guide" },
+    media: { video: demo("guide-surf"), alt: "Surfing the Airwave channel guide" },
     features: [
       { icon: Tv, title: "A real channel guide", body: "A grid guide you surf like cable. Every viewer sees the same thing at the same wall-clock moment — channels laid onto a deterministic, always-on timeline." },
       { icon: Rewind, title: "Live offset + DVR", body: "You join whatever's on now, mid-program, at the right offset — then scrub back within the live buffer. You can't skip ahead; that's the point." },
@@ -33,7 +34,7 @@ const GROUPS: { eyebrow: string; title: string; media: Media; features: Feature[
   {
     eyebrow: "Building",
     title: "Author a lineup, or let it author itself.",
-    media: { video: "/demos/filtered-pick.mp4", alt: "Authoring a channel from a metadata filter" },
+    media: { video: demo("filtered-pick"), alt: "Authoring a channel from a metadata filter" },
     features: [
       { icon: Filter, title: "Filter-based channels", body: "Define a channel by a metadata filter — genre, year, network, cast, resolution, “added in the last N days” — with a live preview of what resolves." },
       { icon: Shuffle, title: "Ordering & strategies", body: "Shuffle, sort, or layer grouping/rotation strategies on top: marathons, round-robins, length-aware blocks, and no-repeat windows." },
@@ -45,7 +46,7 @@ const GROUPS: { eyebrow: string; title: string; media: Media; features: Feature[
   {
     eyebrow: "Playback",
     title: "Plays your files as-is, wherever it can.",
-    media: { video: "/demos/tune-in-info.mp4", alt: "Program info showing direct-play of the original file" },
+    media: { video: demo("tune-in-info"), alt: "Program info showing direct-play of the original file" },
     features: [
       { icon: MonitorPlay, title: "Direct-play first", body: "Streams straight from your Plex and plays the original file natively — 4K HEVC, HDR, multichannel audio — falling back to transcode only when a device can't decode it." },
       { icon: Gauge, title: "Real capability measurement", body: "Each device runs a short diagnostic that measures what it can actually decode, instead of guessing from a device profile. Accurate, per-device." },
@@ -66,14 +67,14 @@ const GROUPS: { eyebrow: string; title: string; media: Media; features: Feature[
 
 // The hero carousel cycles through every clip (story-style progress indicator).
 const HERO_CLIPS = [
-  { src: "/demos/guide-surf.mp4", label: "Surf the guide" },
-  { src: "/demos/tune-in-info.mp4", label: "Program info" },
-  { src: "/demos/channel-surf.mp4", label: "Channel surf" },
-  { src: "/demos/restart.mp4", label: "Start over" },
-  { src: "/demos/dvr-bumper.mp4", label: "DVR + bumper" },
-  { src: "/demos/mini-player.mp4", label: "Mini player" },
-  { src: "/demos/lenses.mp4", label: "Filter lenses" },
-  { src: "/demos/filtered-pick.mp4", label: "Filtered pick" },
+  { src: demo("guide-surf"), label: "Surf the guide" },
+  { src: demo("tune-in-info"), label: "Program info" },
+  { src: demo("channel-surf"), label: "Channel surf" },
+  { src: demo("restart"), label: "Start over" },
+  { src: demo("dvr-bumper"), label: "DVR + bumper" },
+  { src: demo("mini-player"), label: "Mini player" },
+  { src: demo("lenses"), label: "Filter lenses" },
+  { src: demo("filtered-pick"), label: "Filtered pick" },
 ];
 
 function FeatureRow({ icon: Icon, title, body }: Feature) {

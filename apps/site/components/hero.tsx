@@ -4,6 +4,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { FaGithub } from "react-icons/fa";
 import { cn } from "@/lib/cn";
+import { demo } from "@/lib/media";
 import { button } from "@/components/landing";
 import { Wide } from "@/components/landing";
 import { ClipCarousel } from "@/components/clip-carousel";
@@ -15,14 +16,14 @@ import type { HeroDownloads } from "@/lib/releases";
 
 // The hero clip reel — the same demo clips as the features page carousel; the guide screenshot is the poster.
 export const HERO_REEL = [
-  { src: "/demos/guide-surf.mp4", label: "Surf the guide" },
-  { src: "/demos/tune-in-info.mp4", label: "Program info" },
-  { src: "/demos/channel-surf.mp4", label: "Channel surf" },
-  { src: "/demos/restart.mp4", label: "Start over" },
-  { src: "/demos/dvr-bumper.mp4", label: "DVR + bumper" },
-  { src: "/demos/mini-player.mp4", label: "Mini player" },
-  { src: "/demos/lenses.mp4", label: "Filter lenses" },
-  { src: "/demos/filtered-pick.mp4", label: "Create channel" },
+  { src: demo("guide-surf"), label: "Surf the guide" },
+  { src: demo("tune-in-info"), label: "Program info" },
+  { src: demo("channel-surf"), label: "Channel surf" },
+  { src: demo("restart"), label: "Start over" },
+  { src: demo("dvr-bumper"), label: "DVR + bumper" },
+  { src: demo("mini-player"), label: "Mini player" },
+  { src: demo("lenses"), label: "Filter lenses" },
+  { src: demo("filtered-pick"), label: "Create channel" },
 ];
 
 // Staggered fade-up entrance (matches the GuideEngine landing hero: fade + slide-up on load, incremental delay).

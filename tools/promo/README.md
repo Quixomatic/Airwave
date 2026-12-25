@@ -38,7 +38,7 @@ pnpm render:cpu     # software fallback (--concurrency=20) if the GPU path misbe
   (two-column: text + the persistent aspect-morphing glass media frame with blur-swap), `Outro` (wordmark
   lockup + two static platform tile rows), `BlobBg` (GuideEngine "organic" blob SVG, recolored).
 - `src/styles.css` — Tailwind v4 `@import` + brand `@theme` tokens. `src/fonts.ts` — loads bundled Inter.
-- `assets/` — demo clips (`video/`, from `apps/site/public/demos`), `screenshots/`, `brand/`, `fonts/`.
+- `assets/` — demo clips (`video/`, from `apps/site/media/demos`), `screenshots/`, `brand/`, `fonts/`.
 
 ## Brand
 
