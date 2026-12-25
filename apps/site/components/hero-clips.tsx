@@ -42,6 +42,7 @@ export function HeroClipReel({
           srcs={clips.map((c) => c.src)}
           index={active}
           paused={paused}
+          onBlocked={() => setPaused(true)}
           poster={poster}
           aria-hidden
           onTimeUpdate={(e) => {
