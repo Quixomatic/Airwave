@@ -1,9 +1,11 @@
 import { Maximize, Pause, Play, X } from "lucide-react-native";
 import { useMemo, useRef, useState } from "react";
-import { Animated, Easing, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { Animated, AppState, Easing, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 
+import { gestureMayAct } from "./gesture-guard";
 import { liftFor, shouldClose, stepFor, swipeAxis, type SwipeAxis } from "./mini-swipe";
 import { glass, useAutoHide } from "./use-auto-hide";
+import { useLeftAppCount } from "./use-left-app";
 import type { useTvPlayer } from "./use-tv-player";
 
 type Player = ReturnType<typeof useTvPlayer>;
@@ -21,8 +23,11 @@ export function MiniChrome({ player, channelId, lift, height, closeDistance, onG
   const live = useRef({ open, show, hide, height, closeDistance, onClose, onStep, channelId });
   live.current = { open, show, hide, height, closeDistance, onClose, onStep, channelId };
 
+  // A drag the app left the foreground during isn't the viewer's: it neither changes channel nor closes (gesture-guard).
+  const leftApp = useLeftAppCount();
   const pan = useMemo(() => {
     let axis: SwipeAxis | null = null;
+    let grantLeft = 0;
     const springBack = (velocity = 0) => Animated.spring(lift, { toValue: 0, velocity, bounciness: 4, useNativeDriver: true }).start();
     return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
@@ -31,6 +36,7 @@ export function MiniChrome({ player, channelId, lift, height, closeDistance, onG
       onPanResponderTerminationRequest: () => axis == null,
       onPanResponderGrant: () => {
         axis = null;
+        grantLeft = leftApp.current;
         lift.stopAnimation();
       },
       onPanResponderMove: (_e, g) => {
@@ -46,8 +52,9 @@ export function MiniChrome({ player, channelId, lift, height, closeDistance, onG
       onPanResponderRelease: (_e, g) => {
         const l = live.current;
         setHint(null);
+        const mayAct = gestureMayAct(grantLeft, leftApp.current, AppState.currentState === "active");
         if (axis === "y") {
-          if (shouldClose(g.dy, g.vy, l.height)) {
+          if (mayAct && shouldClose(g.dy, g.vy, l.height)) {
             // The close belongs to the channel that was swiped away: a tune that lands mid-slide isn't closed.
             const dismissed = l.channelId;
             Animated.timing(lift, { toValue: -l.closeDistance, duration: 200, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start(({ finished }) => {
@@ -60,15 +67,16 @@ export function MiniChrome({ player, channelId, lift, height, closeDistance, onG
         springBack();
         if (axis === "x") {
           const step = stepFor(g.dx, g.vx);
-          if (step) l.onStep(step);
-        } else (l.open ? l.hide : l.show)();
+          if (step && mayAct) l.onStep(step);
+        } else if (mayAct) (l.open ? l.hide : l.show)();
       },
       onPanResponderTerminate: () => {
+        axis = null;
         setHint(null);
         springBack();
       },
     });
-  }, [lift]);
+  }, [lift, leftApp]);
 
   return (
     <View {...pan.panHandlers} style={StyleSheet.absoluteFill}>
