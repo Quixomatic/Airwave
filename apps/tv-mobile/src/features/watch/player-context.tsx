@@ -23,6 +23,7 @@ import { ChannelDrawer } from "./channel-drawer";
 import { FullChrome } from "./full-chrome";
 import { MiniChrome } from "./mini-chrome";
 import { PlaybackMenu } from "./playback-menu";
+import { tuneTrace, type TuneSource } from "./tune-trace";
 import { Ctx, type Layout, type PlayerCtx } from "./player-ctx";
 import { useTvPlayer } from "./use-tv-player";
 
@@ -45,6 +46,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [activeChannelId, setActive] = useState<string | null>(null);
   const [layout, setLayout] = useState<Layout>("off");
   const [miniSlot, setMiniSlot] = useState<Rect | null>(null);
+  const lineupRef = useRef<GuideGridChannel[]>([]);
   const forced = useRef<Facing | null>(null);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
@@ -54,10 +56,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     void ScreenOrientation.lockAsync(facing === "landscape" ? ScreenOrientation.OrientationLock.LANDSCAPE : ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
   }, []);
 
-  const tune = useCallback((channelId: string) => {
+  // Every channel change records its source (tune-trace), so a jump nobody asked for can be traced.
+  const tuneFrom = useCallback((channelId: string, source: TuneSource) => {
+    const c = lineupRef.current.find((x) => x.id === channelId);
+    const label = c ? `${c.number} ${c.name}` : channelId;
+    tuneTrace.record({ at: Date.now(), source, channel: label });
+    console.log(`[tune] ${source} → ${label}`);
     setActive(channelId);
     setLayout((l) => (l === "full" ? "full" : "mini"));
   }, []);
+  const tune = useCallback((channelId: string) => tuneFrom(channelId, "pick"), [tuneFrom]);
   const goFull = useCallback(() => {
     setLayout("full");
     force("landscape");
@@ -164,19 +172,20 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const { data: guide } = useGuide(180);
   const lineup = useMemo(() => [...(guide?.channels ?? [])].sort((a, b) => a.number - b.number), [guide]);
-  const lineupRef = useRef(lineup);
   lineupRef.current = lineup;
   const activeRef = useRef(activeChannelId);
   activeRef.current = activeChannelId;
-  const channelStep = useCallback(
-    (dir: 1 | -1) => {
+  const stepFrom = useCallback(
+    (dir: 1 | -1, source: TuneSource) => {
       const list = lineupRef.current;
       const idx = list.findIndex((c) => c.id === activeRef.current);
       const target = idx < 0 ? undefined : list[idx + dir];
-      if (target) tune(target.id);
+      if (target) tuneFrom(target.id, source);
     },
-    [tune],
+    [tuneFrom],
   );
+  const channelStep = useCallback((dir: 1 | -1) => stepFrom(dir, "step"), [stepFrom]);
+  const drawerTune = useCallback((channelId: string) => tuneFrom(channelId, "drawer"), [tuneFrom]);
 
   const value = useMemo<PlayerCtx>(
     () => ({ activeChannelId, playingChannelId: activeChannelId, layout, miniFocused: false, miniSel: 0, tune, goFull, goMini, stop, focusMini: noop, blurMini: noop, miniMove: noop, miniActivate: noop, channelStep, setMiniSlot }),
@@ -186,12 +195,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onLandscapeDocked={landscapeDocked} onPortraitFull={portraitFull} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={tune} onStep={channelStep} />
+      <PlayerHost channelId={activeChannelId} layout={layout} miniSlot={miniSlot} lineup={lineup} onLandscapeDocked={landscapeDocked} onPortraitFull={portraitFull} onGoFull={goFull} onGoMini={goMini} onClose={stop} onTune={drawerTune} onStep={stepFrom} />
     </Ctx.Provider>
   );
 }
 
-function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, onPortraitFull, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onLandscapeDocked: () => void; onPortraitFull: () => void; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1) => void }) {
+function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, onPortraitFull, onGoFull, onGoMini, onClose, onTune, onStep }: { channelId: string | null; layout: Layout; miniSlot: Rect | null; lineup: GuideGridChannel[]; onLandscapeDocked: () => void; onPortraitFull: () => void; onGoFull: () => void; onGoMini: () => void; onClose: () => void; onTune: (id: string) => void; onStep: (dir: 1 | -1, source: TuneSource) => void }) {
   const { width: vw, height: vh } = useWindowDimensions();
   const channel = lineup.find((c) => c.id === channelId);
   const accent = accentForChannel(channel);
@@ -271,12 +280,22 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
   live.current = { status, playing, background, pipActive, pipOnLeave, channelId, controls: tv.controls, onStep };
 
   // Remote commands (lock screen, notification, headset, the picture in picture window) act on the playback clock.
+  // Next/previous change channel only while a channel plays: the native side offers them only then, and one that still
+  // arrives while paused (a lock screen, headset or car that hadn't caught up) is refused, so a paused channel left in
+  // the background can't move.
   const command = useCallback((cmd: RemoteCommand) => {
     const { status: s, controls, onStep: step } = live.current;
     if (cmd === "toggle" || (cmd === "play" && s.paused) || (cmd === "pause" && !s.paused)) controls.togglePause();
-    else if (cmd === "next") step(1);
-    else if (cmd === "previous") step(-1);
+    else if (cmd === "next" || cmd === "previous") {
+      const source = cmd === "next" ? "remote-next" : "remote-previous";
+      if (s.paused) {
+        tuneTrace.record({ at: Date.now(), source, channel: null, ignored: "paused" });
+        console.log(`[tune] ${source} ignored: paused`);
+      } else step(cmd === "next" ? 1 : -1, source);
+    }
   }, []);
+  const fullStep = useCallback((dir: 1 | -1) => onStep(dir, "full-swipe"), [onStep]);
+  const miniStep = useCallback((dir: 1 | -1) => onStep(dir, "mini-swipe"), [onStep]);
   useEffect(() => {
     const sub = airwaveMedia.onRemoteCommand(command);
     return () => sub.remove();
@@ -402,9 +421,9 @@ function PlayerHost({ channelId, layout, miniSlot, lineup, onLandscapeDocked, on
       )}
       {docked && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "#000", opacity: dim }]} />}
       {off || androidPip ? null : full ? (
-        <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={onStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} onPictureInPicture={background.pictureInPicture && pipSupported ? enterPictureInPicture : undefined} />
+        <FullChrome player={tv} channel={channel} accent={accent} onBack={onGoMini} onStep={fullStep} onOpenDrawer={() => setSheet("drawer")} onOpenPlayback={() => setSheet("playback")} onPictureInPicture={background.pictureInPicture && pipSupported ? enterPictureInPicture : undefined} />
       ) : (
-        <MiniChrome player={tv} channelId={channelId} lift={lift} height={target.height} closeDistance={closeDistance} onGoFull={onGoFull} onClose={onClose} onStep={onStep} />
+        <MiniChrome player={tv} channelId={channelId} lift={lift} height={target.height} closeDistance={closeDistance} onGoFull={onGoFull} onClose={onClose} onStep={miniStep} />
       )}
       {!androidPip && sheet === "drawer" && (
         <ChannelDrawer
