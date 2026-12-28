@@ -68,6 +68,12 @@ const SETUP_UI_DIST = PACKAGED ? join(APP_ROOT, "views", "setup") : join(REPO_RO
 /** The bun executable to spawn children with — the one we're already running (bundled bun when packaged). */
 const bunBin = (): string => process.execPath;
 
+/**
+ * Run a bundled entry with our bun and auto-install OFF. The packaged app ships no node_modules, so any runtime
+ * require that isn't bundled would otherwise make Bun fetch npm's latest version of it (GitHub #162).
+ */
+const bundledBun = (entry: string): string[] => [bunBin(), "--no-install", entry];
+
 // ── Config (the docker-compose knobs, persisted to user-data) ──────────────────────────────────────────
 type Config = {
   ports: { server: number; admin: number; tvweb: number; pg: number; setup: number };
@@ -1021,7 +1027,7 @@ async function startStack(): Promise<void> {
   if (PACKAGED) {
     // No pnpm/prisma CLI in the bundle → apply migrations with the engine-less runner (see migrate-standalone.ts).
     console.log("[desktop] applying migrations (engine-less)…");
-    migrateCode = await run([bunBin(), MIGRATE_ENTRY], { env: { DATABASE_URL, MIGRATIONS_DIR } });
+    migrateCode = await run(bundledBun(MIGRATE_ENTRY), { env: { DATABASE_URL, MIGRATIONS_DIR } });
   } else {
     console.log("[desktop] prisma migrate deploy…");
     migrateCode = await run(pnpmArgs(["--filter", "@airwave/db", "db:migrate:deploy"]), {
@@ -1050,7 +1056,7 @@ async function startStack(): Promise<void> {
     WORKFLOW_LOCAL_BASE_URL: "http://127.0.0.1:3152",
   };
   const wfCode = PACKAGED
-    ? await run([bunBin(), join(APP_ROOT, "wf", "bootstrap.mjs")], { env: wfEnv })
+    ? await run(bundledBun(join(APP_ROOT, "wf", "bootstrap.mjs")), { env: wfEnv })
     : await run(pnpmArgs(["--filter", "server", "workflow:bootstrap"]), { cwd: REPO_ROOT, env: wfEnv });
   if (wfCode !== 0) {
     console.warn(`[desktop] workflow bootstrap failed (exit ${wfCode}) — imports/workflows may error until it succeeds.`);
@@ -1079,7 +1085,7 @@ async function startStack(): Promise<void> {
     const admin = loadAdminCreds();
     // Dev: `bun run dist/index.mjs` from apps/server (bunfig preload + .well-known). Packaged: run the
     // self-contained `server.mjs` directly with the bundled bun.
-    const srv = spawn(PACKAGED ? [bunBin(), SERVER_ENTRY] : ["bun", "run", "dist/index.mjs"], {
+    const srv = spawn(PACKAGED ? bundledBun(SERVER_ENTRY) : ["bun", "run", "dist/index.mjs"], {
       cwd: SERVER_DIR,
       stdout: "pipe",
       stderr: "pipe",
