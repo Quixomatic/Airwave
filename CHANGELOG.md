@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.22] - 2026-12-28
+
+Desktop app: AI lineups, Channel Import and preset builds run again instead of hanging at the first step.
+
+### Fixed
+- **AI lineups stuck on "Analyze Library" in the desktop app.** The packaged server loaded the workflow SDK before registering its bundled Postgres world, so the SDK installed the newest `@workflow/world-postgres` from npm at runtime (5.x), which rejected every step with "400 Missing required headers". Runs started but never got past the first step. The server now registers the bundled world first through a small entry file (`apps/server/src/index.ts`, with the app moved to `server.ts`), and the workflow engine reuses that one world instead of creating a second.
+- **No runtime package downloads.** The desktop app starts its server, migrations and workflow bootstrap with `bun --no-install`, so a packaged install can never pull unpinned code from npm.
+- The server logs an error if a future workflow SDK version stops using the registered world.
+
+### Notes
+- Docker and dev behave as before. Fixes the lineup part of #162.
+
 ## [0.17.21] - 2026-12-24
 
 Social links on the marketing site and docs, plus release plumbing. No server or TV app changes.
