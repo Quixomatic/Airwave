@@ -28,7 +28,7 @@ When the assistant wants to write, the tool card renders an **"Apply this change
 Long AI chats are fragile in specific ways, and the server handles them so a big build session doesn't fall apart:
 
 - **Prompt caching.** A cache breakpoint is set on the last message so Anthropic reuses the whole prior prefix each turn — a channel-building chat grows past 100k tokens fast (previews are large), and without caching every turn would re-ship all of it (`chat.ts:143-151`). Namespaced to Anthropic; a no-op for other providers.
-- **Idle timeout.** Bun's default 10s idle timeout is raised to **255s** so a slow thinking / tool turn isn't killed mid-stream (`apps/server/src/index.ts:263-271`).
+- **Idle timeout.** Bun's default 10s idle timeout is raised to **255s** so a slow thinking / tool turn isn't killed mid-stream (`apps/server/src/server.ts`).
 - **Resume / heal.** On each request the server strips unsigned / broken reasoning parts while keeping valid signed ones (`stripReasoning`, `chat.ts:56-63`) and injects synthetic "not applied" results for dangling write tool calls you've already moved past (`healDanglingToolCalls`, `chat.ts:79-98`) — without this a crashed approval turn would brick the whole conversation.
 
 ---

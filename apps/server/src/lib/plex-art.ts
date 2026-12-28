@@ -10,7 +10,7 @@ function clampDim(v: string | undefined): number | undefined {
 
 /**
  * Stream one Plex art path through a resolved media source, injecting the admin token. Shared by the internal
- * `/img` proxy (apps/server/src/index.ts) and the public artwork endpoint (src/public/routes/artwork.ts).
+ * `/img` proxy (apps/server/src/server.ts) and the public artwork endpoint (src/public/routes/artwork.ts).
  *
  * The caller-supplied `path` is UNTRUSTED. The old prefix-only check (`^/(library|photo)/`) let `..` and
  * `%2e%2e` slip through, because `fetch` normalises those AFTER the check had passed — so a request could

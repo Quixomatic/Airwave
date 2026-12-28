@@ -28,6 +28,7 @@ import { getAppSettings } from "@airwave/api/services/settings/index";
 import { importLineupWorkflow } from "../workflows/import";
 import { aiLineupWorkflow } from "../workflows/lineup";
 import { presetWorkflow } from "../workflows/preset";
+import { postgresWorld } from "./workflow-world";
 
 /** Run statuses that mean a run is over. Anything else is still "live" and could be resumed. */
 const TERMINAL_RUN_STATUS = new Set(["completed", "failed", "cancelled", "aborted", "expired"]);
@@ -146,7 +147,7 @@ export async function startWorkflowEngine(): Promise<void> {
   const [
     { createWorld },
     { start, getRun },
-    { setWorld },
+    { setWorld, getWorld, getWorldHandlers },
     { hydrateResourceIO, observabilityRevivers },
     flow,
     step,
@@ -158,6 +159,14 @@ export async function startWorkflowEngine(): Promise<void> {
     import("../.well-known/workflow/v1/flow.js"),
     import("../.well-known/workflow/v1/step.js"),
   ]);
+
+  // The handlers must be built from the world workflow-world.ts registered. If a `workflow` bump renames the SDK's
+  // world slots they silently fall back to requiring the world from disk again (GitHub #162), so say so loudly.
+  if (postgresWorld && (getWorld() !== postgresWorld || getWorldHandlers().createQueueHandler !== postgresWorld.createQueueHandler)) {
+    console.error(
+      "[workflow] the SDK is not using the registered world (did a `workflow` upgrade change its world slots?) — steps may be rejected; see apps/server/src/workflow-world.ts",
+    );
+  }
 
   Bun.serve({
     hostname: "127.0.0.1", // loopback ONLY — see the security note above
@@ -202,7 +211,9 @@ export async function startWorkflowEngine(): Promise<void> {
     console.log("[workflow] loopback dispatch fetch: 300s Bun watchdog disabled (steps may run >5m)");
   }
 
-  const world = createWorld();
+  // Reuse the world workflow-world.ts registered before the SDK loaded, so the queue handlers and the engine share
+  // one world and one pg pool.
+  const world = postgresWorld ?? createWorld();
   // Register the world globally so steps can read run/step data via `getWorld()` (the seed loader for the
   // build-from-dry-run / rebuild flows) without opening a second pg pool per run.
   // `createWorld` (@workflow/world-postgres) and `setWorld` (workflow/runtime) ship separate copies of the

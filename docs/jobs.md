@@ -45,7 +45,7 @@ type LiveJob = {
 
 ### Boot: `startJobs()`
 
-Called once at server startup (`apps/server/src/index.ts`). It clears the registry, then for **every** definition in `JOB_DEFINITIONS`:
+Called once at server startup (`apps/server/src/server.ts`). It clears the registry, then for **every** definition in `JOB_DEFINITIONS`:
 
 1. **`prisma.job.upsert`** — ensures a `Job` row exists, seeding `cronSchedule` from the definition's `defaultCron` on first boot. Existing rows are left as-is (so a self-hoster's edited cron survives restarts).
 2. If the job is **not** `manual`, registers it with `schedule.scheduleJob(row.cronSchedule, …)` — the callback just calls `runJob(def.id)`. An invalid cron logs an error and skips that job. Manual jobs get `job: null` and are never armed.

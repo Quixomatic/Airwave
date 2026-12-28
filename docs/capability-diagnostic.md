@@ -56,7 +56,7 @@ gh release download media-v1 -p capability-media.tar.gz -D docker/cap-media
 
 The build copies it in, extracts it to `/app/apps/server/capability-media`, and sets `CAP_MEDIA_DIR` to that path. **No ffmpeg and no release token ever live in the running image** — the clips are pre-generated and simply unpacked. If the tarball is absent the image still builds; the diagnostic clips are just missing (it falls back to a `CAP_MEDIA_URL` fetch only once the release is public).
 
-The server serves them as **public static files** at `/caps/media/<id>.<container>` (`apps/server/src/index.ts`, ~lines 125–156). They must be public and unauthenticated because the TV plays them through a bare `<video src>` (or mpv `source`), which can't attach a bearer token. A small middleware overrides `serveStatic`'s `octet-stream` with the real per-extension video MIME (`video/x-matroska`, `video/mp2t`, …) because some TV players refuse `octet-stream` on the native element.
+The server serves them as **public static files** at `/caps/media/<id>.<container>` (`apps/server/src/server.ts`). They must be public and unauthenticated because the TV plays them through a bare `<video src>` (or mpv `source`), which can't attach a bearer token. A small middleware overrides `serveStatic`'s `octet-stream` with the real per-extension video MIME (`video/x-matroska`, `video/mp2t`, …) because some TV players refuse `octet-stream` on the native element.
 
 The **manifest** the apps iterate is built from the same matrix by `getCapabilityManifest()` (`packages/api/src/services/capabilities/service.ts`): each row plus its `url: /caps/media/<id>.<container>`. The whole diagnostic is thus self-contained in the backend — the app fetches the manifest, then plays each `url`.
 
@@ -189,7 +189,7 @@ export function markCapsDone() {
 | The test matrix (single source of truth) | `packages/api/src/services/capabilities/matrix.ts` |
 | Clip generator (ffmpeg, from the matrix) | `apps/server/scripts/gen-capability-media.ts` |
 | Baking clips into the image (media-v1 tarball) | `Dockerfile` (~lines 40–63), `docker/cap-media/` |
-| Serving clips + manifest (`/caps/media/*`) | `apps/server/src/index.ts` (~125–156), `packages/api/src/services/capabilities/service.ts` |
+| Serving clips + manifest (`/caps/media/*`) | `apps/server/src/server.ts`, `packages/api/src/services/capabilities/service.ts` |
 | Probe screen — measure & record (web) | `apps/tv-web/src/features/diagnostic/diagnostic.tsx` |
 | Probe screen — measure & record (mpv/native) | `apps/tv-native/src/features/diagnostic/diagnostic.tsx` |
 | Saving one result | `packages/api/src/services/capabilities/service.ts` (`saveCapabilityResult`) |

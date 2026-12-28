@@ -105,7 +105,7 @@ sideloaded from source). See
 
 | Concern | Location |
 |---|---|
-| Server entry (route mounting, CORS, `/img`, `/api/v1`, `/trpc`) | `apps/server/src/index.ts` |
+| Server app (route mounting, CORS, `/img`, `/api/v1`, `/trpc`) | `apps/server/src/server.ts` (loaded by the `apps/server/src/index.ts` entry) |
 | REST API (viewer-facing `/api/v1`) | `packages/api` routers + `apps/server/src` |
 | TV device-code auth (`/api/tv/auth`) | `apps/server/src/tv-auth.ts` |
 | Business logic / services | `packages/api/src/services/*` |

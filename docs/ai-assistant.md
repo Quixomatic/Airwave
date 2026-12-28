@@ -11,7 +11,7 @@ Two facts define the feature:
 - **It does nothing until you add a connection.** The chat resolves the *active* AI connection at request time (`getActiveModel` → `getActiveConnection`, `packages/api/src/services/agent/config.ts:73`). With no connection assigned to the chat role, the endpoint returns `400 "No active AI connection. Add one in Settings → AI Assistant."` (`packages/api/src/services/agent/chat.ts:129-135`) and the panel shows an empty state instead of a prompt box (`apps/web/src/components/ai/ai-chat-panel.tsx:63-87`). No key, no traffic.
 - **The chat is gated ONLY by an `AiConnection` — not by `WORKFLOW_ENABLED`.** `WORKFLOW_ENABLED` gates a *separate* system: the durable, multi-agent AI **lineup builder** (and the lineup importer) that runs on the Workflow SDK. The two are easy to conflate but are wired independently — see [Assistant vs the AI lineup builder](#assistant-vs-the-ai-lineup-builder) and [`docs/workflows.md`](./workflows.md).
 
-The endpoint is admin-only. `POST /api/ai/chat` is cookie-authenticated and rejects any non-admin session (`apps/server/src/index.ts:64-73`).
+The endpoint is admin-only. `POST /api/ai/chat` is cookie-authenticated and rejects any non-admin session (`apps/server/src/server.ts`).
 
 ## Setting up a connection
 
@@ -90,7 +90,7 @@ The assistant lives in a **slide-in global side panel**, toggled by the **AI Ass
 Long AI chats are fragile in specific ways, and the server handles them:
 
 - **Prompt caching.** A cache breakpoint is set on the last message so Anthropic reuses the whole prior prefix each turn — a channel-building chat grows past 100k tokens fast (previews are large), and without caching every turn would re-ship all of it (`chat.ts:143-151`). Namespaced to Anthropic; a no-op for other providers.
-- **Idle timeout.** Bun's default 10s idle timeout is raised to 255s so a slow thinking/tool turn isn't killed mid-stream (`apps/server/src/index.ts:263-271`).
+- **Idle timeout.** Bun's default 10s idle timeout is raised to 255s so a slow thinking/tool turn isn't killed mid-stream (`apps/server/src/server.ts`).
 - **Resume / heal.** On each request the server strips unsigned/broken reasoning parts while keeping valid signed ones (`stripReasoning`, `chat.ts:56-63`) and injects synthetic "not applied" results for dangling write tool calls the user has already moved past (`healDanglingToolCalls`, `chat.ts:79-98`) — without this a crashed approval turn would brick the whole conversation.
 
 ## Assistant vs the AI lineup builder
@@ -123,7 +123,7 @@ Both share the same toolbox in `tools.ts` and both stamp their output `aiGenerat
 | Streaming chat, persistence, resume/heal, prompt caching | `packages/api/src/services/agent/chat.ts` |
 | Tool service functions (reads + writes, `aiGenerated`, undo) | `packages/api/src/services/agent/tools.ts` |
 | AI SDK tool wrappers (`needsApproval` on writes) | `packages/api/src/services/agent/agent-tools.ts` |
-| Chat HTTP route (`POST /api/ai/chat`, cookie + admin) | `apps/server/src/index.ts` |
+| Chat HTTP route (`POST /api/ai/chat`, cookie + admin) | `apps/server/src/server.ts` |
 | Secret encryption (AES-256-GCM, `BETTER_AUTH_SECRET`) | `packages/api/src/services/crypto.ts` |
 | tRPC router (connection CRUD, roles, test, history) | `packages/api/src/routers/ai.ts` |
 | Prisma models (`AiConnection`, `AiConversation`, `AiMessage`) | `packages/db/prisma/schema/ai.prisma` |

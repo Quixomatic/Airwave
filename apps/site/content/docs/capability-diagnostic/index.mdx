@@ -67,7 +67,7 @@ often a device stays on rung one, HDR and HEVC untouched. The playback log stamp
 | --- | --- |
 | The test matrix (single source of truth) | `packages/api/src/services/capabilities/matrix.ts` |
 | Clip generator (ffmpeg, from the matrix) | `apps/server/scripts/gen-capability-media.ts` |
-| Serving clips + manifest (`/caps/media/*`) | `apps/server/src/index.ts`, `packages/api/src/services/capabilities/service.ts` |
+| Serving clips + manifest (`/caps/media/*`) | `apps/server/src/server.ts`, `packages/api/src/services/capabilities/service.ts` |
 | Probe screen — measure & record (web) | `apps/tv-web/src/features/diagnostic/diagnostic.tsx` |
 | Probe screen — measure & record (mpv/native) | `apps/tv-native/src/features/diagnostic/diagnostic.tsx` |
 | Result & device models | `packages/db/prisma/schema/device-capability.prisma`, `.../tv-device.prisma` |
