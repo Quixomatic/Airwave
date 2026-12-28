@@ -29,7 +29,7 @@ flag, the controller, and `progress` are never persisted.
 
 ## Boot: `startJobs()`
 
-Called once at startup (`apps/server/src/index.ts`, `await startJobs()`). It clears the registry, then
+Called once at startup (`apps/server/src/server.ts`, `await startJobs()`). It clears the registry, then
 for **every** definition in `JOB_DEFINITIONS`:
 
 1. **`prisma.job.upsert`** — ensures a `Job` row exists, seeding `cronSchedule` from the definition's

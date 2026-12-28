@@ -1,6 +1,12 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { type PostgresWorld, registerPostgresWorld } from "./workflow-world";
+import type { PostgresWorld } from "./workflow-world";
+
+// The module registers a real world at load when the ambient env enables workflows (Bun loads .env for tests),
+// so import it with those vars cleared and start every test from empty slots.
+delete process.env.WORKFLOW_ENABLED;
+delete process.env.WORKFLOW_TARGET_WORLD;
+const { registerPostgresWorld } = await import("./workflow-world");
 
 const WORLD_CACHE = Symbol.for("@workflow/world//cache");
 const STUBBED_WORLD_CACHE = Symbol.for("@workflow/world//stubbedCache");
@@ -8,10 +14,12 @@ const slots = globalThis as Record<symbol, unknown>;
 const POSTGRES_ENV = { WORKFLOW_TARGET_WORLD: "@workflow/world-postgres" };
 const fakeWorld = () => ({ specVersion: 1, createQueueHandler: () => () => new Response("ok") }) as unknown as PostgresWorld;
 
-afterEach(() => {
+const clearSlots = () => {
   delete slots[WORLD_CACHE];
   delete slots[STUBBED_WORLD_CACHE];
-});
+};
+beforeEach(clearSlots);
+afterEach(clearSlots);
 
 describe("registerPostgresWorld", () => {
   test("does nothing when the workflow engine isn't configured", () => {

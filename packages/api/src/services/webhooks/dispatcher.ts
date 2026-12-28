@@ -18,7 +18,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let running = false; // guard: only ever one drain in flight (ticks no-op instead of stacking)
 let rerun = false; // a wake arrived mid-drain → drain again (closes the lost-wakeup gap)
 
-/** Start the in-process dispatcher. Called once at boot (see apps/server/src/index.ts). Idempotent. */
+/** Start the in-process dispatcher. Called once at boot (see apps/server/src/server.ts). Idempotent. */
 export function startWebhookDispatcher(): void {
   if (timer) return;
   timer = setInterval(() => void tick(), SAFETY_INTERVAL_MS);

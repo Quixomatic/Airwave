@@ -76,7 +76,7 @@ a running job, or **Edit** an auto job's cadence.
 | tRPC surface (`list` / `run` / `cancel` / `setSchedule`) | `packages/api/src/routers/jobs.ts` |
 | Persistent state (`Job` model) | `packages/db/prisma/schema/job.prisma` |
 | Admin UI (Settings → Jobs) | `apps/web/src/routes/_auth/settings/jobs.tsx` |
-| Boot call | `apps/server/src/index.ts` (`await startJobs()`) |
+| Boot call | `apps/server/src/server.ts` (`await startJobs()`) |
 
 ---
 

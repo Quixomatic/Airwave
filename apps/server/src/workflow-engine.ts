@@ -147,7 +147,7 @@ export async function startWorkflowEngine(): Promise<void> {
   const [
     { createWorld },
     { start, getRun },
-    { setWorld },
+    { setWorld, getWorld, getWorldHandlers },
     { hydrateResourceIO, observabilityRevivers },
     flow,
     step,
@@ -159,6 +159,14 @@ export async function startWorkflowEngine(): Promise<void> {
     import("../.well-known/workflow/v1/flow.js"),
     import("../.well-known/workflow/v1/step.js"),
   ]);
+
+  // The handlers must be built from the world workflow-world.ts registered. If a `workflow` bump renames the SDK's
+  // world slots they silently fall back to requiring the world from disk again (GitHub #162), so say so loudly.
+  if (postgresWorld && (getWorld() !== postgresWorld || getWorldHandlers().createQueueHandler !== postgresWorld.createQueueHandler)) {
+    console.error(
+      "[workflow] the SDK is not using the registered world (did a `workflow` upgrade change its world slots?) — steps may be rejected; see apps/server/src/workflow-world.ts",
+    );
+  }
 
   Bun.serve({
     hostname: "127.0.0.1", // loopback ONLY — see the security note above

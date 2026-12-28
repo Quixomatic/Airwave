@@ -30,7 +30,7 @@ You can re-run it any time from **Settings → Device → Run capability diagnos
 The apps don't hardcode the clip list — they fetch it. `getCapabilityManifest()`
 (`packages/api/src/services/capabilities/service.ts`) builds the manifest from the same
 `CAP_MATRIX`: each row plus its `url: /caps/media/<id>.<container>`. The clips are served as
-**public, unauthenticated** static files (`apps/server/src/index.ts`) because the TV plays them
+**public, unauthenticated** static files (`apps/server/src/server.ts`) because the TV plays them
 through a bare `<video src>` (or mpv `source`), which can't attach a bearer token. A small
 middleware overrides `serveStatic`'s `octet-stream` with the real per-extension video MIME
 (`video/x-matroska`, `video/mp2t`, …) because some TV players refuse `octet-stream` on the native
