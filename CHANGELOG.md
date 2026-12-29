@@ -2,6 +2,16 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.23] - 2026-12-29
+
+tv-mobile on Android no longer asks for the physical-activity permission, so Google Play accepts it without a health-data declaration.
+
+### Fixed
+- **No ACTIVITY_RECOGNITION permission (Android).** expo-sensors' pedometer module added `android.permission.ACTIVITY_RECOGNITION` to the phone app's manifest, which made Play require a Health apps declaration before the closed test could go to review. The app only uses device motion for orientation, so the permission is now blocked in `apps/tv-mobile/app.json`, and a test fails if it comes back or if anything starts using the pedometer.
+
+### Notes
+- Only the Android phone app changes. tv-native is untouched.
+
 ## [0.17.22] - 2026-12-28
 
 Desktop app: AI lineups, Channel Import and preset builds run again instead of hanging at the first step.
