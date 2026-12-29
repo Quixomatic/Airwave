@@ -9,7 +9,8 @@ struct NowPlayingInfo: Record {
 }
 
 /// Now Playing (lock screen, Control Center) for the channel that's on, and the remote commands that drive it. A live
-/// channel: play/pause, and next/previous track step the channel. Picture in picture is on the mpv view itself.
+/// channel: play/pause, and next/previous track step the channel while it plays (paused, they're off, so the lock
+/// screen, a headset or a car can't move a paused channel). Picture in picture is on the mpv view itself.
 public class AirwaveMediaModule: Module {
   private var commandTargets: [(MPRemoteCommand, Any)] = []
 
@@ -28,6 +29,9 @@ public class AirwaveMediaModule: Module {
         return
       }
       self.installCommands()
+      let center = MPRemoteCommandCenter.shared()
+      center.nextTrackCommand.isEnabled = info.playing
+      center.previousTrackCommand.isEnabled = info.playing
       var dict: [String: Any] = [
         MPMediaItemPropertyTitle: info.title,
         MPNowPlayingInfoPropertyIsLiveStream: true,

@@ -52,9 +52,10 @@ object MediaSessionHolder {
     )
     s.setPlaybackState(
       PlaybackStateCompat.Builder()
+        // Next/previous channel only while playing: paused, the lock screen, a headset or a car can't move the channel.
         .setActions(
           PlaybackStateCompat.ACTION_PLAY or PlaybackStateCompat.ACTION_PAUSE or PlaybackStateCompat.ACTION_PLAY_PAUSE or
-            PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS,
+            (if (playing) PlaybackStateCompat.ACTION_SKIP_TO_NEXT or PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS else 0L),
         )
         .setState(if (playing) PlaybackStateCompat.STATE_PLAYING else PlaybackStateCompat.STATE_PAUSED, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, if (playing) 1f else 0f)
         .build(),
@@ -98,7 +99,7 @@ object MediaSessionHolder {
     }
     fun action(icon: Int, label: String, action: Long) =
       NotificationCompat.Action(icon, label, MediaButtonReceiver.buildMediaButtonPendingIntent(context, action))
-    return NotificationCompat.Builder(context, CHANNEL_ID)
+    val builder = NotificationCompat.Builder(context, CHANNEL_ID)
       .setSmallIcon(context.applicationInfo.icon)
       .setContentTitle(title)
       .setContentText(subtitle)
@@ -106,13 +107,17 @@ object MediaSessionHolder {
       .setOnlyAlertOnce(true)
       .setOngoing(playing)
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-      .addAction(action(android.R.drawable.ic_media_previous, "Previous channel", PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS))
-      .addAction(
-        if (playing) action(android.R.drawable.ic_media_pause, "Pause", PlaybackStateCompat.ACTION_PAUSE)
-        else action(android.R.drawable.ic_media_play, "Play", PlaybackStateCompat.ACTION_PLAY),
-      )
-      .addAction(action(android.R.drawable.ic_media_next, "Next channel", PlaybackStateCompat.ACTION_SKIP_TO_NEXT))
-      .setStyle(androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(s.sessionToken).setShowActionsInCompactView(0, 1, 2))
-      .build()
+    val style = androidx.media.app.NotificationCompat.MediaStyle().setMediaSession(s.sessionToken)
+    if (playing) {
+      builder
+        .addAction(action(android.R.drawable.ic_media_previous, "Previous channel", PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS))
+        .addAction(action(android.R.drawable.ic_media_pause, "Pause", PlaybackStateCompat.ACTION_PAUSE))
+        .addAction(action(android.R.drawable.ic_media_next, "Next channel", PlaybackStateCompat.ACTION_SKIP_TO_NEXT))
+      style.setShowActionsInCompactView(0, 1, 2)
+    } else {
+      builder.addAction(action(android.R.drawable.ic_media_play, "Play", PlaybackStateCompat.ACTION_PLAY))
+      style.setShowActionsInCompactView(0)
+    }
+    return builder.setStyle(style).build()
   }
 }

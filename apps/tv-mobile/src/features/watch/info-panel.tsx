@@ -7,6 +7,7 @@ import type { GuideMeta } from "@/lib/api";
 import { C } from "@/lib/theme";
 
 import { playbackReadout } from "./playback-readout";
+import { describeTune, tuneTrace } from "./tune-trace";
 import { glass } from "./use-auto-hide";
 import type { Delivery } from "./use-tv-player";
 
@@ -22,6 +23,8 @@ export function InfoPanel({ guide: g, delivery, accent, onClose }: { guide: Guid
     g.directors?.length ? { label: "Director", value: g.directors.join(", ") } : null,
     g.studio ? { label: "Studio", value: g.studio } : null,
   ].filter((d): d is { label: string; value: string } => !!d);
+  const tunes = tuneTrace.recent();
+  const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
   return (
     <Modal transparent animationType="fade" supportedOrientations={["landscape", "portrait"]} onRequestClose={onClose}>
       <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.6)", alignItems: "center", justifyContent: "center" }} onPress={onClose}>
@@ -67,6 +70,16 @@ export function InfoPanel({ guide: g, delivery, accent, onClose }: { guide: Guid
                     </View>
                   ))}
                 </View>
+              </View>
+            )}
+            {tunes.length > 0 && (
+              <View style={{ marginTop: 16 }}>
+                <Text style={{ fontSize: 10, letterSpacing: 1, textTransform: "uppercase", color: "#64748b", marginBottom: 6 }}>Channel changes</Text>
+                {tunes.map((t, i) => (
+                  <Text key={`${t.at}-${t.source}-${i}`} style={{ fontSize: 12, lineHeight: 18, color: t.ignored ? "#64748b" : "#c3c9d4" }}>
+                    {describeTune(t, clock)}
+                  </Text>
+                ))}
               </View>
             )}
           </ScrollView>

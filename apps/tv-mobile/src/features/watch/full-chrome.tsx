@@ -1,16 +1,18 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { ChevronDown, Info, List, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, SlidersHorizontal } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { hexA } from "@/features/guide/layout";
 import type { GuideChannel } from "@/lib/api";
 
+import { gestureMayAct, inSystemEdge } from "./gesture-guard";
 import { InfoPanel } from "./info-panel";
 import { pressRestart } from "./restart";
 import { Scrubber, type ScrubberHandle } from "./scrubber";
 import { useAutoHide } from "./use-auto-hide";
+import { useLeftAppCount } from "./use-left-app";
 import type { useTvPlayer } from "./use-tv-player";
 
 type Player = ReturnType<typeof useTvPlayer>;
@@ -64,6 +66,12 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
   const width = useRef(1);
   const base = useRef(0);
   const axis = useRef<"x" | "y" | null>(null);
+  // A swipe up from the bottom edge is iOS's Home gesture, not "next channel" (see gesture-guard).
+  const { height: screenHeight } = useWindowDimensions();
+  const edges = useRef({ screenHeight, insets });
+  edges.current = { screenHeight, insets };
+  const leftApp = useLeftAppCount();
+  const grantLeft = useRef(0);
   const pan = useMemo(
     () =>
       PanResponder.create({
@@ -71,6 +79,7 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
         onMoveShouldSetPanResponder: () => true,
         onPanResponderGrant: () => {
           axis.current = null;
+          grantLeft.current = leftApp.current;
           base.current = scrubRef.current?.position() ?? controls.currentEffective();
         },
         onPanResponderMove: (_e, gs) => {
@@ -82,10 +91,13 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
         },
         onPanResponderRelease: (e, gs) => {
           if (axis.current === "y") {
-            if (Math.abs(gs.dy) > 40) onStep(gs.dy < 0 ? 1 : -1);
+            const { screenHeight: h, insets: i } = edges.current;
+            const mayAct = gestureMayAct(grantLeft.current, leftApp.current, AppState.currentState === "active") && !inSystemEdge(gs.y0, h, i);
+            if (mayAct && Math.abs(gs.dy) > 40) onStep(gs.dy < 0 ? 1 : -1);
             return;
           }
           if (axis.current === "x") return;
+          if (!gestureMayAct(grantLeft.current, leftApp.current, AppState.currentState === "active")) return;
           const x = e.nativeEvent.locationX;
           const now = Date.now();
           if (lastTap.current && now - lastTap.current.at < DOUBLE_TAP_MS) {
@@ -105,6 +117,9 @@ export function FullChrome({ player, channel, accent, onBack, onStep, onOpenDraw
             if (openRef.current) hide();
             else show();
           }, DOUBLE_TAP_MS);
+        },
+        onPanResponderTerminate: () => {
+          axis.current = null;
         },
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
