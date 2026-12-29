@@ -23,6 +23,7 @@
     },
     "android": {
       "package": "com.airwave.mobile",
+      "blockedPermissions": ["android.permission.ACTIVITY_RECOGNITION"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/icons/android-adaptive-fg.png",
         "backgroundImage": "./assets/icons/android-adaptive-bg.png",
