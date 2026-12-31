@@ -27,7 +27,7 @@ export function TockitEmbed({ id = TOCKIT_EMBED_ID, aspectRatio = 0.62 }: { id?:
   return (
     <>
       <div data-tockit-embed={id} style={{ aspectRatio, width: "100%" }} />
-      <Script src="https://api.tockit.io/embed/v1.js" strategy="lazyOnload" />
+      <Script src="https://api.tockit.io/embed/v1.js" />
     </>
   );
 }
