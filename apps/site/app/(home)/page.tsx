@@ -30,6 +30,7 @@ const ENV_URL = `${REPO}/.env.example`;
 // build time, so a change takes effect on the next deploy.
 const SELFHOST_VARIANT = process.env.SELFHOST_CONFIG_VARIANT === "v2" ? "v2" : "v1";
 import { PreviewImages } from "./page.client";
+import { TockitEmbed } from "@/components/tockit-embed";
 
 export const metadata = {
   title: "Airwave · your Plex library, as custom live TV",
@@ -403,6 +404,10 @@ export default async function HomePage() {
             GitHub
           </a>
         </ShaderCta>
+      </Wide>
+
+      <Wide>
+        <TockitEmbed className="mx-auto max-w-[440px]" />
       </Wide>
     </main>
   );
