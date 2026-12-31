@@ -30,7 +30,7 @@ const ENV_URL = `${REPO}/.env.example`;
 // build time, so a change takes effect on the next deploy.
 const SELFHOST_VARIANT = process.env.SELFHOST_CONFIG_VARIANT === "v2" ? "v2" : "v1";
 import { PreviewImages } from "./page.client";
-import { PhoneAppSection } from "@/components/phone-app-section";
+import { TockitEmbed } from "@/components/tockit-embed";
 
 export const metadata = {
   title: "Airwave · your Plex library, as custom live TV",
@@ -356,9 +356,6 @@ export default async function HomePage() {
         </div>
       </Wide>
 
-      {/* ── Phone app ────────────────────────────────────────────────────────── */}
-      <PhoneAppSection />
-
       {/* ── Admin showcase ───────────────────────────────────────────────────── */}
       <Wide className="mt-16 lg:mt-28">
         <div className={cn(card(), "grid grid-cols-1 items-center gap-8 p-8 lg:grid-cols-2 lg:p-10")}>
@@ -408,6 +405,8 @@ export default async function HomePage() {
           </a>
         </ShaderCta>
       </Wide>
+
+      <TockitEmbed />
     </main>
   );
 }
