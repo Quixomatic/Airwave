@@ -406,7 +406,9 @@ export default async function HomePage() {
         </ShaderCta>
       </Wide>
 
-      <TockitEmbed />
+      <Wide>
+        <TockitEmbed className="mx-auto max-w-[440px]" />
+      </Wide>
     </main>
   );
 }

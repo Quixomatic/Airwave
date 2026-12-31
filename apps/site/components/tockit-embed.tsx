@@ -13,12 +13,13 @@ declare global {
 }
 
 /**
- * Tockit's embed exactly as configured in Tockit: its div plus its loader script. The loader only scans the
- * page when it first runs, so a later mount (a client-side navigation back to this page) asks it to scan again.
- * A floating embed is appended to <body>, so it is removed on unmount; otherwise it would stay on other pages
- * and stack a second copy on return.
+ * Tockit's embed exactly as configured in Tockit: its div plus its loader script, which sizes the div from the
+ * embed's config (and collapses it when the embed floats). The loader only scans the page when it first runs,
+ * so a later mount (a client-side navigation back to this page) asks it to scan again. A floating embed is
+ * appended to <body>, so it is removed on unmount; otherwise it would stay on other pages and stack a second
+ * copy on return.
  */
-export function TockitEmbed({ id = TOCKIT_EMBED_ID, aspectRatio = 0.62 }: { id?: string; aspectRatio?: number }) {
+export function TockitEmbed({ id = TOCKIT_EMBED_ID, className }: { id?: string; className?: string }) {
   useEffect(() => {
     window.__tockitEmbed?.scan();
     return () => document.querySelectorAll(`[data-tockit-float="${id}"]`).forEach((el) => el.remove());
@@ -26,7 +27,7 @@ export function TockitEmbed({ id = TOCKIT_EMBED_ID, aspectRatio = 0.62 }: { id?:
 
   return (
     <>
-      <div data-tockit-embed={id} style={{ aspectRatio, width: "100%" }} />
+      <div data-tockit-embed={id} className={className} />
       <Script src="https://api.tockit.io/embed/v1.js" />
     </>
   );
