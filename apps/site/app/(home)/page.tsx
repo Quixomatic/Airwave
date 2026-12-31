@@ -30,6 +30,7 @@ const ENV_URL = `${REPO}/.env.example`;
 // build time, so a change takes effect on the next deploy.
 const SELFHOST_VARIANT = process.env.SELFHOST_CONFIG_VARIANT === "v2" ? "v2" : "v1";
 import { PreviewImages } from "./page.client";
+import { PhoneAppSection } from "@/components/phone-app-section";
 
 export const metadata = {
   title: "Airwave · your Plex library, as custom live TV",
@@ -354,6 +355,9 @@ export default async function HomePage() {
           </div>
         </div>
       </Wide>
+
+      {/* ── Phone app ────────────────────────────────────────────────────────── */}
+      <PhoneAppSection />
 
       {/* ── Admin showcase ───────────────────────────────────────────────────── */}
       <Wide className="mt-16 lg:mt-28">
