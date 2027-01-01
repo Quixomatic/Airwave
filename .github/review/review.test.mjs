@@ -367,12 +367,12 @@ test("other failures fail as before, without a retry", async () => {
 
 test("the review, check and run summary name the token used, never anything else", async () => {
   const api = await mockApi(({ path }) => {
-    if (path === "/repos/o/r/commits/" + HEAD + "/check-runs") return [200, { check_runs: [] }];
+    if (path === "/repos/o/r/commits/" + HEAD + "/check-runs") return [200, { check_runs: [ourCheck(5)] }];
     if (path === "/repos/o/r/issues/1/comments") return [200, []];
     if (path === "/graphql") return [200, { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] } } } } }];
   });
   try {
-    for (const [token, shown] of [["fallback", "fallback"], ["primary", "primary"], ["sk-ant-oat01-leak", null]]) {
+    for (const [token, shown] of [["fallback", "fallback"], ["primary", "primary"], ["sk-ant-oat01-leak", null], ["leak-plain", null]]) {
       const ctx = mkdtempSync(join(tmpdir(), "awr-ctx-"));
       const sum = join(ctx, "summary.md");
       writeFileSync(join(ctx, "commentable.json"), JSON.stringify({ "a.md": [[1, 10]] }));
@@ -382,12 +382,15 @@ test("the review, check and run summary name the token used, never anything else
       assert.equal(f.code, 0, f.stderr);
       const posts = readFileSync(join(ctx, "dry-run.jsonl"), "utf8");
       const walkthrough = JSON.parse(posts.trim().split("\n").find((l) => l.includes("/issues/1/comments"))).body.body;
+      const check = JSON.parse(posts.trim().split("\n").find((l) => l.includes("/check-runs/5"))).body.output.summary;
       assert.ok(!posts.includes("leak") && !readFileSync(sum, "utf8").includes("leak"));
       if (shown) {
+        assert.match(check, new RegExp("\\*\\*Claude token:\\*\\* " + shown));
         assert.match(walkthrough, new RegExp("Claude Code on the maintainer's plan \\(" + shown + " token\\)"));
         assert.match(walkthrough, new RegExp("\\*\\*Claude token\\*\\*: " + shown));
         assert.match(readFileSync(sum, "utf8"), new RegExp("Reviewed with the \\*\\*" + shown + "\\*\\* Claude token"));
       } else {
+        assert.match(check, /\*\*Claude token:\*\* \?/);
         assert.match(walkthrough, /maintainer's plan · Comment/);
       }
     }

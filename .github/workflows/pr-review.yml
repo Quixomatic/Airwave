@@ -217,7 +217,8 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.skip == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Up to two Claude attempts (the retry below), each capped at 40 minutes.
+    timeout-minutes: 90
     env:
       BOT_LOGIN: ${{ needs.prepare.outputs.bot }}
       MODEL: ${{ needs.prepare.outputs.model }}
@@ -278,6 +279,7 @@ jobs:
       - name: Review with Claude
         id: claude
         continue-on-error: true
+        timeout-minutes: 40
         env: &claude-env
           CLAUDE_CODE_EFFORT_LEVEL: ${{ needs.prepare.outputs.effort }}
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
@@ -316,6 +318,7 @@ jobs:
       - name: Review with Claude (retry with the other token)
         id: retry
         if: steps.limit.outputs.retry != ''
+        timeout-minutes: 40
         env: *claude-env
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
