@@ -78,7 +78,8 @@ export function ChatConversation({
   // behind the panel, and the names the cards show).
   const wrote = messages.at(-1)?.parts.some((part) => part.type.startsWith("tool-") && !isLookup(part.type.slice(5)) && toolStatusOf(part as ChatPart) === "done") ?? false;
   useEffect(() => {
-    if (status !== "ready") return;
+    // An error ends a turn too, and a write that ran before it still happened.
+    if (status !== "ready" && status !== "error") return;
     onActivity();
     if (wrote) {
       void queryClient.invalidateQueries({ queryKey: trpc.channels.pathKey() });
@@ -91,11 +92,18 @@ export function ChatConversation({
     textarea.current?.focus({ preventScroll: true });
   }, []);
 
+  // An approved write the server is carrying out: stopping would only drop its result, not the write.
+  const writing = busy && ((messages.at(-1)?.parts as readonly ChatPart[] | undefined)?.some((part) => part.type.startsWith("tool-") && part.state === "approval-responded" && part.approval?.approved === true) ?? false);
+
+  // Set with the click: the view transition runs the send a frame later, and a second Enter must not send twice.
+  const sending = useRef(false);
   const send = (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busy || sending.current) return;
+    sending.current = true;
     clearError();
     const move = () => {
+      sending.current = false;
       setStarted(true);
       setInput("");
       void sendMessage({ text: trimmed });
@@ -166,8 +174,8 @@ export function ChatConversation({
               <InputGroupAddon align="block-end" className="cursor-default justify-between gap-2 px-2 font-normal">
                 <span className="flex min-w-0 items-center">{modelPicker}</span>
                 {busy ? (
-                  <Button type="button" size="icon-sm" variant="outline" aria-label="Stop" data-testid="chat-stop" onClick={() => void stop()}>
-                    {status === "submitted" ? <Loader2 className="animate-spin" /> : <Square className="fill-current" />}
+                  <Button type="button" size="icon-sm" variant="outline" aria-label="Stop" title={writing ? "Applying the change" : undefined} data-testid="chat-stop" disabled={writing} onClick={() => void stop()}>
+                    {status === "submitted" || writing ? <Loader2 className="animate-spin" /> : <Square className="fill-current" />}
                   </Button>
                 ) : (
                   <Button type="submit" size="icon-sm" aria-label="Send" data-testid="chat-send" disabled={!input.trim()}>

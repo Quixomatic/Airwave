@@ -84,8 +84,9 @@ describe("channel cards", () => {
     expect(cardOf("create_channel", { input: { ...input, manualItemKeys: ["1", "2"] }, done: false }, looks)).toMatchObject({ mode: "manual", itemCount: 2, filter: null });
     expect(cardOf("create_channel", { input: { ...input, sources: [{ type: "playlist", key: "5", title: "Faves" }] }, done: false }, looks)).toMatchObject({ mode: "membership", filter: null, sources: [{ type: "playlist", key: "5", title: "Faves" }] });
   });
+  const propose = (tool: string, input: unknown) => cardOf(tool, { input, done: false }, looks);
   test("update_channel: what changes, against what was known", () => {
-    const card = read("update_channel", { id: "ch1", name: "Toons", number: 12, enabled: false, packageId: "p2", tint: "red" }, { id: "ch1" });
+    const card = propose("update_channel", { id: "ch1", name: "Toons", number: 12, enabled: false, packageId: "p2", tint: "red" });
     expect(card).toMatchObject({ kind: "channel", id: "ch1", name: "Toon Time", outcome: "update", tint: "red" });
     expect(card?.kind === "channel" && card.changes).toEqual([
       { label: "Name", from: "Toon Time", to: "Toons" },
@@ -94,8 +95,15 @@ describe("channel cards", () => {
       { label: "Package", from: "Kids", to: "Movies" },
       { label: "Color", from: null, to: "red" },
     ]);
-    expect(read("update_channel", { id: "ch1", packageId: null }, { id: "ch1" })).toMatchObject({ changes: [{ label: "Package", from: "Kids", to: "None" }] });
+    expect(propose("update_channel", { id: "ch1", packageId: null })).toMatchObject({ changes: [{ label: "Package", from: "Kids", to: "None" }] });
     expect(read("update_channel", { id: "gone", filter }, { id: "gone" })).toMatchObject({ name: null, changes: [], filter });
+    expect(propose("update_channel", { id: "ch1", sortDir: "desc" })).toMatchObject({ changes: [{ label: "Sort direction", from: null, to: "Descending" }] });
+    expect(propose("update_channel", { id: "ch1", sortField: "year", sortDir: "desc" })).toMatchObject({ changes: [{ label: "Sorted by", from: null, to: "Year, descending" }] });
+  });
+  test("a finished write shows no before-values: the lookups already hold what came after", () => {
+    expect(read("update_channel", { id: "ch1", name: "Toons", enabled: false }, { id: "ch1" })).toMatchObject({ name: "Toons", changes: [{ label: "Name", from: null, to: "Toons" }, { label: "Enabled", from: null, to: "No" }] });
+    expect(read("update_package", { id: "p1", name: "Children" }, { id: "p1" })).toMatchObject({ name: "Children", changes: [{ label: "Name", from: null, to: "Children" }] });
+    expect(read("renumber_channels", { mapping: [{ channelId: "ch1", number: 5 }] }, { updated: 1 })).toMatchObject({ changes: [{ label: "Toon Time", from: null, to: "5" }] });
   });
   test("delete_channel keeps the name it knew", () => {
     expect(read("delete_channel", { id: "ch1" }, { id: "ch1", deleted: true })).toMatchObject({ kind: "channel", name: "Toon Time", outcome: "delete" });
@@ -106,8 +114,10 @@ describe("channel cards", () => {
     expect(read("add_channel_sources", { id: "ch1", sources: [{ type: "playlist", key: "5" }] }, { id: "ch1", sources: [{ type: "playlist", key: "5", title: "Faves" }] })).toMatchObject({ sources: [{ type: "playlist", key: "5", title: "Faves" }] });
   });
   test("bulk writes", () => {
+    expect(read("update_channels", { ids: ["ch1", "ch1", "x"], packageId: "p2" }, { updated: 1 })).toMatchObject({ title: "1 channel" });
+    expect(propose("update_channels", { ids: ["ch1", "ch1", "x"], packageId: "p2" })).toMatchObject({ title: "2 channels" });
     expect(read("update_channels", { ids: ["ch1", "x"], packageId: "p2", enabled: true }, { updated: 2 })).toMatchObject({ kind: "result", title: "2 channels", changes: [{ label: "Package", from: null, to: "Movies" }, { label: "Enabled", from: null, to: "Yes" }], rows: [{ id: "ch1", name: "Toon Time" }, { id: "x", name: "Channel" }] });
-    expect(read("renumber_channels", { mapping: [{ channelId: "ch1", number: 5 }] }, { updated: 1 })).toMatchObject({ kind: "result", changes: [{ label: "Toon Time", from: "12", to: "5" }] });
+    expect(propose("renumber_channels", { mapping: [{ channelId: "ch1", number: 5 }] })).toMatchObject({ kind: "result", changes: [{ label: "Toon Time", from: "12", to: "5" }] });
     expect(read("clear_ai_generated", { scope: "both" }, { channelsDeleted: 4, packagesDeleted: 1, packagesKept: [{ id: "p", name: "Mine", manualChannels: 2 }] })).toMatchObject({ kind: "result", tone: "danger", facts: [{ label: "Channels deleted", value: "4" }, { label: "Packages deleted", value: "1" }, { label: "Packages kept", value: "Mine" }] });
   });
 });
@@ -117,7 +127,7 @@ describe("packages and the library", () => {
     expect(read("list_packages", {}, [{ id: "p1", name: "Kids", description: null, aiGenerated: true, channelCount: 3 }])).toEqual({ kind: "packages", rows: [{ id: "p1", name: "Kids", description: null, channelCount: 3, aiGenerated: true }] });
     expect(read("get_package", { id: "p1" }, { id: "p1", name: "Kids", description: "d", icon: null, tint: "green", aiGenerated: false, channels: [{ id: "ch1", number: 12, name: "Toon Time", enabled: true }] })).toMatchObject({ kind: "package", name: "Kids", channelCount: 1, channels: [{ id: "ch1", packageName: "Kids" }] });
     expect(cardOf("create_package", { input: { name: "Classics", tint: "amber" }, done: false }, looks)).toMatchObject({ kind: "package", name: "Classics", tint: "amber", outcome: "create" });
-    expect(read("update_package", { id: "p1", name: "Children" }, { id: "p1" })).toMatchObject({ name: "Kids", outcome: "update", changes: [{ label: "Name", from: "Kids", to: "Children" }] });
+    expect(cardOf("update_package", { input: { id: "p1", name: "Children" }, done: false }, looks)).toMatchObject({ name: "Kids", outcome: "update", changes: [{ label: "Name", from: "Kids", to: "Children" }] });
     expect(cardOf("delete_package", { input: { id: "p1" }, done: false }, looks)).toMatchObject({ name: "Kids", outcome: "delete", channelCount: 3 });
   });
   test("sources, counts, values, playlists, episodes, items", () => {
@@ -149,7 +159,9 @@ describe("filters and words", () => {
     expect(approvalWords("delete_channel", { id: "ch1" }, looks)).toEqual({ title: "Delete “Toon Time”?", confirm: "Delete channel", danger: true });
     expect(approvalWords("delete_channel", { id: "nope" }, looks)?.title).toBe("Delete this channel?");
     expect(approvalWords("add_channel_items", { id: "ch1", itemKeys: ["1"] }, looks)?.title).toBe("Add 1 item to “Toon Time”?");
-    expect(approvalWords("clear_ai_generated", { scope: "both" }, looks)?.danger).toBe(true);
+    expect(approvalWords("clear_ai_generated", { scope: "both" }, looks)).toMatchObject({ title: "Delete everything the assistant made?", danger: true });
+    expect(approvalWords("clear_ai_generated", { scope: "channels" }, looks)?.title).toBe("Delete every channel the assistant made?");
+    expect(approvalWords("clear_ai_generated", { scope: "packages" }, looks)?.title).toBe("Delete every package the assistant made?");
     expect(approvalWords("brand_new_tool", {}, looks)).toBeNull();
   });
 });

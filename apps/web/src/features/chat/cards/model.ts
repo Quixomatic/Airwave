@@ -392,12 +392,16 @@ function channelCreated(input: unknown, output: unknown, looks: Lookups): Channe
   };
 }
 
-/** update_channel: the fields it was called with, against what the app knew before. */
-function channelUpdated(input: unknown, looks: Lookups): ChannelCard | null {
+/**
+ * update_channel: the fields it was called with, against what the app knew before. Once the write is `done` the
+ * lookups hold the new values (or a later write's), so the before-values show only until then.
+ */
+function channelUpdated(input: unknown, looks: Lookups, done: boolean): ChannelCard | null {
   const inp = rec(input);
   const id = str(inp?.id);
   if (!inp || !id) return null;
-  const look = looks.channel(id);
+  const known = looks.channel(id);
+  const look = done ? undefined : known;
   const base = knownChannel(id, looks);
   const changes: Change[] = [];
   const change = (label: string, to: string | null, from: string | null = null) => {
@@ -413,10 +417,13 @@ function channelUpdated(input: unknown, looks: Lookups): ChannelCard | null {
   if (inp.tint !== undefined) change("Color", str(inp.tint) ?? "None");
   change("Plays", ORDERING[String(inp.ordering)] ?? null);
   change("Sorted by", sortOf(inp.sortField, inp.sortDir));
+  // The direction can change on its own.
+  if (!str(inp.sortField) && (inp.sortDir === "asc" || inp.sortDir === "desc")) change("Sort direction", inp.sortDir === "desc" ? "Descending" : "Ascending");
   change("Content", mediaTypes(inp.mediaTypes));
   return {
     ...base,
-    name: look?.name ?? str(inp.name),
+    // Before the write the name it has; after it, the name it was given (the lookups catch up a moment later).
+    name: (done ? str(inp.name) : null) ?? known?.name ?? str(inp.name),
     // The tile shows the channel as it will be.
     icon: inp.icon !== undefined ? str(inp.icon) : base.icon,
     tint: inp.tint !== undefined ? str(inp.tint) : base.tint,
@@ -458,7 +465,7 @@ function packageRecord(output: unknown, looks: Lookups): PackageCard | null {
   return { ...knownPackage(id, looks), name: str(out.name), description: str(out.description), icon: str(out.icon), tint: str(out.tint), aiGenerated: out.aiGenerated === true, channelCount: channels.length, channels };
 }
 
-function packageWritten(input: unknown, output: unknown, looks: Lookups, outcome: Outcome): PackageCard | null {
+function packageWritten(input: unknown, output: unknown, looks: Lookups, outcome: Outcome, done: boolean): PackageCard | null {
   const inp = rec(input);
   if (!inp) return null;
   const id = str(inp.id) ?? str(rec(output)?.id);
@@ -468,11 +475,12 @@ function packageWritten(input: unknown, output: unknown, looks: Lookups, outcome
   const look = id ? looks.package(id) : undefined;
   const changes: Change[] = [];
   const name = str(inp.name);
-  if (name) changes.push({ label: "Name", from: look && look.name !== name ? look.name : null, to: name });
+  // As for a channel: the name it had shows only until the write is done.
+  if (name) changes.push({ label: "Name", from: !done && look && look.name !== name ? look.name : null, to: name });
   if (inp.description !== undefined) changes.push({ label: "Description", from: null, to: str(inp.description) ?? "None" });
   if (inp.icon !== undefined) changes.push({ label: "Icon", from: null, to: (str(inp.icon) ?? "None").replace(/^[a-z]+:/, "") });
   if (inp.tint !== undefined) changes.push({ label: "Color", from: null, to: str(inp.tint) ?? "None" });
-  return { ...base, name: look?.name ?? name, icon: inp.icon !== undefined ? str(inp.icon) : base.icon, tint: inp.tint !== undefined ? str(inp.tint) : base.tint, outcome, changes };
+  return { ...base, name: (done ? name : null) ?? look?.name ?? name, icon: inp.icon !== undefined ? str(inp.icon) : base.icon, tint: inp.tint !== undefined ? str(inp.tint) : base.tint, outcome, changes };
 }
 
 const rowsOfIds = (ids: unknown, looks: Lookups): ChannelRow[] => list(ids).flatMap((id) => (typeof id === "string" ? (channelRow({ id }, looks) ?? []) : []));
@@ -574,7 +582,7 @@ const READERS: Record<string, Reader> = {
   },
 
   create_channel: ({ input, output }, looks) => channelCreated(input, output, looks),
-  update_channel: ({ input }, looks) => channelUpdated(input, looks),
+  update_channel: ({ input, done }, looks) => channelUpdated(input, looks, done),
   delete_channel: ({ input }, looks) => {
     const id = str(rec(input)?.id);
     return id ? { ...knownChannel(id, looks), outcome: "delete", art: {} } : null;
@@ -583,16 +591,18 @@ const READERS: Record<string, Reader> = {
   remove_channel_sources: ({ input, output }, looks) => channelMembers(input, output, looks, "sources", false),
   add_channel_items: ({ input, output }, looks) => channelMembers(input, output, looks, "items", true),
   remove_channel_items: ({ input, output }, looks) => channelMembers(input, output, looks, "items", false),
-  update_channels: ({ input }, looks) => {
+  update_channels: ({ input, output }, looks) => {
     const inp = rec(input);
     if (!inp) return null;
     const rows = rowsOfIds(inp.ids, looks);
     const changes: Change[] = [];
     if (inp.packageId !== undefined) changes.push({ label: "Package", from: null, to: packageName(inp.packageId, looks) ?? "None" });
     if (typeof inp.enabled === "boolean") changes.push({ label: "Enabled", from: null, to: yesNo(inp.enabled) });
-    return { kind: "result", tone: "default", title: plural(rows.length, "channel"), facts: [], changes, rows };
+    // Once done, the number the server says it changed: an id given twice, or one that is gone, doesn't count.
+    const updated = num(rec(output)?.updated);
+    return { kind: "result", tone: "default", title: plural(updated ?? new Set(rows.map((row) => row.id)).size, "channel"), facts: [], changes, rows };
   },
-  renumber_channels: ({ input }, looks) => {
+  renumber_channels: ({ input, done }, looks) => {
     const mapping = recs(rec(input)?.mapping);
     if (!mapping.length) return null;
     const changes = mapping.flatMap((m) => {
@@ -600,13 +610,13 @@ const READERS: Record<string, Reader> = {
       const to = num(m.number);
       if (!id || to === null) return [];
       const look = looks.channel(id);
-      return [{ label: look?.name ?? "Channel", from: look?.number != null && look.number !== to ? String(look.number) : null, to: String(to) }];
+      return [{ label: look?.name ?? "Channel", from: !done && look?.number != null && look.number !== to ? String(look.number) : null, to: String(to) }];
     });
     return { kind: "result", tone: "default", title: `New numbers for ${plural(changes.length, "channel")}`, facts: [], changes, rows: [] };
   },
-  create_package: ({ input, output }, looks) => packageWritten(input, output, looks, "create"),
-  update_package: ({ input, output }, looks) => packageWritten(input, output, looks, "update"),
-  delete_package: ({ input, output }, looks) => packageWritten(input, output, looks, "delete"),
+  create_package: ({ input, output, done }, looks) => packageWritten(input, output, looks, "create", done),
+  update_package: ({ input, output, done }, looks) => packageWritten(input, output, looks, "update", done),
+  delete_package: ({ input, output, done }, looks) => packageWritten(input, output, looks, "delete", done),
   clear_ai_generated: ({ input, output, done }) => {
     const scope = str(rec(input)?.scope) ?? "both";
     const title = scope === "channels" ? "Every AI-made channel" : scope === "packages" ? "Every AI-made package" : "Every AI-made channel and package";
@@ -697,7 +707,11 @@ export function approvalWords(tool: string, input: unknown, looks: Lookups = NO_
     case "delete_package":
       return { title: `Delete ${pkg}?`, confirm: "Delete package", danger: true };
     case "clear_ai_generated":
-      return { title: "Delete everything the assistant made?", confirm: "Delete", danger: true };
+      return {
+        title: inp.scope === "channels" ? "Delete every channel the assistant made?" : inp.scope === "packages" ? "Delete every package the assistant made?" : "Delete everything the assistant made?",
+        confirm: "Delete",
+        danger: true,
+      };
     default:
       return null;
   }

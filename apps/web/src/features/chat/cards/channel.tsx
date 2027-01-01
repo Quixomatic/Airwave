@@ -40,7 +40,8 @@ function OutcomePill({ outcome, pending }: { outcome: Outcome; pending: boolean 
 export function ChannelCard({ card, pending = false }: { card: Channel; pending?: boolean }) {
   const tile = resolveTile({ icon: card.icon, tint: card.tint, inheritedIcon: card.packageIcon, inheritedTint: card.packageTint, defaultIcon: Tv });
   const gone = card.outcome === "delete";
-  const detail = [card.number !== null ? `Channel ${card.number}` : null, card.enabled === false ? "Inactive" : null].filter(Boolean).join(" · ");
+  // A channel the app can't name (its list hasn't loaded, or it is gone) is told apart by its id.
+  const detail = [card.number !== null ? `Channel ${card.number}` : null, card.enabled === false ? "Inactive" : null, card.name === null && card.id ? `ID ${card.id}` : null].filter(Boolean).join(" · ");
   return (
     <>
       <CardHeader
@@ -158,7 +159,7 @@ export function PackageCard({ card, pending = false }: { card: Package; pending?
       <CardHeader
         media={<AccentIconTile icon={tile.Icon} tint={tile.tint} size="lg" />}
         title={<span className={cn(gone && !pending && "line-through")}>{card.name ?? "Package"}</span>}
-        detail={card.channelCount !== null ? plural(card.channelCount, "channel") : "Package"}
+        detail={card.name === null && card.id ? `ID ${card.id}` : card.channelCount !== null ? plural(card.channelCount, "channel") : "Package"}
         link={card.id && !gone ? { to: "/packages/$packageId", params: { packageId: card.id } } : null}
         aside={
           <>
