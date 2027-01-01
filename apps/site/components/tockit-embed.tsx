@@ -6,6 +6,9 @@ import { useEffect } from "react";
 /** The Airwave phone-app mockup on Tockit. */
 export const TOCKIT_EMBED_ID = "PXJ8SaxPNHRP";
 
+/** On/off switch for the home-page embed. Off while a possible page freeze is investigated (2027-01-01). */
+export const TOCKIT_EMBED_ENABLED = false;
+
 declare global {
   interface Window {
     __tockitEmbed?: { scan(): void };
@@ -21,9 +24,12 @@ declare global {
  */
 export function TockitEmbed({ id = TOCKIT_EMBED_ID, className }: { id?: string; className?: string }) {
   useEffect(() => {
+    if (!TOCKIT_EMBED_ENABLED) return;
     window.__tockitEmbed?.scan();
     return () => document.querySelectorAll(`[data-tockit-float="${id}"]`).forEach((el) => el.remove());
   }, [id]);
+
+  if (!TOCKIT_EMBED_ENABLED) return null;
 
   return (
     <>
