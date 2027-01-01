@@ -9,6 +9,11 @@ name: Airwave Review
 # Run workflow (workflow_dispatch) reviews any PR on demand; with dry_run it posts
 # nothing and writes the rendered review to the run summary instead.
 #
+# Claude token: CLAUDE_CODE_OAUTH_TOKEN (primary). When a review stops on a usage or rate
+# limit, it runs once more with CLAUDE_CODE_OAUTH_TOKEN_FALLBACK, if that secret is set.
+# The repo variable AIRWAVE_REVIEW_TOKEN_ORDER=fallback-first tries the fallback first.
+# The review and the run summary name the token that was used, never its value.
+#
 # Model and effort: repo variables AIRWAVE_REVIEW_MODEL, AIRWAVE_REVIEW_EFFORT_INITIAL
 # (first review of a PR) and AIRWAVE_REVIEW_EFFORT_FOLLOWUP (comment triggers and PRs
 # reviewed before), falling back to the values in the prepare job. Run workflow inputs and
@@ -18,7 +23,8 @@ name: Airwave Review
 # Three jobs keep Claude away from anything that can write:
 # - prepare: trust checks, then posts the check run and the in-progress comment.
 # - review:  Claude with read-only tools and the read-only job token; no App token,
-#            no secrets but the Claude token. Hands over only its JSON result.
+#            no secrets but the Claude tokens, passed only to the Claude steps. Hands
+#            over only its JSON result.
 # - post:    a fresh runner that never ran Claude or checked out the PR head mints a
 #            posting token, plus an optional contents: write token used only to
 #            resolve review threads, and posts the review. Its scripts come from the
@@ -211,10 +217,13 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.skip == 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Up to two Claude attempts (the retry below), each capped at 40 minutes.
+    timeout-minutes: 90
     env:
       BOT_LOGIN: ${{ needs.prepare.outputs.bot }}
       MODEL: ${{ needs.prepare.outputs.model }}
+    outputs:
+      token: ${{ steps.retry.outcome == 'success' && steps.limit.outputs.retry || steps.tokens.outputs.first }}
     steps:
       - name: Check out reviewer files (trusted)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -256,19 +265,31 @@ jobs:
           MAINTAINER_NOTE: ${{ needs.prepare.outputs.note }}
         run: node "$TRUSTED_DIR/review.mjs" gather
 
-      # The environment variable outranks every settings file and --effort.
+      # Only whether the fallback secret is set reaches this step, not its value.
+      - name: Pick Claude token
+        id: tokens
+        env:
+          HAS_FALLBACK: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_FALLBACK != '' && '1' || '' }}
+          TOKEN_ORDER: ${{ vars.AIRWAVE_REVIEW_TOKEN_ORDER }}
+        run: node "$TRUSTED_DIR/review.mjs" tokens
+
+      # The environment variable outranks every settings file and --effort. A failure here
+      # is judged by the next step: a usage limit retries with the other token, anything
+      # else fails the job as before.
       - name: Review with Claude
         id: claude
-        env:
+        continue-on-error: true
+        timeout-minutes: 40
+        env: &claude-env
           CLAUDE_CODE_EFFORT_LEVEL: ${{ needs.prepare.outputs.effort }}
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ steps.tokens.outputs.first == 'fallback' && secrets.CLAUDE_CODE_OAUTH_TOKEN_FALLBACK || secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           # The action refuses runs a bot started. Only the Capy App is trusted (see the
           # concurrency comment); the jobs above already refused every other bot.
           allowed_bots: capy-ai
-          prompt: |
+          prompt: &claude-prompt |
             Review pull request #${{ env.PR_NUMBER }} in ${{ github.repository }}.
 
             First read your instructions in ${{ env.TRUSTED_DIR }}/prompt.md and follow them exactly.
@@ -276,7 +297,7 @@ jobs:
             The repository is checked out at the pull request head in the current directory, except agent configuration (CLAUDE.md, CLAUDE.local.md and AGENTS.md at any depth, .claude directories, and .mcp.json, .claude.json, .gitmodules, .ripgreprc and .husky at the root): those hold the default branch's copies. Read the pull request's versions of them with git show ${{ needs.prepare.outputs.head_sha }}:<path> or from the diff.
 
             Return the review only as the structured output. Do not post anything to GitHub.
-          claude_args: |
+          claude_args: &claude-args |
             --model ${{ env.MODEL }}
             --max-turns 120
             --permission-mode default
@@ -285,10 +306,32 @@ jobs:
             --disallowedTools "Edit,Write,MultiEdit,NotebookEdit,WebFetch,WebSearch,Bash(git push:*),Bash(git commit:*),Bash(git * --out*),Bash(git * -O*),Bash(git * --open*),Bash(git * --no-ind*),Bash(git * --con*),Bash(git * --ext-diff*),Bash(git * --textconv*)"
             --json-schema '${{ steps.ctx.outputs.schema }}'
 
+      - name: Check for a usage limit
+        id: limit
+        if: steps.claude.outcome == 'failure'
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file || format('{0}/claude-execution-output.json', runner.temp) }}
+          CLAUDE_TOKEN: ${{ steps.tokens.outputs.first }}
+          NEXT_TOKEN: ${{ steps.tokens.outputs.second }}
+        run: node "$TRUSTED_DIR/review.mjs" limit
+
+      - name: Review with Claude (retry with the other token)
+        id: retry
+        if: steps.limit.outputs.retry != ''
+        timeout-minutes: 40
+        env: *claude-env
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ steps.limit.outputs.retry == 'fallback' && secrets.CLAUDE_CODE_OAUTH_TOKEN_FALLBACK || secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          allowed_bots: capy-ai
+          prompt: *claude-prompt
+          claude_args: *claude-args
+
       # Only data crosses to the post job: the JSON result and the gathered context.
       - name: Package result
         env:
-          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+          EXECUTION_FILE: ${{ steps.retry.outputs.execution_file || steps.claude.outputs.execution_file }}
         run: |
           mkdir -p /tmp/airwave-review/out
           node -e '
@@ -320,6 +363,7 @@ jobs:
       MODEL: ${{ needs.prepare.outputs.model }}
       EFFORT: ${{ needs.prepare.outputs.effort }}
       RUN_CONFIG: ${{ needs.prepare.outputs.config }}
+      CLAUDE_TOKEN: ${{ needs.review.outputs.token }}
     steps:
       - name: Mint Airwave Review token
         id: app
