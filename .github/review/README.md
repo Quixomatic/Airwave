@@ -57,9 +57,10 @@ To try it without posting anything, use **Actions → Airwave Review → Run wor
 4. **Set the avatar:** on the App's settings page, upload `assets/avatar.png` under *Display information*.
 5. **App created before contents write was added?** On the App's *Permissions & events* page set Contents to *Read and write*, save, then accept the updated permissions on the installation. Without it, reviews still post but earlier threads are not resolved.
 6. **Connect Claude:** run `claude setup-token` locally, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo Quixomatic/Airwave` and paste the token at the prompt.
+7. **Optional fallback:** run `claude setup-token` signed in to a second subscription, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN_FALLBACK --repo Quixomatic/Airwave`.
 
 ## Limits
 
-- Reviews use the maintainer's Claude subscription and count against its usage limits, shared with interactive Claude Code use. A run that hits the limit fails, marks the check as failed and says so in the walkthrough comment; comment `@claude review` to retry later.
+- Reviews use the maintainer's Claude subscription and count against its usage limits, shared with interactive Claude Code use. When a review stops on a usage or rate limit and `CLAUDE_CODE_OAUTH_TOKEN_FALLBACK` is set, the review job runs Claude once more with that token. `review.mjs limit` decides from the fields Claude Code sets on the result (`is_error` with `api_error_status` 429 or `api_error_type` `rate_limit_error`) or on its last assistant message (`error: "rate_limit"`); any other failure fails as before. Set the repository variable `AIRWAVE_REVIEW_TOKEN_ORDER` to `fallback-first` while the primary is known to be drained. The review info, the check summary, the comment footer and the run summary name the token used (primary or fallback), never its value. A run that hits the limit on every token fails, marks the check as failed and says so in the walkthrough comment; comment `@claude review` to retry later.
 - The OAuth token from `claude setup-token` belongs to one person's subscription. Use it only on repositories that person runs; for shared or team use, switch to an API key (`anthropic_api_key`).
 - Reviews take several minutes on large pull requests. The job times out after 45 minutes.

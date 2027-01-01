@@ -260,3 +260,136 @@ test("gather reads every page of comments, review threads and thread comments", 
     assert.equal(pr.incremental_from, base, "the walkthrough on page 2 of the comments was found");
   } finally { await api.close(); }
 });
+
+// ------------------------------------------------------------ Claude token fallback
+// Trimmed from real Claude Code 2.1 stream-json output: a subscription at its weekly
+// limit, and an invalid OAuth token.
+const LIMIT_RUN = [
+  { type: "system", subtype: "init", model: "claude-opus-5-5" },
+  { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "seven_day", overageStatus: "rejected" } },
+  {
+    type: "assistant", error: "rate_limit", is_api_error_message: true, api_error_status: 429, api_error: "usage_limit_reached", api_error_type: "rate_limit_error",
+    message: { model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "You've hit your weekly limit · resets Jan 2, 6pm (America/New_York) · out of usage credits" }] },
+  },
+  {
+    type: "result", subtype: "success", is_error: true, num_turns: 1, total_cost_usd: 0, terminal_reason: "api_error",
+    api_error_status: 429, api_error_type: "rate_limit_error", api_error: "usage_limit_reached",
+    result: "You've hit your weekly limit · resets Jan 2, 6pm (America/New_York) · out of usage credits",
+  },
+];
+const AUTH_RUN = [
+  { type: "system", subtype: "init", model: "claude-opus-5-5" },
+  { type: "system", subtype: "api_retry", attempt: 1, error_status: 401, error: "authentication_failed" },
+  {
+    type: "assistant", error: "authentication_failed", is_api_error_message: true, api_error_status: 401, api_error_type: "authentication_error",
+    message: { model: "<synthetic>", role: "assistant", content: [{ type: "text", text: "Failed to authenticate. API Error: 401 OAuth access token is invalid." }] },
+  },
+  { type: "result", subtype: "success", is_error: true, num_turns: 1, api_error_status: 401, api_error_type: "authentication_error", result: "Failed to authenticate. API Error: 401 OAuth access token is invalid." },
+];
+
+const outputs = (s) => Object.fromEntries([...s.output.matchAll(/^(\w+)<<(\S+)\n([\s\S]*?)\n?\2$/gm)].map((m) => [m[1], m[3]]));
+
+async function limitRun(messages, extra = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "awr-exec-"));
+  const file = join(dir, "claude-execution-output.json");
+  const sum = join(dir, "summary.md");
+  if (messages) writeFileSync(file, JSON.stringify(messages));
+  writeFileSync(sum, "");
+  const api = await mockApi(() => undefined);
+  try {
+    const s = await run("limit", api, { EXECUTION_FILE: file, GITHUB_STEP_SUMMARY: sum, CLAUDE_TOKEN: "primary", ...extra });
+    assert.equal(api.calls.length, 0, "limit never calls GitHub");
+    return { ...s, out: outputs(s), summary: readFileSync(sum, "utf8") };
+  } finally { await api.close(); }
+}
+
+test("tokens tries the primary, then the fallback only when its secret is set", async () => {
+  const api = await mockApi(() => undefined);
+  try {
+    const cases = [
+      [{}, { first: "primary", second: "" }],
+      [{ HAS_FALLBACK: "1" }, { first: "primary", second: "fallback" }],
+      [{ HAS_FALLBACK: "1", TOKEN_ORDER: "fallback-first" }, { first: "fallback", second: "primary" }],
+      [{ TOKEN_ORDER: "fallback-first" }, { first: "primary", second: "" }],
+      [{ HAS_FALLBACK: "1", TOKEN_ORDER: "bogus" }, { first: "primary", second: "fallback" }],
+    ];
+    for (const [env, want] of cases) {
+      const s = await run("tokens", api, env);
+      assert.equal(s.code, 0, s.stderr);
+      assert.deepEqual(outputs(s), want, JSON.stringify(env));
+    }
+  } finally { await api.close(); }
+});
+
+test("a usage limit hands the fallback token to the retry", async () => {
+  const s = await limitRun(LIMIT_RUN, { NEXT_TOKEN: "fallback" });
+  assert.equal(s.code, 0, s.stderr);
+  assert.equal(s.out.retry, "fallback");
+  assert.match(s.summary, /\*\*primary\*\* Claude token hit its usage limit; retried once with the \*\*fallback\*\* token/);
+});
+
+test("a usage limit is detected from either the result or the assistant message", async () => {
+  const onlyResult = LIMIT_RUN.filter((m) => m.type !== "assistant");
+  const { api_error_status, api_error_type, api_error, ...bare } = LIMIT_RUN[3];
+  const onlyAssistant = [LIMIT_RUN[2], bare];
+  for (const messages of [onlyResult, onlyAssistant]) {
+    const s = await limitRun(messages, { NEXT_TOKEN: "fallback" });
+    assert.equal(s.out.retry, "fallback", JSON.stringify(messages.map((m) => m.type)));
+  }
+});
+
+test("a usage limit with no fallback token fails without a retry", async () => {
+  const s = await limitRun(LIMIT_RUN, { NEXT_TOKEN: "" });
+  assert.equal(s.code, 1);
+  assert.equal(s.out.retry, undefined);
+  assert.match(s.stdout, /no other token is configured \(CLAUDE_CODE_OAUTH_TOKEN_FALLBACK\)/);
+  assert.match(s.summary, /no fallback token is configured/);
+});
+
+test("the fallback token hitting its limit does not retry with itself", async () => {
+  const s = await limitRun(LIMIT_RUN, { CLAUDE_TOKEN: "fallback", NEXT_TOKEN: "fallback" });
+  assert.equal(s.code, 1);
+  assert.equal(s.out.retry, undefined);
+});
+
+test("other failures fail as before, without a retry", async () => {
+  const noStructured = [LIMIT_RUN[0], { type: "result", subtype: "success", is_error: false, num_turns: 30, result: "done" }];
+  const maxTurns = [LIMIT_RUN[0], { type: "result", subtype: "error_max_turns", is_error: true, num_turns: 121 }];
+  const overloaded = [LIMIT_RUN[0], { type: "assistant", error: "overloaded", api_error_status: 529 }, { type: "result", subtype: "success", is_error: true, api_error_status: 529, api_error_type: "overloaded_error" }];
+  const limitThenOk = [LIMIT_RUN[2], { type: "result", subtype: "success", is_error: false, num_turns: 2 }];
+  for (const [name, messages] of [["auth", AUTH_RUN], ["no structured output", noStructured], ["max turns", maxTurns], ["overloaded", overloaded], ["recovered", limitThenOk], ["no execution file", null], ["not an array", { type: "result" }]]) {
+    const s = await limitRun(messages, { NEXT_TOKEN: "fallback" });
+    assert.equal(s.code, 1, name);
+    assert.equal(s.out.retry, undefined, name);
+    assert.match(s.stdout, /for a reason other than a usage limit/, name);
+  }
+});
+
+test("the review, check and run summary name the token used, never anything else", async () => {
+  const api = await mockApi(({ path }) => {
+    if (path === "/repos/o/r/commits/" + HEAD + "/check-runs") return [200, { check_runs: [] }];
+    if (path === "/repos/o/r/issues/1/comments") return [200, []];
+    if (path === "/graphql") return [200, { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] } } } } }];
+  });
+  try {
+    for (const [token, shown] of [["fallback", "fallback"], ["primary", "primary"], ["sk-ant-oat01-leak", null]]) {
+      const ctx = mkdtempSync(join(tmpdir(), "awr-ctx-"));
+      const sum = join(ctx, "summary.md");
+      writeFileSync(join(ctx, "commentable.json"), JSON.stringify({ "a.md": [[1, 10]] }));
+      writeFileSync(join(ctx, "result.json"), JSON.stringify(RESULT));
+      writeFileSync(join(ctx, "state.json"), JSON.stringify({ merge_base: HEAD }));
+      const f = await run("finish", api, { CTX_DIR: ctx, DRY_RUN: "1", RESULT_FILE: join(ctx, "result.json"), CLAUDE_TOKEN: token, GITHUB_STEP_SUMMARY: sum });
+      assert.equal(f.code, 0, f.stderr);
+      const posts = readFileSync(join(ctx, "dry-run.jsonl"), "utf8");
+      const walkthrough = JSON.parse(posts.trim().split("\n").find((l) => l.includes("/issues/1/comments"))).body.body;
+      assert.ok(!posts.includes("leak") && !readFileSync(sum, "utf8").includes("leak"));
+      if (shown) {
+        assert.match(walkthrough, new RegExp("Claude Code on the maintainer's plan \\(" + shown + " token\\)"));
+        assert.match(walkthrough, new RegExp("\\*\\*Claude token\\*\\*: " + shown));
+        assert.match(readFileSync(sum, "utf8"), new RegExp("Reviewed with the \\*\\*" + shown + "\\*\\* Claude token"));
+      } else {
+        assert.match(walkthrough, /maintainer's plan · Comment/);
+      }
+    }
+  } finally { await api.close(); }
+});

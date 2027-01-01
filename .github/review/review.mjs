@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Airwave Review: trusted helper for .github/workflows/pr-review.yml.
-// Subcommands: start | gather | sanitize | finish | fail. Talks to GitHub with GH_TOKEN only;
+// Subcommands: start | gather | sanitize | tokens | limit | finish | fail. Talks to GitHub with GH_TOKEN only;
 // never executes code from the pull request checkout.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, rmSync } from "node:fs";
@@ -40,6 +40,9 @@ const MAX_PAGES = 100;
 // Claude Code also loads them from subdirectories it reads.
 const AGENT_CONFIG_ROOT = [".claude", ".mcp.json", ".claude.json", ".gitmodules", ".ripgreprc", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".husky"];
 const AGENT_CONFIG_NAMES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"];
+// Which Claude token ran the review: a label only, never the secret.
+const TOKENS = ["primary", "fallback"];
+const TOKEN = TOKENS.includes(env.CLAUDE_TOKEN) ? env.CLAUDE_TOKEN : "";
 
 async function gh(method, path, body, { allow = [], token = env.GH_TOKEN } = {}) {
   if (env.DRY_RUN && method !== "GET" && !path.endsWith("/graphql")) {
@@ -451,7 +454,7 @@ function sameHunk(commentable, path, a, b) {
 }
 
 function footer() {
-  return "<sub>" + NAME + " · Claude Code on the maintainer's plan · Comment \`@claude review\` to request another review.</sub>";
+  return "<sub>" + NAME + " · Claude Code on the maintainer's plan" + (TOKEN ? " (" + TOKEN + " token)" : "") + " · Comment \`@claude review\` to request another review.</sub>";
 }
 
 function renderWalkthrough(r, st, meta) {
@@ -490,6 +493,7 @@ function reviewInfo(st, meta) {
   const lines = [
     "- **Reviewer**: " + NAME + " (Claude Code)",
     "- **Model**: \`" + (env.MODEL || "?") + "\` · **Effort**: \`" + (env.EFFORT || "?") + "\`" + (env.RUN_CONFIG ? " (" + env.RUN_CONFIG + ")" : ""),
+    "- **Claude token**: " + (TOKEN || "?"),
     "- **Trigger**: " + (env.TRIGGER || "?"),
     "- **Commit**: [" + short(st.head_sha) + "](" + env.GITHUB_SERVER_URL + "/" + REPO + "/commit/" + st.head_sha + ")",
     st.re_review && st.incremental_from && st.incremental_from !== st.head_sha
@@ -652,12 +656,13 @@ async function finish() {
       title: "Review completed: " + (total ? total + " comment" + (total > 1 ? "s" : "") : "no actionable comments"),
       summary: clip(
         "**Merge risk:** " + r.merge_risk.level + " · **Security risk:** " + r.security.level + "\n\n" +
-        "**Model:** \`" + (env.MODEL || "?") + "\` · **Effort:** \`" + (env.EFFORT || "?") + "\`\n\n" +
+        "**Model:** \`" + (env.MODEL || "?") + "\` · **Effort:** \`" + (env.EFFORT || "?") + "\` · **Claude token:** " + (TOKEN || "?") + "\n\n" +
         (bySev.length ? bySev.map(([s, n]) => SEV[s].icon + " " + n + " " + SEV[s].label).join(" · ") + "\n\n" : "") +
         "[Open the review](" + posted.data.html_url + ")",
       ),
     },
   });
+  summary("Reviewed with the **" + (TOKEN || "?") + "** Claude token.");
   console.log("Posted review " + posted.data.html_url + " with " + inline.length + " inline, " + outside.length + " outside-diff, " + prior.filter((p) => p.outcome === "resolved").length + " resolved threads");
 }
 
@@ -689,6 +694,55 @@ async function settleThreads(prior) {
       await gh("POST", "/repos/" + REPO + "/pulls/" + PR + "/comments/" + first.data.id + "/replies", { body: clip((p.status === "addressed" ? "✅ " : "💬 ") + p.note + "\n\n<sub>" + NAME + "</sub>") }, { allow: [422] });
     }
   }
+}
+
+// ---------------------------------------------------------------- claude tokens
+const summary = (line) => env.GITHUB_STEP_SUMMARY && appendFileSync(env.GITHUB_STEP_SUMMARY, line + "\n\n");
+
+// The order the Claude tokens are tried in. HAS_FALLBACK says whether the fallback secret
+// is set; TOKEN_ORDER=fallback-first (the AIRWAVE_REVIEW_TOKEN_ORDER variable) tries it first.
+function tokens() {
+  const fallbackFirst = env.TOKEN_ORDER === "fallback-first" && !!env.HAS_FALLBACK;
+  if (env.TOKEN_ORDER === "fallback-first" && !env.HAS_FALLBACK) console.log("::warning::AIRWAVE_REVIEW_TOKEN_ORDER is fallback-first but CLAUDE_CODE_OAUTH_TOKEN_FALLBACK is not set; using the primary token.");
+  else if (env.TOKEN_ORDER && env.TOKEN_ORDER !== "fallback-first") console.log("::warning::AIRWAVE_REVIEW_TOKEN_ORDER \"" + env.TOKEN_ORDER.slice(0, 40).replace(/[^\w.=-]/g, "?") + "\" is not allowed; using primary first.");
+  const first = fallbackFirst ? "fallback" : "primary";
+  const second = fallbackFirst ? "primary" : env.HAS_FALLBACK ? "fallback" : "";
+  output("first", first);
+  output("second", second);
+  console.log("Claude token: " + first + (second ? ", then " + second + " on a usage limit" : ", no fallback configured"));
+}
+
+// True when Claude stopped on a usage or rate limit. Claude Code marks it on the result
+// (is_error, api_error_status 429, api_error_type rate_limit_error) and on its synthetic
+// assistant message (error: "rate_limit"); the message text varies by limit, so it is not used.
+function usageLimited(messages) {
+  const last = (type) => [...messages].reverse().find((m) => m?.type === type);
+  const result = last("result");
+  if (!result?.is_error) return false;
+  return result.api_error_status === 429 || result.api_error_type === "rate_limit_error" || last("assistant")?.error === "rate_limit";
+}
+
+// Runs only when the Claude step failed. Hands the other token to a retry when the failure
+// was a usage limit and that token is set; every other failure fails the job as before.
+function limit() {
+  let messages = [];
+  try { messages = JSON.parse(readFileSync(env.EXECUTION_FILE, "utf8")); } catch {}
+  const used = TOKEN || "primary";
+  if (!Array.isArray(messages) || !usageLimited(messages)) {
+    console.log("::error::Claude failed with the " + used + " token for a reason other than a usage limit; see the Review with Claude step.");
+    process.exitCode = 1;
+    return;
+  }
+  const next = TOKENS.includes(env.NEXT_TOKEN) && env.NEXT_TOKEN !== used ? env.NEXT_TOKEN : "";
+  if (!next) {
+    console.log("::error::The " + used + " Claude token hit its usage limit and no other token is configured (CLAUDE_CODE_OAUTH_TOKEN_FALLBACK).");
+    summary("The **" + used + "** Claude token hit its usage limit; no fallback token is configured, so the review failed.");
+    process.exitCode = 1;
+    return;
+  }
+  console.log("::warning::The " + used + " Claude token hit its usage limit; retrying once with the " + next + " token.");
+  summary("The **" + used + "** Claude token hit its usage limit; retried once with the **" + next + "** token.");
+  output("retry", next);
 }
 
 // ---------------------------------------------------------------- fail
@@ -755,6 +809,6 @@ function dryRunSummary() {
 }
 
 const cmd = process.argv[2];
-const fn = { start, gather, sanitize, finish, fail }[cmd];
-if (!fn) { console.error("usage: review.mjs start|gather|sanitize|finish|fail"); process.exit(2); }
+const fn = { start, gather, sanitize, tokens, limit, finish, fail }[cmd];
+if (!fn) { console.error("usage: review.mjs start|gather|sanitize|tokens|limit|finish|fail"); process.exit(2); }
 Promise.resolve().then(fn).then(() => dryRunSummary()).catch((e) => { console.error(e.stack || String(e)); process.exit(1); });
