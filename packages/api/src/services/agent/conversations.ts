@@ -15,7 +15,7 @@ export async function listConversations(prisma: PrismaClient, userId: string) {
 export async function getConversationMessages(prisma: PrismaClient, userId: string, conversationId: string) {
   const conv = await prisma.aiConversation.findFirst({ where: { id: conversationId, userId }, select: { id: true } });
   if (!conv) return [];
-  const rows = await prisma.aiMessage.findMany({ where: { conversationId }, orderBy: { createdAt: "asc" } });
+  const rows = await prisma.aiMessage.findMany({ where: { conversationId, id: { not: "" } }, orderBy: { createdAt: "asc" } });
   return rows.map((m) => ({ id: m.id, role: m.role, parts: m.parts }));
 }
 

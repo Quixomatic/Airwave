@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from "@airwave/db";
-import { convertToModelMessages, stepCountIs, streamText, type UIMessage } from "ai";
+import { convertToModelMessages, generateId, stepCountIs, streamText, type UIMessage } from "ai";
 
 import { buildAgentTools } from "./agent-tools";
 import { getActiveModel } from "./config";
@@ -124,6 +124,7 @@ async function persistConversation(prisma: PrismaClient, conversationId: string,
   const base = Date.now();
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i]!;
+    if (!m.id) continue;
     const parts = m.parts as unknown as Prisma.InputJsonValue;
     await prisma.aiMessage.upsert({
       where: { id: m.id },
@@ -175,6 +176,9 @@ export async function runAgentChat(
 
   return result.toUIMessageStreamResponse({
     originalMessages: messages,
+    // Without this the new assistant turn's server-side id is "" and every conversation's last reply
+    // upserts onto one shared row. The id also goes to the client in the start chunk, so both sides agree.
+    generateMessageId: generateId,
     // `messages` here is the FULL updated list (original + the new assistant turn with tool parts).
     onFinish: ({ messages: finalMessages }) => {
       void persistConversation(prisma, conversationId, userId, finalMessages).catch((e) => console.error("chat persist (finish)", e));
