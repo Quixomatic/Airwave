@@ -2,6 +2,17 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.25] - 2027-01-02
+
+AI assistant History keeps the last reply of every conversation.
+
+### Fixed
+- **Last reply missing when reopening a chat.** The server saved each conversation's final assistant reply under a blank id, so every conversation overwrote the same row and reopening a chat from History lost its last reply. Replies are now saved under their own ids, shared with the browser so later turns update the same row, and blank-id rows are skipped on save and hidden on read.
+- Reopening a chat in the same session now loads its latest messages instead of a cached copy from the first open.
+
+### Notes
+- Existing databases keep one old blank-id row. It's hidden and harmless; to remove it: `DELETE FROM ai_message WHERE id = '';`.
+
 ## [0.17.24] - 2027-01-02
 
 The admin AI assistant gets a new look and rich cards for what it finds and changes.
