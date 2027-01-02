@@ -1,0 +1,88 @@
+/* The AI Assistant's own look: its star, the empty chat's dots, and what moves. */
+
+/* The dots behind an empty chat, and how much of them shows. The star's gradient runs into the accent. */
+:root,
+.light {
+  --chat-glow-ink: var(--primary);
+  --chat-glow-opacity: 0.26;
+  --ai-star-base: oklch(0.31 0.02 264);
+  --ai-star-from: oklch(0.31 0.02 264);
+  --ai-star-to: oklch(0.5 0.16 264);
+  --ai-star-glow: var(--primary);
+}
+.dark {
+  --chat-glow-ink: oklch(0.66 0.17 262);
+  --chat-glow-opacity: 0.22;
+  --ai-star-base: oklch(1 0 0);
+  --ai-star-from: oklch(0.95 0.04 262);
+  --ai-star-to: oklch(0.66 0.17 262);
+  --ai-star-glow: oklch(0.66 0.17 262);
+}
+
+/* The star's pulse: out quickly, then a pause. */
+@keyframes ai-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  25%,
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+@utility animate-ai-pulse {
+  animation: ai-pulse 3s cubic-bezier(0, 0, 0.2, 1) infinite;
+  @media (prefers-reduced-motion: reduce) {
+    display: none;
+  }
+}
+
+/* A label of work going on (Thinking, a tool at work): a light passing over the text. */
+@keyframes chat-shine {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+@utility chat-shine {
+  @media (prefers-reduced-motion: no-preference) {
+    color: transparent;
+    background-image: linear-gradient(
+      90deg,
+      var(--muted-foreground) 0%,
+      var(--muted-foreground) 40%,
+      var(--foreground) 50%,
+      var(--muted-foreground) 60%,
+      var(--muted-foreground) 100%
+    );
+    background-size: 250% 100%;
+    background-clip: text;
+    animation: chat-shine 2s linear infinite;
+  }
+}
+
+/* The dots beside work going on: each lights in turn. */
+@keyframes chat-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+@utility chat-dot {
+  opacity: 0.45;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: chat-dot 1s ease-in-out infinite;
+  }
+}
+
+/* The input moving from the middle of an empty chat to the bottom, on the first message. */
+::view-transition-group(chat-composer) {
+  animation-duration: 0.4s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}

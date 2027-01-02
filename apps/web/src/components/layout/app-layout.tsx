@@ -1,8 +1,8 @@
 // SidebarTrigger temporarily hidden from the TopHeader — re-add the import to restore it.
+import { AiStarPulse } from "@airwave/ui/components/ai-star";
 import { Button } from "@airwave/ui/components/button";
 import { SidebarProvider } from "@airwave/ui/components/sidebar";
 import { Outlet, useMatches } from "@tanstack/react-router";
-import { Sparkles } from "lucide-react";
 
 import {
   HeaderCenterSlot,
@@ -93,7 +93,7 @@ function AiPanelTrigger() {
       size="sm"
       onClick={() => toggleGlobalPanel("chat")}
     >
-      <Sparkles className="h-4 w-4" />
+      <AiStarPulse pulse={globalPanelType !== "chat"} />
       AI Assistant
     </Button>
   );

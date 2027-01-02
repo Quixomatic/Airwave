@@ -1,1 +1,3 @@
 @import "@airwave/ui/globals.css";
+/* Streamdown (the assistant's Markdown) styles itself with Tailwind classes, so its bundle is scanned too. */
+@source "../node_modules/streamdown/dist/*.js";
