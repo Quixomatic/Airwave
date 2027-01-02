@@ -1,6 +1,6 @@
 {
   "name": "tv-native",
-  "version": "0.17.23",
+  "version": "0.17.24",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {

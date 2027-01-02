@@ -2,6 +2,18 @@
 
 All notable changes to Airwave are documented here.
 
+## [0.17.24] - 2027-01-02
+
+The admin AI assistant gets a new look and rich cards for what it finds and changes.
+
+### Changed
+- **Assistant panel look.** A dotted shader background and star, a centred empty state with suggestion chips, and the assistant's work folded under "Working" / "Worked for Ns" with its thoughts and tool steps inside. In-progress steps shimmer, Stop is disabled while an approved write is being applied, and "Try again" appears only when the failed turn changed nothing.
+- **Rich cards.** Filter previews show posters with the filter as chips. Channels, packages, playlists and collections show as record and list cards, along with library counts, field values, episodes and hand-picked items.
+- **Approvals show the record.** Before a create, update or delete, the card shows exactly what will change and has a named confirm button, then stays as the result ("Created", "Updated", "Deleted"). Channels and packages refresh after any turn that wrote.
+
+### Notes
+- No change to the assistant's tools, prompts or behaviour. Cards are built from each tool call's existing input and output.
+
 ## [0.17.23] - 2026-12-29
 
 tv-mobile on Android no longer asks for the physical-activity permission, so Google Play accepts it without a health-data declaration.
