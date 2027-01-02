@@ -174,7 +174,9 @@ export function AiChatPanel() {
 
 /** Loads a conversation's persisted messages, then mounts the streaming thread with them as initial. */
 function ChatLoader({ conversationId, onActivity }: { conversationId: string; onActivity: () => void }) {
-  const initial = useQuery(trpc.ai.messages.queryOptions({ id: conversationId }));
+  // No cache: useChat only reads initialMessages on mount, so a cached copy from an earlier open would
+  // hide every turn sent since.
+  const initial = useQuery({ ...trpc.ai.messages.queryOptions({ id: conversationId }), gcTime: 0 });
   if (initial.isPending) {
     return (
       <div className="flex flex-1 items-center justify-center">
