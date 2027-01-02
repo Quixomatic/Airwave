@@ -115,7 +115,9 @@ describe("channel cards", () => {
   });
   test("bulk writes", () => {
     expect(read("update_channels", { ids: ["ch1", "ch1", "x"], packageId: "p2" }, { updated: 1 })).toMatchObject({ title: "1 channel" });
-    expect(propose("update_channels", { ids: ["ch1", "ch1", "x"], packageId: "p2" })).toMatchObject({ title: "2 channels" });
+    const twice = propose("update_channels", { ids: ["ch1", "ch1", "x"], packageId: "p2" });
+    expect(twice).toMatchObject({ title: "2 channels" });
+    expect(twice?.kind === "result" && twice.rows.map((row) => row.id)).toEqual(["ch1", "x"]);
     expect(read("update_channels", { ids: ["ch1", "x"], packageId: "p2", enabled: true }, { updated: 2 })).toMatchObject({ kind: "result", title: "2 channels", changes: [{ label: "Package", from: null, to: "Movies" }, { label: "Enabled", from: null, to: "Yes" }], rows: [{ id: "ch1", name: "Toon Time" }, { id: "x", name: "Channel" }] });
     expect(propose("renumber_channels", { mapping: [{ channelId: "ch1", number: 5 }] })).toMatchObject({ kind: "result", changes: [{ label: "Toon Time", from: "12", to: "5" }] });
     expect(read("clear_ai_generated", { scope: "both" }, { channelsDeleted: 4, packagesDeleted: 1, packagesKept: [{ id: "p", name: "Mine", manualChannels: 2 }] })).toMatchObject({ kind: "result", tone: "danger", facts: [{ label: "Channels deleted", value: "4" }, { label: "Packages deleted", value: "1" }, { label: "Packages kept", value: "Mine" }] });

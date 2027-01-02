@@ -483,7 +483,8 @@ function packageWritten(input: unknown, output: unknown, looks: Lookups, outcome
   return { ...base, name: (done ? name : null) ?? look?.name ?? name, icon: inp.icon !== undefined ? str(inp.icon) : base.icon, tint: inp.tint !== undefined ? str(inp.tint) : base.tint, outcome, changes };
 }
 
-const rowsOfIds = (ids: unknown, looks: Lookups): ChannelRow[] => list(ids).flatMap((id) => (typeof id === "string" ? (channelRow({ id }, looks) ?? []) : []));
+/** A row for each channel named, once: the model can give an id twice. */
+const rowsOfIds = (ids: unknown, looks: Lookups): ChannelRow[] => [...new Set(list(ids).filter((id): id is string => typeof id === "string"))].flatMap((id) => channelRow({ id }, looks) ?? []);
 
 /* ---------------- a call's card ---------------- */
 
@@ -600,7 +601,7 @@ const READERS: Record<string, Reader> = {
     if (typeof inp.enabled === "boolean") changes.push({ label: "Enabled", from: null, to: yesNo(inp.enabled) });
     // Once done, the number the server says it changed: an id given twice, or one that is gone, doesn't count.
     const updated = num(rec(output)?.updated);
-    return { kind: "result", tone: "default", title: plural(updated ?? new Set(rows.map((row) => row.id)).size, "channel"), facts: [], changes, rows };
+    return { kind: "result", tone: "default", title: plural(updated ?? rows.length, "channel"), facts: [], changes, rows };
   },
   renumber_channels: ({ input, done }, looks) => {
     const mapping = recs(rec(input)?.mapping);
