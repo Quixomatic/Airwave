@@ -66,12 +66,12 @@ function fakePrisma() {
 const userTurn = (id: string, text: string): UIMessage => ({ id, role: "user", parts: [{ type: "text", text }] });
 
 /** Run one chat turn, drain the stream, and wait for the on-finish persist to land. */
-async function turn(db: ReturnType<typeof fakePrisma>, conversationId: string, messages: UIMessage[], text: string) {
+async function turn(db: ReturnType<typeof fakePrisma>, conversationId: string, messages: UIMessage[], text: string, newRows = 1) {
   reply = text;
   const before = db.saveCount();
   const res = await runAgentChat(db.prisma, "user-1", { conversationId, messages });
   const body = await res.text();
-  for (let i = 0; i < 50 && db.saveCount() < before + messages.filter((m) => m.id).length * 2 + 1; i++) await new Promise((r) => setTimeout(r, 5));
+  for (let i = 0; i < 50 && db.saveCount() < before + messages.filter((m) => m.id).length * 2 + newRows; i++) await new Promise((r) => setTimeout(r, 5));
   const start = body.split("\n").find((l) => l.includes('"type":"start"'));
   return start ? (JSON.parse(start.replace(/^data: /, "")) as { messageId?: string }).messageId : undefined;
 }
@@ -109,6 +109,16 @@ describe("runAgentChat persistence", () => {
     const second = await turn(db, "conv-c", [...reopened, userTurn("u-2", "second")], "answer 2");
     const after = await getConversationMessages(db.prisma, "user-1", "conv-c");
     expect(after.map((m) => m.id)).toEqual(["u-1", first!, "u-2", second!]);
+  });
+
+  test("a continuation (approval resume) keeps the assistant's id and updates the same row", async () => {
+    const db = fakePrisma();
+    const first = await turn(db, "conv-f", [userTurn("u-f", "build it")], "proposing");
+    const reopened = (await getConversationMessages(db.prisma, "user-1", "conv-f")) as UIMessage[];
+    const resumed = await turn(db, "conv-f", reopened, "done", 0);
+    expect(resumed).toBe(first);
+    const after = await getConversationMessages(db.prisma, "user-1", "conv-f");
+    expect(after.map((m) => m.id)).toEqual(["u-f", first!]);
   });
 
   test("a stale blank-id row is neither written nor shown in History", async () => {
